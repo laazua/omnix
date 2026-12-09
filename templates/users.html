@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}用户管理 · Omnix{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>用户管理</h1>
+</div>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<table>
+  <thead><tr><th>ID</th><th>用户名</th><th>角色</th></tr></thead>
+  <tbody>
+    {% for u in users %}
+    <tr><td>{{ u.id }}</td><td>{{ u.username }}</td><td>{{ {'admin': '管理员', 'ops': '运维', 'requester': '申请人'}.get(u.role, u.role) }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h2>新增用户</h2>
+<form class="grid-form" method="post" action="/users">
+  <label>用户名<input name="username" required></label>
+  <label>密码<input name="password" type="password" minlength="6" required></label>
+  <label>角色
+    <select name="role">
+      <option value="requester">申请人</option>
+      <option value="ops">运维</option>
+      <option value="admin">管理员</option>
+    </select>
+  </label>
+  <div class="wide"><button type="submit">创建</button></div>
+</form>
+{% endblock %}

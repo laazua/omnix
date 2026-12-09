@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}导入结果 · Omnix{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>导入结果</h1>
+  <a class="btn ghost" href="/resources">返回列表</a>
+</div>
+
+{% if errors %}
+<p class="error">导入失败，未写入任何数据。</p>
+<table class="logs">
+  <thead><tr><th>行号</th><th>名称</th><th>错误</th></tr></thead>
+  <tbody>
+    {% for err in errors %}
+    <tr>
+      {% if err is mapping %}
+      <td>{{ err.line }}</td>
+      <td>{{ err.name or '—' }}</td>
+      <td>{{ err.errors | join('；') }}</td>
+      {% else %}
+      <td>—</td><td>—</td><td>{{ err }}</td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="ok">成功导入 {{ count }} 条资源。</p>
+{% endif %}
+{% endblock %}

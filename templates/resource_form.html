@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ '编辑资源' if resource.id else '新增资源' }} · Omnix{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ '编辑资源' if resource.id else '新增资源' }}</h1>
+  <a class="btn ghost" href="/resources">返回列表</a>
+</div>
+
+{% if errors %}
+<ul class="error-list">
+  {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+</ul>
+{% endif %}
+
+{% set r = resource %}
+<form class="grid-form" method="post" action="{{ action }}">
+  <label>名称 *<input name="name" value="{{ r.get('name', '') }}" required></label>
+  <label>类型 *
+    <select name="type" required>
+      {% for t in types %}<option value="{{ t }}" {{ 'selected' if r.get('type') == t }}>{{ t }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>状态 *
+    <select name="status" required>
+      {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if r.get('status') == s }}>{{ s }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>负责人 *<input name="owner" value="{{ r.get('owner', '') }}" required></label>
+  <label>部门 *<input name="department" value="{{ r.get('department', '') }}" required></label>
+  <label>规格<input name="spec" value="{{ r.get('spec', '') }}" placeholder="如 2C4G"></label>
+  <label>IP<input name="ip" value="{{ r.get('ip', '') }}"></label>
+  <label>私网 IP<input name="private_ip" value="{{ r.get('private_ip', '') }}"></label>
+  <label>地域<input name="region" value="{{ r.get('region', '') }}"></label>
+  <label>云厂商<input name="provider" value="{{ r.get('provider', '') }}"></label>
+  <label>实例 ID<input name="external_id" value="{{ r.get('external_id', '') }}"></label>
+  <label>所属业务系统<input name="business_system" value="{{ r.get('business_system', '') }}"></label>
+  <label>成本中心<input name="cost_center" value="{{ r.get('cost_center', '') }}"></label>
+  <label>标签<input name="tags" value="{{ r.get('tags', '') }}" placeholder="用分号分隔，如 web;prod"></label>
+  <label class="wide">备注<textarea name="notes" rows="3">{{ r.get('notes', '') }}</textarea></label>
+  <div class="wide"><button type="submit">保存</button></div>
+</form>
+{% endblock %}

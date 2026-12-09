@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Omnix 资源台账{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/resources">Omnix 资源台账</a>
+    {% if user %}
+    <nav>
+      <a href="/resources">资源</a>
+      <a href="/tickets">工单</a>
+      {% if user.role == 'admin' %}<a href="/users">用户</a>{% endif %}
+      <span class="who">{{ user.username }} · {{ {'admin': '管理员', 'ops': '运维', 'requester': '申请人'}.get(user.role, user.role) }}</span>
+      <a href="/logout">退出</a>
+    </nav>
+    {% endif %}
+  </header>
+  <main>
+    {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
