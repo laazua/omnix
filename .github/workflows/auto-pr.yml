@@ -1,0 +1,27 @@
+name: Auto PR
+
+on:
+  push:
+    branches-ignore:
+      - main
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create pull request if missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          existing=$(gh pr list --head "${GITHUB_REF_NAME}" --state open --json number --jq 'length')
+          if [ "$existing" != "0" ]; then
+            echo "PR already exists"
+            exit 0
+          fi
+          gh pr create --base main --head "${GITHUB_REF_NAME}" --fill
