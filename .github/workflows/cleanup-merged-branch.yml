@@ -1,4 +1,5 @@
 name: Cleanup merged branch
+# verify: e2e automation chain
 
 on:
   pull_request_target:
