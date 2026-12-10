@@ -32,6 +32,7 @@ onMounted(async()=>{ await load(); if(route.query.flash) flash.value=String(rout
 </script>
 <template>
 <div v-if="notFound">资源不存在</div>
+<div v-else-if="error && !r" class="flash error">{{error}}</div>
 <div v-else-if="r">
   <div class="page-head">
     <h1>{{r.name}}</h1>

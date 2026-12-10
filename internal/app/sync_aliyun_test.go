@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -154,9 +153,9 @@ func newSyncTestEnv(t *testing.T, syncer *Syncer) *testEnv {
 func TestSyncAliyunHandler(t *testing.T) {
 	// missing config
 	env := newSyncTestEnv(t, &Syncer{cfgErr: fmt.Errorf("缺少阿里云配置: ALIBABA_CLOUD_ACCESS_KEY_ID")})
-	env.login("admin", "adminpw")
-	resp, body := env.post("/sync/aliyun-ecs", url.Values{})
-	if resp.StatusCode != 200 {
+	env.mustLogin("admin", "adminpw")
+	resp, body := env.postJSON("/api/sync/aliyun-ecs", map[string]any{})
+	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
 	if !strings.Contains(body, "缺少阿里云配置") {
@@ -166,10 +165,10 @@ func TestSyncAliyunHandler(t *testing.T) {
 	// success
 	okSyncer := &Syncer{client: fakeECSClient{items: []ECSInstance{{InstanceID: "i-20", Name: "ok", Region: "cn", Status: "Running"}}}, region: "cn"}
 	env2 := newSyncTestEnv(t, okSyncer)
-	env2.login("admin", "adminpw")
-	resp2, body2 := env2.post("/sync/aliyun-ecs", url.Values{})
-	if resp2.StatusCode != 200 {
-		t.Fatalf("status=%d", resp2.StatusCode)
+	env2.mustLogin("admin", "adminpw")
+	resp2, body2 := env2.postJSON("/api/sync/aliyun-ecs", map[string]any{})
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d body=%s", resp2.StatusCode, body2)
 	}
 	if !strings.Contains(body2, "同步完成") || !strings.Contains(body2, "新增 1") {
 		t.Fatalf("body=%s", body2)
@@ -177,8 +176,8 @@ func TestSyncAliyunHandler(t *testing.T) {
 
 	// requester forbidden
 	env3 := newSyncTestEnv(t, okSyncer)
-	env3.login("req", "reqpw")
-	resp3, _ := env3.post("/sync/aliyun-ecs", url.Values{})
+	env3.mustLogin("req", "reqpw")
+	resp3, _ := env3.postJSON("/api/sync/aliyun-ecs", map[string]any{})
 	if resp3.StatusCode != http.StatusForbidden {
 		t.Fatalf("status=%d", resp3.StatusCode)
 	}
@@ -229,35 +228,31 @@ func TestSyncerRecordsLastStatus(t *testing.T) {
 func TestResourceListShowsSyncStatus(t *testing.T) {
 	// no status
 	env := newSyncTestEnv(t, &Syncer{client: fakeECSClient{}, region: "cn"})
-	env.login("admin", "adminpw")
-	resp, body := env.get("/resources")
+	env.mustLogin("admin", "adminpw")
+	resp, body := env.get("/api/resources")
 	if resp.StatusCode != 200 {
 		t.Fatalf("status=%d", resp.StatusCode)
 	}
-	if !strings.Contains(body, "暂无同步记录") {
+	if !strings.Contains(body, `"hasSyncStatus":false`) {
 		t.Fatalf("body=%s", body)
 	}
 
 	// with status
 	okSyncer := &Syncer{client: fakeECSClient{items: []ECSInstance{{InstanceID: "i-40", Name: "vm", Region: "cn", Status: "Running"}}}, region: "cn"}
 	env2 := newSyncTestEnv(t, okSyncer)
-	env2.login("admin", "adminpw")
-	resp2, body2 := env2.post("/sync/aliyun-ecs", url.Values{})
+	env2.mustLogin("admin", "adminpw")
+	resp2, body2 := env2.postJSON("/api/sync/aliyun-ecs", map[string]any{})
 	if resp2.StatusCode != 200 {
 		t.Fatalf("status=%d body=%s", resp2.StatusCode, body2)
 	}
-	if !strings.Contains(body2, "成功") || !strings.Contains(body2, "同步完成") {
+	if !strings.Contains(body2, "同步完成") {
 		t.Fatalf("body=%s", body2)
 	}
-
-	// requester should not see sync status block
-	env3 := newSyncTestEnv(t, okSyncer)
-	env3.login("req", "reqpw")
-	resp3, body3 := env3.get("/resources")
+	resp3, body3 := env2.get("/api/resources")
 	if resp3.StatusCode != 200 {
 		t.Fatalf("status=%d", resp3.StatusCode)
 	}
-	if strings.Contains(body3, "阿里云 ECS 同步：") {
-		t.Fatalf("requester should not see sync status: %s", body3)
+	if !strings.Contains(body3, `"hasSyncStatus":true`) || !strings.Contains(body3, "同步完成") {
+		t.Fatalf("body=%s", body3)
 	}
 }

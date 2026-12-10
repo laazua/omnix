@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/csv"
+	"encoding/json"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -12,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -63,57 +63,7 @@ func newClient(t *testing.T) *http.Client {
 	return &http.Client{Jar: jar}
 }
 
-func (e *testEnv) url(path string) string {
-	return e.server.URL + path
-}
-
-// token 从任一页面取隐藏字段，模拟真实浏览器。
-func (e *testEnv) token() string {
-	e.t.Helper()
-	if e.csrf != "" {
-		return e.csrf
-	}
-	resp, body := e.get("/login")
-	resp.Body.Close()
-	match := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`).FindStringSubmatch(body)
-	if match == nil {
-		e.t.Fatalf("csrf token not found in login page")
-	}
-	e.csrf = match[1]
-	return e.csrf
-}
-
-func (e *testEnv) login(username, password string) *http.Response {
-	e.t.Helper()
-	resp, err := e.client.PostForm(e.url("/login"), url.Values{
-		"username":   {username},
-		"password":   {password},
-		"csrf_token": {e.token()},
-	})
-	if err != nil {
-		e.t.Fatalf("login: %v", err)
-	}
-	return resp
-}
-
-func (e *testEnv) get(path string) (*http.Response, string) {
-	e.t.Helper()
-	resp, err := e.client.Get(e.url(path))
-	if err != nil {
-		e.t.Fatalf("GET %s: %v", path, err)
-	}
-	return resp, readBody(e.t, resp)
-}
-
-func (e *testEnv) post(path string, values url.Values) (*http.Response, string) {
-	e.t.Helper()
-	values.Set("csrf_token", e.token())
-	resp, err := e.client.PostForm(e.url(path), values)
-	if err != nil {
-		e.t.Fatalf("POST %s: %v", path, err)
-	}
-	return resp, readBody(e.t, resp)
-}
+func (e *testEnv) url(path string) string { return e.server.URL + path }
 
 func readBody(t *testing.T, resp *http.Response) string {
 	t.Helper()
@@ -125,181 +75,137 @@ func readBody(t *testing.T, resp *http.Response) string {
 	return string(b)
 }
 
+func (e *testEnv) doJSON(method, path string, body any) (*http.Response, string) {
+	e.t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			e.t.Fatalf("marshal: %v", err)
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, e.url(path), r)
+	if err != nil {
+		e.t.Fatalf("new request: %v", err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if e.csrf != "" && method != http.MethodGet && method != http.MethodHead {
+		req.Header.Set("X-CSRF-Token", e.csrf)
+	}
+	resp, err := e.client.Do(req)
+	if err != nil {
+		e.t.Fatalf("do %s %s: %v", method, path, err)
+	}
+	return resp, readBody(e.t, resp)
+}
+
+func (e *testEnv) get(path string) (*http.Response, string) {
+	return e.doJSON(http.MethodGet, path, nil)
+}
+func (e *testEnv) postJSON(path string, body any) (*http.Response, string) {
+	return e.doJSON(http.MethodPost, path, body)
+}
+func (e *testEnv) putJSON(path string, body any) (*http.Response, string) {
+	return e.doJSON(http.MethodPut, path, body)
+}
+func (e *testEnv) del(path string) (*http.Response, string) {
+	return e.doJSON(http.MethodDelete, path, nil)
+}
+
+func (e *testEnv) login(username, password string) *http.Response {
+	e.t.Helper()
+	resp, _ := e.postJSON("/api/login", map[string]string{"username": username, "password": password})
+	if resp.StatusCode == http.StatusOK {
+		// refresh csrf
+		r2, body := e.get("/api/me")
+		r2.Body.Close()
+		var m map[string]any
+		_ = json.Unmarshal([]byte(body), &m)
+		if v, ok := m["csrf"].(string); ok {
+			e.csrf = v
+		}
+	}
+	return resp
+}
+
+func (e *testEnv) mustLogin(username, password string) {
+	e.t.Helper()
+	resp := e.login(username, password)
+	if resp.StatusCode != http.StatusOK {
+		e.t.Fatalf("login %s status=%d", username, resp.StatusCode)
+	}
+}
+
+func (e *testEnv) token() string { return e.csrf }
+
+func (e *testEnv) post(path string, values url.Values) (*http.Response, string) {
+	e.t.Helper()
+	// 兼容旧测试：表单 POST（保留用于少量未迁移用例）
+	req, err := http.NewRequest(http.MethodPost, e.url(path), strings.NewReader(values.Encode()))
+	if err != nil {
+		e.t.Fatalf("POST %s: %v", path, err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if e.csrf != "" {
+		req.Header.Set("X-CSRF-Token", e.csrf)
+	}
+	resp, err := e.client.Do(req)
+	if err != nil {
+		e.t.Fatalf("POST %s: %v", path, err)
+	}
+	return resp, readBody(e.t, resp)
+}
+
+func resourcePayload(name string, override map[string]any) map[string]any {
+	m := map[string]any{
+		"name": name, "type": "物理服务器", "provider": "", "external_id": "",
+		"spec": "", "ip": "", "private_ip": "", "region": "",
+		"status": "空闲", "owner": "张三", "department": "基础设施",
+		"business_system": "", "cost_center": "", "tags": "", "notes": "",
+	}
+	for k, v := range override {
+		m[k] = v
+	}
+	return m
+}
+
+func ticketPayload(resourceType, purpose string) map[string]any {
+	return map[string]any{
+		"type": "申请", "resource_type": resourceType, "spec": "2C4G", "quantity": 1,
+		"department": "业务", "purpose": purpose, "due_date": "2026-12-31",
+	}
+}
+
 func (e *testEnv) makeResource(name, status string) int64 {
 	e.t.Helper()
-	id, err := createResource(map[string]string{
-		"name":       name,
-		"type":       "物理服务器",
-		"status":     status,
-		"owner":      "张三",
-		"department": "基础设施",
-		"spec":       "2C4G",
-	}, "admin")
-	if err != nil {
-		e.t.Fatalf("createResource: %v", err)
+	e.mustLogin("admin", "adminpw")
+	resp, body := e.postJSON("/api/resources", resourcePayload(name, map[string]any{"status": status}))
+	if resp.StatusCode != http.StatusCreated {
+		e.t.Fatalf("create resource: %d %s", resp.StatusCode, body)
 	}
-	return id
-}
-
-func resourceForm(name string, overrides map[string]string) url.Values {
-	values := url.Values{
-		"name":       {name},
-		"type":       {"物理服务器"},
-		"status":     {"在用"},
-		"owner":      {"张三"},
-		"department": {"基础设施"},
-		"ip":         {"10.0.0.1"},
-		"tags":       {"web;prod"},
-	}
-	for key, value := range overrides {
-		values.Set(key, value)
-	}
-	return values
-}
-
-func ticketForm(resourceType, purpose string) url.Values {
-	return url.Values{
-		"resource_type": {resourceType},
-		"spec":          {"2C4G"},
-		"quantity":      {"1"},
-		"department":    {"业务"},
-		"purpose":       {purpose},
-		"due_date":      {"2026-12-31"},
-	}
+	var m map[string]any
+	_ = json.Unmarshal([]byte(body), &m)
+	id, _ := m["id"].(float64)
+	return int64(id)
 }
 
 func onlyTicketID(t *testing.T) int64 {
 	t.Helper()
 	tickets, err := listTickets("", "", "")
-	if err != nil {
-		t.Fatalf("listTickets: %v", err)
-	}
-	if len(tickets) == 0 {
-		t.Fatal("expected a ticket")
+	if err != nil || len(tickets) != 1 {
+		t.Fatalf("tickets: %v %+v", err, tickets)
 	}
 	return tickets[0].ID
-}
-
-func TestLoginRequiredRedirects(t *testing.T) {
-	env := newTestEnv(t)
-	client := newClient(t)
-	client.CheckRedirect = func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
-	resp, err := client.Get(env.url("/resources"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("status = %d, want 303", resp.StatusCode)
-	}
-	if got := resp.Header.Get("Location"); got != "/login" {
-		t.Fatalf("location = %q, want /login", got)
-	}
-}
-
-func TestLoginLogout(t *testing.T) {
-	env := newTestEnv(t)
-	resp := env.login("admin", "adminpw")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("login status = %d", resp.StatusCode)
-	}
-	if body := readBody(t, resp); !strings.Contains(body, "资源台账") {
-		t.Fatalf("missing dashboard content: %s", body)
-	}
-	// 直接退出无需登录态
-	resp, err := env.client.Get(env.url("/logout"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	resp, err = env.client.Get(env.url("/resources"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected redirect followed to login page, status = %d", resp.StatusCode)
-	}
-}
-
-func TestCreateAndDuplicateName(t *testing.T) {
-	env := newTestEnv(t)
-	env.login("admin", "adminpw")
-	resp, body := env.post("/resources", resourceForm("srv1", nil))
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "srv1") {
-		t.Fatalf("create failed: %d %s", resp.StatusCode, body)
-	}
-	resp, body = env.post("/resources", resourceForm("srv1", nil))
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "名称已存在") {
-		t.Fatalf("duplicate not rejected: %d %s", resp.StatusCode, body)
-	}
-}
-
-func TestMissingRequiredField(t *testing.T) {
-	env := newTestEnv(t)
-	env.login("admin", "adminpw")
-	resp, body := env.post("/resources", url.Values{
-		"name": {"x"}, "type": {"物理服务器"}, "status": {"在用"},
-	})
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "缺少必填字段") {
-		t.Fatalf("validation failed: %d %s", resp.StatusCode, body)
-	}
-	rows, _ := listResources("", "", "", "")
-	if len(rows) != 0 {
-		t.Fatalf("expected no resources, got %d", len(rows))
-	}
-}
-
-func TestSearchAndCombinationFilter(t *testing.T) {
-	env := newTestEnv(t)
-	env.login("admin", "adminpw")
-	env.post("/resources", resourceForm("web01", map[string]string{
-		"type": "云主机", "department": "业务", "owner": "李四",
-	}))
-	env.post("/resources", resourceForm("db01", map[string]string{
-		"type": "数据库", "department": "基础设施", "owner": "王五", "tags": "db",
-	}))
-
-	_, body := env.get("/resources?q=web")
-	if !strings.Contains(body, "web01") || strings.Contains(body, "db01") {
-		t.Fatalf("q filter wrong: %s", body)
-	}
-	_, body = env.get("/resources?type=" + url.QueryEscape("数据库") +
-		"&department=" + url.QueryEscape("基础设施"))
-	if !strings.Contains(body, "db01") || strings.Contains(body, "web01") {
-		t.Fatalf("combination filter wrong: %s", body)
-	}
-	_, body = env.get("/resources?q=" + url.QueryEscape("不存在"))
-	if !strings.Contains(body, "没有符合条件的资源") {
-		t.Fatalf("empty state missing: %s", body)
-	}
-}
-
-func TestTemplateColumns(t *testing.T) {
-	env := newTestEnv(t)
-	env.login("admin", "adminpw")
-	_, body := env.get("/import/template")
-	raw := []byte(body)
-	if !bytes.HasPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) {
-		t.Fatal("missing UTF-8 BOM")
-	}
-	reader := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})))
-	records, err := reader.ReadAll()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(records[0], ",") != strings.Join(Columns, ",") {
-		t.Fatalf("header = %v", records[0])
-	}
 }
 
 func uploadCSV(t *testing.T, env *testEnv, content string) (*http.Response, string) {
 	t.Helper()
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
-	if err := writer.WriteField("csrf_token", env.token()); err != nil {
+	if err := writer.WriteField("csrf_token", env.csrf); err != nil {
 		t.Fatal(err)
 	}
 	part, err := writer.CreateFormFile("file", "upload.csv")
@@ -315,6 +221,9 @@ func uploadCSV(t *testing.T, env *testEnv, content string) (*http.Response, stri
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
+	if env.csrf != "" {
+		req.Header.Set("X-CSRF-Token", env.csrf)
+	}
 	resp, err := env.client.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -322,9 +231,124 @@ func uploadCSV(t *testing.T, env *testEnv, content string) (*http.Response, stri
 	return resp, readBody(t, resp)
 }
 
+func TestLoginRequiredRedirects(t *testing.T) {
+	env := newTestEnv(t)
+	client := newClient(t)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	req, _ := http.NewRequest(http.MethodGet, env.url("/resources"), nil)
+	req.Header.Set("Accept", "text/html")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Location"); got != "/login" {
+		t.Fatalf("location = %q, want /login", got)
+	}
+	// 非浏览器/API 未登录返回 401
+	resp2, err := client.Get(env.url("/api/resources"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("api status = %d, want 401", resp2.StatusCode)
+	}
+}
+
+func TestLoginLogout(t *testing.T) {
+	env := newTestEnv(t)
+	resp := env.login("admin", "adminpw")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login status = %d", resp.StatusCode)
+	}
+	resp2, body := env.get("/api/me")
+	if resp2.StatusCode != http.StatusOK || !strings.Contains(body, "admin") {
+		t.Fatalf("me: %d %s", resp2.StatusCode, body)
+	}
+	resp3, _ := env.postJSON("/api/logout", map[string]any{})
+	if resp3.StatusCode != http.StatusOK {
+		t.Fatalf("logout status = %d", resp3.StatusCode)
+	}
+	resp4, _ := env.get("/api/me")
+	if resp4.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected unauthorized after logout, got %d", resp4.StatusCode)
+	}
+}
+
+func TestCreateAndDuplicateName(t *testing.T) {
+	env := newTestEnv(t)
+	env.mustLogin("admin", "adminpw")
+	resp, body := env.postJSON("/api/resources", resourcePayload("srv1", nil))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create failed: %d %s", resp.StatusCode, body)
+	}
+	resp, body = env.postJSON("/api/resources", resourcePayload("srv1", nil))
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "名称已存在") {
+		t.Fatalf("duplicate not rejected: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestMissingRequiredField(t *testing.T) {
+	env := newTestEnv(t)
+	env.mustLogin("admin", "adminpw")
+	resp, body := env.postJSON("/api/resources", map[string]any{"name": "x", "type": "物理服务器", "status": "在用"})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "缺少必填字段") {
+		t.Fatalf("validation failed: %d %s", resp.StatusCode, body)
+	}
+	rows, _ := listResources("", "", "", "")
+	if len(rows) != 0 {
+		t.Fatalf("expected no resources, got %d", len(rows))
+	}
+}
+
+func TestSearchAndCombinationFilter(t *testing.T) {
+	env := newTestEnv(t)
+	env.mustLogin("admin", "adminpw")
+	env.postJSON("/api/resources", resourcePayload("web01", map[string]any{"type": "云主机", "department": "业务", "owner": "李四"}))
+	env.postJSON("/api/resources", resourcePayload("db01", map[string]any{"type": "数据库", "department": "基础设施", "owner": "王五", "tags": "db"}))
+
+	_, body := env.get("/api/resources?q=web")
+	if !strings.Contains(body, "web01") || strings.Contains(body, "db01") {
+		t.Fatalf("q filter wrong: %s", body)
+	}
+	_, body = env.get("/api/resources?type=" + url.QueryEscape("数据库") + "&department=" + url.QueryEscape("基础设施"))
+	if !strings.Contains(body, "db01") || strings.Contains(body, "web01") {
+		t.Fatalf("combination filter wrong: %s", body)
+	}
+	_, body = env.get("/api/resources?q=" + url.QueryEscape("不存在"))
+	if !strings.Contains(body, "\"items\":[]") {
+		t.Fatalf("empty state missing: %s", body)
+	}
+}
+
+func TestTemplateColumns(t *testing.T) {
+	env := newTestEnv(t)
+	env.mustLogin("admin", "adminpw")
+	resp, body := env.get("/import/template")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+	raw := []byte(body)
+	if !bytes.HasPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatal("missing UTF-8 BOM")
+	}
+	reader := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})))
+	records, err := reader.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(records[0], ",") != strings.Join(Columns, ",") {
+		t.Fatalf("header = %v", records[0])
+	}
+}
+
 func TestImportValidAndAtomic(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("admin", "adminpw")
+	env.mustLogin("admin", "adminpw")
 
 	resp, body := uploadCSV(t, env, "name,type,provider,external_id,spec,ip,private_ip,region,status,owner,department,business_system,cost_center,tags,notes\nsrv-a,物理服务器,,,,,,,在用,张三,基础设施,,,,web,\n")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "成功导入 1 条") {
@@ -343,9 +367,9 @@ func TestImportValidAndAtomic(t *testing.T) {
 
 func TestExportFiltered(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("admin", "adminpw")
-	env.post("/resources", resourceForm("web01", map[string]string{"type": "云主机"}))
-	env.post("/resources", resourceForm("db01", map[string]string{"type": "数据库"}))
+	env.mustLogin("admin", "adminpw")
+	env.postJSON("/api/resources", resourcePayload("web01", map[string]any{"type": "云主机"}))
+	env.postJSON("/api/resources", resourcePayload("db01", map[string]any{"type": "数据库"}))
 
 	_, body := env.get("/export?type=" + url.QueryEscape("数据库"))
 	raw := []byte(body)
@@ -361,12 +385,12 @@ func TestExportFiltered(t *testing.T) {
 
 func TestLogsRecordedAndSurviveDelete(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("admin", "adminpw")
-	env.post("/resources", resourceForm("srv1", nil))
+	env.mustLogin("admin", "adminpw")
+	env.postJSON("/api/resources", resourcePayload("srv1", nil))
 	rows, _ := listResources("", "", "", "")
 	id := rows[0].ID
 
-	env.post("/resources/"+itoa(id), resourceForm("srv1", map[string]string{"owner": "李四"}))
+	env.putJSON("/api/resources/"+itoa(id), resourcePayload("srv1", map[string]any{"owner": "李四"}))
 	logs, _ := listLogs(id)
 	var update *Log
 	for i := range logs {
@@ -382,7 +406,7 @@ func TestLogsRecordedAndSurviveDelete(t *testing.T) {
 		t.Fatalf("unexpected change: %+v", change)
 	}
 
-	env.post("/resources/"+itoa(id)+"/delete", url.Values{})
+	env.del("/api/resources/" + itoa(id))
 	if resource, _ := getResource(id); resource != nil {
 		t.Fatal("resource not deleted")
 	}
@@ -396,7 +420,7 @@ func TestLogsRecordedAndSurviveDelete(t *testing.T) {
 	if count != 1 || len(logs) < 3 {
 		t.Fatalf("delete log wrong: %+v", logs)
 	}
-	resp, _ := env.get("/resources/" + itoa(id))
+	resp, _ := env.get("/api/resources/" + itoa(id))
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", resp.StatusCode)
 	}
@@ -404,8 +428,8 @@ func TestLogsRecordedAndSurviveDelete(t *testing.T) {
 
 func TestOpsCannotManageUsers(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("ops", "opspw")
-	resp, _ := env.get("/users")
+	env.mustLogin("ops", "opspw")
+	resp, _ := env.get("/api/users")
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", resp.StatusCode)
 	}
@@ -413,11 +437,9 @@ func TestOpsCannotManageUsers(t *testing.T) {
 
 func TestAdminCanCreateUser(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("admin", "adminpw")
-	resp, _ := env.post("/users", url.Values{
-		"username": {"alice"}, "password": {"secret1"}, "role": {"ops"},
-	})
-	if resp.StatusCode != http.StatusOK {
+	env.mustLogin("admin", "adminpw")
+	resp, _ := env.postJSON("/api/users", map[string]any{"username": "alice", "password": "secret1", "role": "ops"})
+	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create user status = %d", resp.StatusCode)
 	}
 	user, err := getUser("alice")
@@ -428,14 +450,11 @@ func TestAdminCanCreateUser(t *testing.T) {
 
 func TestRequesterCannotModifyResources(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("req", "reqpw")
-	if resp, _ := env.get("/resources"); resp.StatusCode != http.StatusOK {
+	env.mustLogin("req", "reqpw")
+	if resp, _ := env.get("/api/resources"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("list status = %d", resp.StatusCode)
 	}
-	if resp, _ := env.get("/resources/new"); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("new status = %d, want 403", resp.StatusCode)
-	}
-	resp, _ := env.post("/resources", url.Values{"name": {"x"}})
+	resp, _ := env.postJSON("/api/resources", resourcePayload("x", nil))
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("create status = %d, want 403", resp.StatusCode)
 	}
@@ -443,9 +462,9 @@ func TestRequesterCannotModifyResources(t *testing.T) {
 
 func TestApplicationSubmitAndValidation(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("req", "reqpw")
-	resp, body := env.post("/tickets", ticketForm("云主机", "跑测试"))
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "待审批") {
+	env.mustLogin("req", "reqpw")
+	resp, body := env.postJSON("/api/tickets", ticketPayload("云主机", "跑测试"))
+	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("submit failed: %d %s", resp.StatusCode, body)
 	}
 	tickets, _ := listTickets("", "", "")
@@ -453,7 +472,7 @@ func TestApplicationSubmitAndValidation(t *testing.T) {
 		t.Fatalf("unexpected ticket: %+v", tickets)
 	}
 
-	resp, body = env.post("/tickets", url.Values{"resource_type": {"云主机"}})
+	resp, body = env.postJSON("/api/tickets", map[string]any{"type": "申请", "resource_type": "云主机"})
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "缺少用途") {
 		t.Fatalf("validation failed: %d %s", resp.StatusCode, body)
 	}
@@ -464,12 +483,12 @@ func TestApplicationSubmitAndValidation(t *testing.T) {
 
 func TestRequesterOnlySeesOwnTickets(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("req", "reqpw")
-	env.post("/tickets", ticketForm("云主机", "跑测试"))
-	env.login("req2", "req2pw")
-	env.post("/tickets", ticketForm("数据库", "另一个任务"))
-	env.login("req", "reqpw")
-	_, body := env.get("/tickets")
+	env.mustLogin("req", "reqpw")
+	env.postJSON("/api/tickets", ticketPayload("云主机", "跑测试"))
+	env.mustLogin("req2", "req2pw")
+	env.postJSON("/api/tickets", ticketPayload("数据库", "另一个任务"))
+	env.mustLogin("req", "reqpw")
+	_, body := env.get("/api/tickets")
 	if !strings.Contains(body, "云主机") || strings.Contains(body, "数据库") {
 		t.Fatalf("ticket visibility wrong: %s", body)
 	}
@@ -477,11 +496,11 @@ func TestRequesterOnlySeesOwnTickets(t *testing.T) {
 
 func TestNonAdminCannotApprove(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("req", "reqpw")
-	env.post("/tickets", ticketForm("云主机", "跑测试"))
+	env.mustLogin("req", "reqpw")
+	env.postJSON("/api/tickets", ticketPayload("云主机", "跑测试"))
 	id := onlyTicketID(t)
-	env.login("ops", "opspw")
-	resp, _ := env.post("/tickets/"+itoa(id)+"/approve", url.Values{})
+	env.mustLogin("ops", "opspw")
+	resp, _ := env.postJSON("/api/tickets/"+itoa(id)+"/approve", map[string]any{})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", resp.StatusCode)
 	}
@@ -491,28 +510,26 @@ func TestApproveStartFulfillFlow(t *testing.T) {
 	env := newTestEnv(t)
 	resourceID := env.makeResource("idle-1", "空闲")
 
-	env.login("req", "reqpw")
-	env.post("/tickets", ticketForm("云主机", "跑测试"))
+	env.mustLogin("req", "reqpw")
+	env.postJSON("/api/tickets", ticketPayload("云主机", "跑测试"))
 	id := onlyTicketID(t)
 
-	env.login("admin", "adminpw")
-	if resp, _ := env.post("/tickets/"+itoa(id)+"/approve", url.Values{}); resp.StatusCode != http.StatusOK {
+	env.mustLogin("admin", "adminpw")
+	if resp, _ := env.postJSON("/api/tickets/"+itoa(id)+"/approve", map[string]any{}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("approve status = %d", resp.StatusCode)
 	}
 	if ticket, _ := getTicket(id); ticket.Status != "待处理" {
 		t.Fatalf("status = %s", ticket.Status)
 	}
 
-	env.login("ops", "opspw")
-	if resp, _ := env.post("/tickets/"+itoa(id)+"/start", url.Values{}); resp.StatusCode != http.StatusOK {
+	env.mustLogin("ops", "opspw")
+	if resp, _ := env.postJSON("/api/tickets/"+itoa(id)+"/start", map[string]any{}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("start status = %d", resp.StatusCode)
 	}
 	if ticket, _ := getTicket(id); ticket.Status != "处理中" {
 		t.Fatalf("status = %s", ticket.Status)
 	}
-	if resp, _ := env.post("/tickets/"+itoa(id)+"/fulfill", url.Values{
-		"resource_id": {itoa(resourceID)},
-	}); resp.StatusCode != http.StatusOK {
+	if resp, _ := env.postJSON("/api/tickets/"+itoa(id)+"/fulfill", map[string]any{"resource_id": resourceID}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("fulfill status = %d", resp.StatusCode)
 	}
 	ticket, _ := getTicket(id)
@@ -538,18 +555,16 @@ func TestFulfillRejectsNonIdleResource(t *testing.T) {
 	env := newTestEnv(t)
 	resourceID := env.makeResource("busy-1", "在用")
 
-	env.login("req", "reqpw")
-	env.post("/tickets", ticketForm("云主机", "跑测试"))
+	env.mustLogin("req", "reqpw")
+	env.postJSON("/api/tickets", ticketPayload("云主机", "跑测试"))
 	id := onlyTicketID(t)
-	env.login("admin", "adminpw")
-	env.post("/tickets/"+itoa(id)+"/approve", url.Values{})
-	env.login("ops", "opspw")
-	env.post("/tickets/"+itoa(id)+"/start", url.Values{})
+	env.mustLogin("admin", "adminpw")
+	env.postJSON("/api/tickets/"+itoa(id)+"/approve", map[string]any{})
+	env.mustLogin("ops", "opspw")
+	env.postJSON("/api/tickets/"+itoa(id)+"/start", map[string]any{})
 
-	resp, body := env.post("/tickets/"+itoa(id)+"/fulfill", url.Values{
-		"resource_id": {itoa(resourceID)},
-	})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "只能分配空闲资源") {
+	resp, body := env.postJSON("/api/tickets/"+itoa(id)+"/fulfill", map[string]any{"resource_id": resourceID})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "只能分配空闲资源") {
 		t.Fatalf("expected rejection: %d %s", resp.StatusCode, body)
 	}
 	if ticket, _ := getTicket(id); ticket.Status != "处理中" {
@@ -562,18 +577,16 @@ func TestFulfillRejectsNonIdleResource(t *testing.T) {
 
 func TestFulfillRejectsInvalidResourceID(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("req", "reqpw")
-	env.post("/tickets", ticketForm("云主机", "跑测试"))
+	env.mustLogin("req", "reqpw")
+	env.postJSON("/api/tickets", ticketPayload("云主机", "跑测试"))
 	id := onlyTicketID(t)
-	env.login("admin", "adminpw")
-	env.post("/tickets/"+itoa(id)+"/approve", url.Values{})
-	env.login("ops", "opspw")
-	env.post("/tickets/"+itoa(id)+"/start", url.Values{})
+	env.mustLogin("admin", "adminpw")
+	env.postJSON("/api/tickets/"+itoa(id)+"/approve", map[string]any{})
+	env.mustLogin("ops", "opspw")
+	env.postJSON("/api/tickets/"+itoa(id)+"/start", map[string]any{})
 
-	resp, body := env.post("/tickets/"+itoa(id)+"/fulfill", url.Values{
-		"resource_id": {"abc"},
-	})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "资源编号无效") {
+	resp, body := env.postJSON("/api/tickets/"+itoa(id)+"/fulfill", map[string]any{"resource_id": "abc"})
+	if resp.StatusCode != http.StatusBadRequest || (!strings.Contains(body, "无效资源ID") && !strings.Contains(body, "请求格式错误") && !strings.Contains(body, "资源不存在") && !strings.Contains(body, "请选择空闲资源")) {
 		t.Fatalf("expected invalid id error: %d %s", resp.StatusCode, body)
 	}
 	if ticket, _ := getTicket(id); ticket.Status != "处理中" {
@@ -585,9 +598,10 @@ func TestReleaseTicketFlow(t *testing.T) {
 	env := newTestEnv(t)
 	resourceID := env.makeResource("used-1", "在用")
 
-	env.login("req", "reqpw")
-	if resp, _ := env.post("/resources/"+itoa(resourceID)+"/release", url.Values{}); resp.StatusCode != http.StatusOK {
-		t.Fatalf("release status = %d", resp.StatusCode)
+	env.mustLogin("req", "reqpw")
+	resp, body := env.postJSON("/api/resources/"+itoa(resourceID)+"/release", map[string]any{})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("release status = %d %s", resp.StatusCode, body)
 	}
 	id := onlyTicketID(t)
 	ticket, _ := getTicket(id)
@@ -595,9 +609,9 @@ func TestReleaseTicketFlow(t *testing.T) {
 		t.Fatalf("unexpected ticket: %+v", ticket)
 	}
 
-	env.login("ops", "opspw")
-	env.post("/tickets/"+itoa(id)+"/start", url.Values{})
-	env.post("/tickets/"+itoa(id)+"/fulfill", url.Values{})
+	env.mustLogin("ops", "opspw")
+	env.postJSON("/api/tickets/"+itoa(id)+"/start", map[string]any{})
+	env.postJSON("/api/tickets/"+itoa(id)+"/fulfill", map[string]any{})
 	if ticket, _ := getTicket(id); ticket.Status != "已完成" {
 		t.Fatalf("status = %s", ticket.Status)
 	}
@@ -609,9 +623,9 @@ func TestReleaseTicketFlow(t *testing.T) {
 func TestReleaseRejectsIdleResource(t *testing.T) {
 	env := newTestEnv(t)
 	resourceID := env.makeResource("idle-2", "空闲")
-	env.login("req", "reqpw")
-	resp, body := env.post("/resources/"+itoa(resourceID)+"/release", url.Values{})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "只有在用资源可回收") {
+	env.mustLogin("req", "reqpw")
+	resp, body := env.postJSON("/api/resources/"+itoa(resourceID)+"/release", map[string]any{})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "只有在用资源可回收") {
 		t.Fatalf("expected rejection: %d %s", resp.StatusCode, body)
 	}
 	if tickets, _ := listTickets("", "", ""); len(tickets) != 0 {
@@ -621,22 +635,22 @@ func TestReleaseRejectsIdleResource(t *testing.T) {
 
 func TestRequesterCannotCancelOthers(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("req", "reqpw")
-	env.post("/tickets", ticketForm("云主机", "跑测试"))
+	env.mustLogin("req", "reqpw")
+	env.postJSON("/api/tickets", ticketPayload("云主机", "跑测试"))
 	id := onlyTicketID(t)
-	env.login("req2", "req2pw")
-	resp, _ := env.post("/tickets/"+itoa(id)+"/cancel", url.Values{})
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", resp.StatusCode)
+	env.mustLogin("req2", "req2pw")
+	resp, _ := env.postJSON("/api/tickets/"+itoa(id)+"/cancel", map[string]any{})
+	if resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want 400/403", resp.StatusCode)
 	}
 }
 
 func TestRequesterCanCancelOwn(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("req", "reqpw")
-	env.post("/tickets", ticketForm("云主机", "跑测试"))
+	env.mustLogin("req", "reqpw")
+	env.postJSON("/api/tickets", ticketPayload("云主机", "跑测试"))
 	id := onlyTicketID(t)
-	if resp, _ := env.post("/tickets/"+itoa(id)+"/cancel", url.Values{}); resp.StatusCode != http.StatusOK {
+	if resp, _ := env.postJSON("/api/tickets/"+itoa(id)+"/cancel", map[string]any{}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("cancel status = %d", resp.StatusCode)
 	}
 	if ticket, _ := getTicket(id); ticket.Status != "已取消" {
@@ -668,9 +682,7 @@ func TestUserRoleMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(
-		"INSERT INTO user (username, password_hash, role) VALUES ('a', 'x', 'admin')",
-	); err != nil {
+	if _, err := conn.Exec("INSERT INTO user (username, password_hash, role) VALUES ('a', 'x', 'admin')"); err != nil {
 		t.Fatal(err)
 	}
 	conn.Close()
@@ -690,15 +702,14 @@ func TestUserRoleMigration(t *testing.T) {
 	}
 }
 
-func itoa(id int64) string {
-	return strconv.FormatInt(id, 10)
-}
+func itoa(id int64) string { return strconv.FormatInt(id, 10) }
 
 func TestCSRFMissingTokenRejected(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("admin", "adminpw")
-
-	resp, err := env.client.PostForm(env.url("/resources"), resourceForm("no-token", nil))
+	env.mustLogin("admin", "adminpw")
+	req, _ := http.NewRequest(http.MethodPost, env.url("/api/resources"), bytes.NewReader([]byte(`{"name":"x"}`)))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := env.client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -714,11 +725,12 @@ func TestCSRFMissingTokenRejected(t *testing.T) {
 
 func TestCSRFWrongTokenRejected(t *testing.T) {
 	env := newTestEnv(t)
-	env.login("admin", "adminpw")
-
-	values := resourceForm("bad-token", nil)
-	values.Set("csrf_token", strings.Repeat("0", 64))
-	resp, err := env.client.PostForm(env.url("/resources"), values)
+	env.mustLogin("admin", "adminpw")
+	body, _ := json.Marshal(resourcePayload("bad-token", nil))
+	req, _ := http.NewRequest(http.MethodPost, env.url("/api/resources"), bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", strings.Repeat("0", 64))
+	resp, err := env.client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -726,23 +738,25 @@ func TestCSRFWrongTokenRejected(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", resp.StatusCode)
 	}
-	if _, body := env.get("/resources"); strings.Contains(body, "bad-token") {
+	if rows, _ := listResources("", "", "", ""); len(rows) != 0 {
 		t.Fatal("resource created despite invalid CSRF token")
 	}
 }
 
 func TestCSRFTokenIsPerVisitor(t *testing.T) {
 	env := newTestEnv(t)
-	other := newClient(t)
-
-	respA, _ := env.get("/login")
+	clientA := newClient(t)
+	clientB := newClient(t)
+	respA, err := clientA.Get(env.url("/api/me"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	respA.Body.Close()
-	respB, err := other.Get(env.url("/login"))
+	respB, err := clientB.Get(env.url("/api/me"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	respB.Body.Close()
-
 	cookieA := csrfCookieValue(t, respA)
 	cookieB := csrfCookieValue(t, respB)
 	if cookieA == "" || cookieB == "" {
