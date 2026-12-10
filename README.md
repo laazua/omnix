@@ -7,7 +7,7 @@
 ## 构建
 
 ```bash
-go build -o omnix .
+go build -o omnix ./cmd/omnix
 ```
 
 ## 初始化管理员

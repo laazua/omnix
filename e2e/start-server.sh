@@ -11,7 +11,7 @@ mkdir -p "$SANDBOX"
 cp -r "$ROOT/templates" "$ROOT/static" "$SANDBOX/"
 cp "$ROOT/e2e/actions.json" "$SANDBOX/actions.json"
 
-(cd "$ROOT" && go build -o "$SANDBOX/omnix" .)
+(cd "$ROOT" && go build -o "$SANDBOX/omnix" ./cmd/omnix)
 (cd "$SANDBOX" && OMNIX_DB="$SANDBOX/omnix.db" ./omnix init-admin admin adminpw123 >/dev/null)
 
 export OMNIX_DB="$SANDBOX/omnix.db"
