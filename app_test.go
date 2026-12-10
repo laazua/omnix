@@ -41,7 +41,7 @@ func newTestEnv(t *testing.T) *testEnv {
 			t.Fatalf("createUser %s: %v", u[0], err)
 		}
 	}
-	server := httptest.NewServer(newApp(nil))
+	server := httptest.NewServer(newApp(nil, nil))
 	t.Cleanup(server.Close)
 	return &testEnv{t: t, server: server, client: newClient(t)}
 }

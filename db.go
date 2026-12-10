@@ -694,6 +694,93 @@ func getResource(resourceID int64) (*Resource, error) {
 	return &r, nil
 }
 
+func findResourceByProviderExternal(provider, externalID string) (*Resource, error) {
+	db, err := open()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	r, err := scanResource(db.QueryRow(resourceSelect+" WHERE provider = ? AND external_id = ?", provider, externalID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+var cloudSyncFields = []string{"name", "type", "provider", "external_id", "spec", "ip", "private_ip", "region", "status"}
+
+func upsertSyncedResource(data map[string]string, actor string) (string, error) {
+	cleaned := clean(data)
+	if strings.TrimSpace(cleaned["provider"]) == "" || strings.TrimSpace(cleaned["external_id"]) == "" {
+		return "", validationError("缺少 provider 或 external_id")
+	}
+	// ensure required fields for potential create
+	if cleaned["owner"] == "" {
+		cleaned["owner"] = "待分配"
+	}
+	if cleaned["department"] == "" {
+		cleaned["department"] = "未分配"
+	}
+	if messages := validate(cleaned); len(messages) > 0 {
+		return "", &ValidationError{Messages: messages}
+	}
+	db, err := open()
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return "", err
+	}
+	old, err := scanResource(tx.QueryRow(resourceSelect+" WHERE provider = ? AND external_id = ?", cleaned["provider"], cleaned["external_id"]))
+	if errors.Is(err, sql.ErrNoRows) {
+		id, err := insertResource(tx, cleaned, actor)
+		if err != nil {
+			tx.Rollback()
+			return "", err
+		}
+		_ = id
+		return "created", tx.Commit()
+	}
+	if err != nil {
+		tx.Rollback()
+		return "", err
+	}
+	changes := map[string]any{}
+	for _, col := range cloudSyncFields {
+		if ov := resourceColumn(old, col); ov != cleaned[col] {
+			changes[col] = map[string]any{"from": ov, "to": cleaned[col]}
+		}
+	}
+	if len(changes) == 0 {
+		tx.Rollback()
+		return "unchanged", nil
+	}
+	assignments := make([]string, 0, len(cloudSyncFields)+1)
+	values := make([]any, 0, len(cloudSyncFields)+2)
+	for _, col := range cloudSyncFields {
+		assignments = append(assignments, col+" = ?")
+		values = append(values, cleaned[col])
+	}
+	values = append(values, now(), old.ID)
+	if _, err := tx.Exec("UPDATE resource SET "+strings.Join(assignments, ", ")+", updated_at = ? WHERE id = ?", values...); err != nil {
+		tx.Rollback()
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return "", validationError("名称已存在: " + cleaned["name"])
+		}
+		return "", err
+	}
+	if err := addLog(tx, old.ID, actor, "update", changes); err != nil {
+		tx.Rollback()
+		return "", err
+	}
+	return "updated", tx.Commit()
+}
+
 func listResources(q, rtype, status, department string) ([]Resource, error) {
 	sqlText := resourceSelect + " WHERE 1 = 1"
 	var params []any

@@ -29,7 +29,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := http.ListenAndServe(addr, newApp(actions)); err != nil {
+	syncer := NewSyncerFromEnv()
+	startAliyunSyncScheduler(syncer, aliyunSyncInterval())
+	if err := http.ListenAndServe(addr, newApp(actions, syncer)); err != nil {
 		log.Fatal(err)
 	}
 }
