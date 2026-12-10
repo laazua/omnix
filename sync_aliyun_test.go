@@ -192,3 +192,72 @@ func TestAliyunSyncIntervalZeroDisables(t *testing.T) {
 	// should not panic / should no-op
 	startAliyunSyncScheduler(&Syncer{client: fakeECSClient{}}, 0)
 }
+
+func TestSyncerRecordsLastStatus(t *testing.T) {
+	setupSyncTestDB(t)
+	s := &Syncer{client: fakeECSClient{items: []ECSInstance{{InstanceID: "i-30", Name: "ok", Region: "cn", Status: "Running"}}}, region: "cn"}
+	_, ok := s.LastStatus()
+	if ok {
+		t.Fatalf("expected no status")
+	}
+	_, err := s.Sync("manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, ok := s.LastStatus()
+	if !ok || !st.OK || st.Source != "manual" || !strings.Contains(st.Message, "新增 1") || st.At.IsZero() {
+		t.Fatalf("st=%+v ok=%v", st, ok)
+	}
+
+	// failure
+	s2 := &Syncer{client: fakeECSClient{err: fmt.Errorf("boom")}, region: "cn"}
+	_, _ = s2.Sync("scheduled")
+	st2, ok2 := s2.LastStatus()
+	if !ok2 || st2.OK || st2.Source != "scheduled" || !strings.Contains(st2.Message, "boom") {
+		t.Fatalf("st2=%+v ok2=%v", st2, ok2)
+	}
+
+	// config error
+	s3 := &Syncer{cfgErr: fmt.Errorf("缺少阿里云配置: X")}
+	_, _ = s3.Sync("manual")
+	st3, _ := s3.LastStatus()
+	if st3.OK || !strings.Contains(st3.Message, "缺少阿里云配置") {
+		t.Fatalf("st3=%+v", st3)
+	}
+}
+
+func TestResourceListShowsSyncStatus(t *testing.T) {
+	// no status
+	env := newSyncTestEnv(t, &Syncer{client: fakeECSClient{}, region: "cn"})
+	env.login("admin", "adminpw")
+	resp, body := env.get("/resources")
+	if resp.StatusCode != 200 {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+	if !strings.Contains(body, "暂无同步记录") {
+		t.Fatalf("body=%s", body)
+	}
+
+	// with status
+	okSyncer := &Syncer{client: fakeECSClient{items: []ECSInstance{{InstanceID: "i-40", Name: "vm", Region: "cn", Status: "Running"}}}, region: "cn"}
+	env2 := newSyncTestEnv(t, okSyncer)
+	env2.login("admin", "adminpw")
+	resp2, body2 := env2.post("/sync/aliyun-ecs", url.Values{})
+	if resp2.StatusCode != 200 {
+		t.Fatalf("status=%d body=%s", resp2.StatusCode, body2)
+	}
+	if !strings.Contains(body2, "成功") || !strings.Contains(body2, "同步完成") {
+		t.Fatalf("body=%s", body2)
+	}
+
+	// requester should not see sync status block
+	env3 := newSyncTestEnv(t, okSyncer)
+	env3.login("req", "reqpw")
+	resp3, body3 := env3.get("/resources")
+	if resp3.StatusCode != 200 {
+		t.Fatalf("status=%d", resp3.StatusCode)
+	}
+	if strings.Contains(body3, "阿里云 ECS 同步：") {
+		t.Fatalf("requester should not see sync status: %s", body3)
+	}
+}

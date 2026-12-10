@@ -205,11 +205,20 @@ func firstVPCPrivateIP(inst ecs.Instance) string {
 	return ""
 }
 
+type SyncStatus struct {
+	At      time.Time
+	OK      bool
+	Message string
+	Source  string
+}
+
 type Syncer struct {
-	mu     sync.Mutex
-	client ECSClient
-	region string
-	cfgErr error
+	mu      sync.Mutex
+	client  ECSClient
+	region  string
+	cfgErr  error
+	last    SyncStatus
+	hasLast bool
 }
 
 func NewSyncerFromEnv() *Syncer {
@@ -220,13 +229,36 @@ func NewSyncerFromEnv() *Syncer {
 	return &Syncer{client: AliyunSDKClient{cfg: cfg}, region: cfg.RegionID}
 }
 
-func (s *Syncer) Sync() (SyncSummary, error) {
+func (s *Syncer) Sync(source string) (SyncSummary, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if source == "" {
+		source = "manual"
+	}
 	if s.cfgErr != nil {
+		st := SyncStatus{At: time.Now(), OK: false, Message: s.cfgErr.Error(), Source: source}
+		s.last = st
+		s.hasLast = true
 		return SyncSummary{}, s.cfgErr
 	}
-	return syncECSResources(s.client, s.region)
+	sum, err := syncECSResources(s.client, s.region)
+	st := SyncStatus{At: time.Now(), Source: source}
+	if err != nil {
+		st.OK = false
+		st.Message = err.Error()
+	} else {
+		st.OK = true
+		st.Message = sum.Message()
+	}
+	s.last = st
+	s.hasLast = true
+	return sum, err
+}
+
+func (s *Syncer) LastStatus() (SyncStatus, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.last, s.hasLast
 }
 
 func startAliyunSyncScheduler(syncer *Syncer, interval time.Duration) {
@@ -240,7 +272,7 @@ func startAliyunSyncScheduler(syncer *Syncer, interval time.Duration) {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for range ticker.C {
-			sum, err := syncer.Sync()
+			sum, err := syncer.Sync("scheduled")
 			if err != nil {
 				log.Printf("aliyun ecs sync failed: %v", err)
 				continue

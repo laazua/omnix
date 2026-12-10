@@ -238,7 +238,7 @@ func (a *App) resourceList(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, err)
 		return
 	}
-	a.renderOK(w, r, "resources.html", map[string]any{
+	data := map[string]any{
 		"User":        currentUser(r),
 		"Rows":        rows,
 		"Q":           q,
@@ -250,7 +250,14 @@ func (a *App) resourceList(w http.ResponseWriter, r *http.Request) {
 		"Departments": departments,
 		"Flash":       query.Get("flash"),
 		"Error":       query.Get("error"),
-	})
+	}
+	if a.syncer != nil {
+		if st, ok := a.syncer.LastStatus(); ok {
+			data["SyncStatus"] = st
+			data["HasSyncStatus"] = true
+		}
+	}
+	a.renderOK(w, r, "resources.html", data)
 }
 
 func (a *App) resourceNew(w http.ResponseWriter, r *http.Request) {
@@ -429,7 +436,7 @@ func (a *App) syncAliyunECS(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/resources?error="+url.QueryEscape("同步未配置"), http.StatusSeeOther)
 		return
 	}
-	sum, err := a.syncer.Sync()
+	sum, err := a.syncer.Sync("manual")
 	if err != nil {
 		http.Redirect(w, r, "/resources?error="+url.QueryEscape(err.Error()), http.StatusSeeOther)
 		return
