@@ -113,3 +113,7 @@ cp omnix.db omnix-$(date +%F).db
 ## 从 Python 版本升级
 
 Go 版与 Python 版使用完全相同的 SQLite 表结构、时间格式和 `pbkdf2_sha256` 密码哈希，可以直接接管现有 `omnix.db`，账号与数据无需迁移。唯一的区别是会话签名方式变化，升级后所有人需要重新登录一次。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 laazua
