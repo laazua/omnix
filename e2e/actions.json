@@ -1,0 +1,12 @@
+{
+  "actions": [
+    {
+      "id": "open-console",
+      "name": "打开控制台",
+      "resource_type": "云主机",
+      "provider": "",
+      "connector": "deeplink",
+      "url_template": "http://127.0.0.1:8791/resources?opened={name}"
+    }
+  ]
+}

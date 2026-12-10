@@ -1,0 +1,305 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestLoadActionsValid(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "actions.json")
+	os.WriteFile(path, []byte(`{"actions":[
+		{"id":"a1","name":"打开控制台","resource_type":"云主机","provider":"阿里云","connector":"deeplink","url_template":"https://ecs.console.aliyun.com/{external_id}?region={region}"}
+	]}`), 0o600)
+	actions, err := loadActions(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 1 || actions[0].ID != "a1" {
+		t.Fatalf("unexpected actions: %+v", actions)
+	}
+}
+
+func TestLoadActionsMissingFile(t *testing.T) {
+	actions, err := loadActions("/tmp/no-such-actions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actions != nil {
+		t.Fatalf("expected nil, got %+v", actions)
+	}
+}
+
+func TestLoadActionsInvalid(t *testing.T) {
+	cases := []struct {
+		name string
+		json string
+		want string
+	}{
+		{"bad scheme", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"javascript:alert(1)"}]}`, "协议不允许"},
+		{"unknown placeholder", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"https://x/{foo}"}]}`, "未知占位符"},
+		{"missing id", `{"actions":[{"id":"","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"https://x/{external_id}"}]}`, "缺少 id"},
+		{"bad connector", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"webhook","url_template":"https://x/{external_id}"}]}`, "不支持的 connector"},
+		{"duplicate id", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"https://x/1"},{"id":"a","name":"n2","resource_type":"云主机","connector":"deeplink","url_template":"https://x/2"}]}`, "id 重复"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "actions.json")
+			os.WriteFile(path, []byte(tc.json), 0o600)
+			_, err := loadActions(path)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err=%v want contains %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestMatchActions(t *testing.T) {
+	actions := []Action{
+		{ID: "a1", Name: "阿里云ECS", ResourceType: "云主机", Provider: "阿里云", Connector: "deeplink", URLTemplate: "https://a/{external_id}"},
+		{ID: "a2", Name: "通用", ResourceType: "云主机", Provider: "", Connector: "deeplink", URLTemplate: "https://b/{external_id}"},
+		{ID: "a3", Name: "DNS", ResourceType: "域名", Provider: "阿里云", Connector: "deeplink", URLTemplate: "https://c/{external_id}"},
+	}
+	r := Resource{Type: "云主机", Provider: "阿里云", ExternalID: "i-1"}
+	got := matchActions(actions, r)
+	if len(got) != 2 || got[0].ID != "a1" || got[1].ID != "a2" {
+		t.Fatalf("unexpected: %+v", got)
+	}
+	none := matchActions(actions, Resource{Type: "云主机", Provider: "腾讯云", ExternalID: "i-2"})
+	if len(none) != 1 || none[0].ID != "a2" {
+		t.Fatalf("unexpected: %+v", none)
+	}
+}
+
+func TestRenderActionURL(t *testing.T) {
+	a := Action{ID: "a1", Name: "n", ResourceType: "云主机", Connector: "deeplink", URLTemplate: "https://ecs.example.com/{external_id}?region={region}"}
+	url, err := renderActionURL(a, Resource{ExternalID: "i-123", Region: "cn-hangzhou"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "https://ecs.example.com/i-123?region=cn-hangzhou"
+	if url != want {
+		t.Fatalf("got %q want %q", url, want)
+	}
+
+	_, err = renderActionURL(a, Resource{ExternalID: "", Region: "cn-hangzhou"})
+	if err == nil || !strings.Contains(err.Error(), "external_id") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestActionLogWriteAndList(t *testing.T) {
+	_ = newTestEnv(t)
+	id := makeResourceDirect(t, "r1")
+	if err := addActionLog(id, "alice", "a1", "打开控制台", "阿里云", "deeplink", "https://x/1", "success", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := addActionLog(id, "alice", "a1", "打开控制台", "阿里云", "deeplink", "", "failed", "缺少字段: external_id"); err != nil {
+		t.Fatal(err)
+	}
+	logs, err := listActionLogs(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(logs) != 2 {
+		t.Fatalf("len=%d", len(logs))
+	}
+	if logs[0].Status != "failed" || logs[0].Reason == "" || logs[0].Actor != "alice" {
+		t.Fatalf("unexpected: %+v", logs[0])
+	}
+	if logs[1].Status != "success" || logs[1].TargetURL != "https://x/1" || logs[1].ActionID != "a1" {
+		t.Fatalf("unexpected: %+v", logs[1])
+	}
+}
+
+func makeResourceDirect(t *testing.T, name string) int64 {
+	t.Helper()
+	id, err := createResource(map[string]string{
+		"name": name, "type": "云主机", "status": "在用", "owner": "o", "department": "d",
+		"provider": "阿里云", "external_id": "i-1", "region": "cn-hangzhou",
+	}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestResourceActionSuccess(t *testing.T) {
+	env := newTestEnvWithActions(t, []Action{
+		{ID: "ecs", Name: "打开ECS", ResourceType: "云主机", Provider: "阿里云", Connector: "deeplink",
+			URLTemplate: "https://ecs.example.com/{external_id}?region={region}"},
+	})
+	env.login("admin", "adminpw")
+	rid := env.makeResourceWithProvider("vm1", "在用", "阿里云", "i-123", "cn-hz")
+
+	resp, _ := env.postNoRedirect("/resources/"+itoa(rid)+"/actions/ecs", url.Values{})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+	if loc := resp.Header.Get("Location"); loc != "https://ecs.example.com/i-123?region=cn-hz" {
+		t.Fatalf("location=%q", loc)
+	}
+	logs, err := listActionLogs(rid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(logs) != 1 || logs[0].Status != "success" || logs[0].Actor != "admin" || logs[0].ActionName != "打开ECS" {
+		t.Fatalf("logs=%+v", logs)
+	}
+}
+
+func TestResourceActionMissingField(t *testing.T) {
+	env := newTestEnvWithActions(t, []Action{
+		{ID: "ecs", Name: "打开ECS", ResourceType: "云主机", Provider: "", Connector: "deeplink",
+			URLTemplate: "https://ecs.example.com/{external_id}"},
+	})
+	env.login("admin", "adminpw")
+	rid := env.makeResourceWithProvider("vm2", "在用", "阿里云", "", "") // no external_id
+
+	resp, _ := env.postNoRedirect("/resources/"+itoa(rid)+"/actions/ecs", url.Values{})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+	loc := resp.Header.Get("Location")
+	if !strings.Contains(loc, "/resources/") || !strings.Contains(loc, "error=") {
+		t.Fatalf("location=%q", loc)
+	}
+	logs, _ := listActionLogs(rid)
+	if len(logs) != 1 || logs[0].Status != "failed" || !strings.Contains(logs[0].Reason, "external_id") {
+		t.Fatalf("logs=%+v", logs)
+	}
+}
+
+func TestResourceActionIllegalTarget(t *testing.T) {
+	// 非法 scheme 无法通过 loadActions 校验，这里直接构造坏 action 验证 handler 防线。
+	env := newTestEnvWithActions(t, []Action{
+		{ID: "bad", Name: "坏链接", ResourceType: "云主机", Provider: "", Connector: "deeplink",
+			URLTemplate: "javascript:alert(1)"},
+	})
+	env.login("admin", "adminpw")
+	rid := env.makeResourceWithProvider("vm3", "在用", "阿里云", "i-1", "cn")
+
+	resp, _ := env.postNoRedirect("/resources/"+itoa(rid)+"/actions/bad", url.Values{})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+	loc := resp.Header.Get("Location")
+	if strings.HasPrefix(loc, "javascript:") || !strings.Contains(loc, "error=") {
+		t.Fatalf("location=%q", loc)
+	}
+	logs, _ := listActionLogs(rid)
+	if len(logs) != 1 || logs[0].Status != "failed" || !strings.Contains(logs[0].Reason, "协议") {
+		t.Fatalf("logs=%+v", logs)
+	}
+}
+
+func TestResourceActionUnauthenticated(t *testing.T) {
+	env := newTestEnvWithActions(t, []Action{
+		{ID: "ecs", Name: "打开ECS", ResourceType: "云主机", Provider: "", Connector: "deeplink",
+			URLTemplate: "https://ecs.example.com/{external_id}"},
+	})
+	rid := env.makeResourceWithProvider("vm4", "在用", "阿里云", "i-1", "cn")
+	// 带有效 CSRF（浏览器已访问过）但未登录 -> 应重定向登录。
+	client := newClient(t)
+	resp1, body := envGet(client, env.url("/login"))
+	resp1.Body.Close()
+	_ = body
+	token := extractCSRF(body)
+	resp, _ := doPostNoRedirect(client, env.url("/resources/"+itoa(rid)+"/actions/ecs"), url.Values{"csrf_token": {token}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+	if loc := resp.Header.Get("Location"); loc != "/login" {
+		t.Fatalf("location=%q", loc)
+	}
+	logs, _ := listActionLogs(rid)
+	if len(logs) != 0 {
+		t.Fatalf("expected no audit, got %+v", logs)
+	}
+}
+
+func newTestEnvWithActions(t *testing.T, actions []Action) *testEnv {
+	t.Helper()
+	dbPath = filepath.Join(t.TempDir(), "test.db")
+	sessionSecret = "test-secret"
+	if err := initDB(); err != nil {
+		t.Fatalf("initDB: %v", err)
+	}
+	for _, u := range [][3]string{
+		{"admin", "adminpw", "admin"},
+		{"ops", "opspw", "ops"},
+		{"req", "reqpw", "requester"},
+	} {
+		if err := createUser(u[0], u[1], u[2]); err != nil {
+			t.Fatalf("createUser %s: %v", u[0], err)
+		}
+	}
+	server := httptest.NewServer(newApp(actions))
+	t.Cleanup(server.Close)
+	return &testEnv{t: t, server: server, client: newClient(t)}
+}
+
+func (e *testEnv) makeResourceWithProvider(name, status, provider, externalID, region string) int64 {
+	e.t.Helper()
+	id, err := createResource(map[string]string{
+		"name": name, "type": "云主机", "status": status, "owner": "张三",
+		"department": "基础设施", "provider": provider, "external_id": externalID, "region": region,
+	}, "admin")
+	if err != nil {
+		e.t.Fatalf("createResource: %v", err)
+	}
+	return id
+}
+
+func (e *testEnv) postNoRedirect(path string, values url.Values) (*http.Response, string) {
+	e.t.Helper()
+	values.Set("csrf_token", e.token())
+	client := &http.Client{Jar: e.client.Jar, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.PostForm(e.url(path), values)
+	if err != nil {
+		e.t.Fatalf("POST %s: %v", path, err)
+	}
+	return resp, readBody(e.t, resp)
+}
+
+func extractCSRF(body string) string {
+	m := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`).FindStringSubmatch(body)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+func envGet(client *http.Client, url string) (*http.Response, string) {
+	resp, err := client.Get(url)
+	if err != nil {
+		panic(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	return resp, string(b)
+}
+
+func doPostNoRedirect(client *http.Client, target string, values url.Values) (*http.Response, string) {
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.PostForm(target, values)
+	if err != nil {
+		panic(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	return resp, string(b)
+}
+
+var _ = cookiejar.New

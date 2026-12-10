@@ -103,6 +103,19 @@ CREATE TABLE IF NOT EXISTS ticket_log (
   changes TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS action_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  resource_id INTEGER NOT NULL,
+  actor TEXT NOT NULL,
+  action_id TEXT NOT NULL,
+  action_name TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT '',
+  connector TEXT NOT NULL,
+  target_url TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
 `
 
 type ValidationError struct {
@@ -1272,4 +1285,59 @@ func contains(list []string, target string) bool {
 		}
 	}
 	return false
+}
+
+type ActionLog struct {
+	ID         int64
+	ResourceID int64
+	Actor      string
+	ActionID   string
+	ActionName string
+	Provider   string
+	Connector  string
+	TargetURL  string
+	Status     string
+	Reason     string
+	CreatedAt  string
+}
+
+func addActionLog(resourceID int64, actor, actionID, actionName, provider, connector, targetURL, status, reason string) error {
+	db, err := open()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec(
+		`INSERT INTO action_log
+		(resource_id, actor, action_id, action_name, provider, connector, target_url, status, reason, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		resourceID, actor, actionID, actionName, provider, connector, targetURL, status, reason, now(),
+	)
+	return err
+}
+
+func listActionLogs(resourceID int64) ([]ActionLog, error) {
+	db, err := open()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query(
+		`SELECT id, resource_id, actor, action_id, action_name, provider, connector, target_url, status, reason, created_at
+		FROM action_log WHERE resource_id = ? ORDER BY id DESC`, resourceID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ActionLog
+	for rows.Next() {
+		var l ActionLog
+		if err := rows.Scan(&l.ID, &l.ResourceID, &l.Actor, &l.ActionID, &l.ActionName,
+			&l.Provider, &l.Connector, &l.TargetURL, &l.Status, &l.Reason, &l.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
 }
