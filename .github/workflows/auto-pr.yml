@@ -26,4 +26,6 @@ jobs:
             echo "PR already exists"
             exit 0
           fi
-          gh pr create --base main --head "${GITHUB_REF_NAME}" --fill
+          title=$(git log -1 --pretty=%s)
+          body=$(git log -1 --pretty=%b)
+          gh pr create --base main --head "${GITHUB_REF_NAME}" --title "$title" --body "${body:-Auto-created PR}"
