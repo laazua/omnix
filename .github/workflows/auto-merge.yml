@@ -5,7 +5,7 @@ on:
     types: [opened, reopened, ready_for_review]
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
 
 jobs:
@@ -17,4 +17,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge --auto --squash "$PR_URL" || echo "skip: auto-merge not enabled or already set"
+        run: |
+          if gh pr merge --auto --squash "$PR_URL"; then
+            exit 0
+          fi
+          state=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest')
+          if [ "$state" != "null" ] && [ -n "$state" ]; then
+            echo "auto-merge already enabled"
+            exit 0
+          fi
+          echo "failed to enable auto-merge"
+          exit 1
