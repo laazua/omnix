@@ -7,8 +7,11 @@ const route=useRoute(); const router=useRouter()
 const t=ref<any>(null); const logs=ref<any[]>([]); const candidates=ref<any[]>([]); const resource=ref<any>(null)
 const reason=ref(''); const resourceId=ref<number|undefined>(undefined); const flash=ref(''); const error=ref('')
 async function load(){
-  const d=await api.ticket(route.params.id)
-  t.value=d.ticket; logs.value=d.logs||[]; candidates.value=d.candidates||[]; resource.value=d.resource
+  error.value=''
+  try {
+    const d=await api.ticket(route.params.id)
+    t.value=d.ticket; logs.value=d.logs||[]; candidates.value=d.candidates||[]; resource.value=d.resource
+  } catch(e:any) { error.value = e.message || '请求失败' }
 }
 async function act(fn:()=>Promise<any>, msg?:string){
   error.value=''; flash.value=''
@@ -17,6 +20,7 @@ async function act(fn:()=>Promise<any>, msg?:string){
 onMounted(load)
 </script>
 <template>
+<div v-if="error && !t" class="flash error">{{error}}</div>
 <div v-if="t">
   <h1>工单 #{{t.id}}</h1>
   <div v-if="flash" class="flash">{{flash}}</div>

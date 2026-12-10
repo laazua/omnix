@@ -239,9 +239,8 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await login(page, 'req1', 'reqpw123');
     await page.goto('/resources');
     await expect(page.getByRole('link', { name: '新增资源' })).toHaveCount(0);
-    const resp = await page.goto('/resources/new');
-    expect(resp.status()).toBe(403);
-    await expect(page.getByText('权限不足')).toBeVisible();
+    const forbidden = await page.request.post('/api/resources', { data: {name:'x',type:'物理服务器',status:'空闲',owner:'o',department:'d'} });
+    expect(forbidden.status()).toBe(403);
 
     // req2 提交工单（独立浏览器上下文，避免共享 Cookie）
     const ctx2 = await page.context().browser().newContext();
@@ -252,9 +251,9 @@ test.describe.serial('Omnix 资源台账与工单', () => {
 
     await page.goto('/tickets');
     await expect(page.getByText('REQ2 私有工单')).toHaveCount(0);
-    const crossDetail = await page.goto(`/tickets/${otherTicket}`);
-    expect(crossDetail.status()).toBe(403);
-    const crossCancel = await page.request.post(`/tickets/${otherTicket}/cancel`, { maxRedirects: 0 });
+    await page.goto(`/tickets/${otherTicket}`);
+    await expect(page.getByText('无权限')).toBeVisible();
+    const crossCancel = await page.request.post(`/api/tickets/${otherTicket}/cancel`, { data: {} });
     expect(crossCancel.status()).toBe(403);
 
     const ownID = await submitTicket(page, { purpose: 'REQ1 可取消', resourceType: '其他' });
@@ -266,9 +265,8 @@ test.describe.serial('Omnix 资源台账与工单', () => {
 
   test('运维不能访问用户管理', async ({ page }) => {
     await login(page, 'ops1', 'opspw123');
-    const resp = await page.goto('/users');
+    const resp = await page.request.get('/api/users');
     expect(resp.status()).toBe(403);
-    await expect(page.getByText('权限不足')).toBeVisible();
   });
 
   test('资源操作深链跳转与审计', async ({ page }) => {

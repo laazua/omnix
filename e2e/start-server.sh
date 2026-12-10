@@ -7,8 +7,6 @@ PORT="${OMNIX_E2E_PORT:-8791}"
 
 # 每次运行都重建沙盒，使用独立数据库与端口，不触碰开发或生产数据。
 rm -rf "$SANDBOX"
-mkdir -p "$SANDBOX"
-cp -r "$ROOT/templates" "$ROOT/static" "$SANDBOX/"
 mkdir -p "$SANDBOX/web"
 cp -r "$ROOT/web/dist" "$SANDBOX/web/dist"
 cp "$ROOT/e2e/actions.json" "$SANDBOX/actions.json"

@@ -303,7 +303,7 @@ func (a *App) apiResourceDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiResourceRelease(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireStaff(w, r)
+	u := apiRequireLogin(w, r)
 	if u == nil {
 		return
 	}
@@ -311,30 +311,17 @@ func (a *App) apiResourceRelease(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := getResource(id)
+	ticketID, err := createRelease(id, u.Username)
 	if err != nil {
-		a.internalAPIError(w, err)
+		var ve *ValidationError
+		if errors.As(err, &ve) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
+			return
+		}
+		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if res == nil {
-		writeAPIError(w, http.StatusNotFound, "资源不存在")
-		return
-	}
-	if res.Status != "在用" {
-		writeAPIError(w, http.StatusBadRequest, "仅在用资源可回收")
-		return
-	}
-	_, err = updateResource(id, map[string]string{
-		"name": res.Name, "type": res.Type, "provider": res.Provider, "external_id": res.ExternalID,
-		"spec": res.Spec, "ip": res.IP, "private_ip": res.PrivateIP, "region": res.Region,
-		"status": "空闲", "owner": res.Owner, "department": res.Department,
-		"business_system": res.BusinessSystem, "cost_center": res.CostCenter, "tags": res.Tags, "notes": res.Notes,
-	}, u.Username)
-	if err != nil {
-		a.internalAPIError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "id": ticketID})
 }
 
 func (a *App) apiResourceAction(w http.ResponseWriter, r *http.Request) {
@@ -626,6 +613,19 @@ func (a *App) apiTicketCancel(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := parseIDParam(w, r)
 	if !ok {
+		return
+	}
+	t, err := getTicket(id)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if t == nil {
+		writeAPIError(w, http.StatusNotFound, "工单不存在")
+		return
+	}
+	if u.Role == "requester" && t.Requester != u.Username {
+		writeAPIError(w, http.StatusForbidden, "无权限")
 		return
 	}
 	if err := cancelTicket(id, u.Username); err != nil {

@@ -142,12 +142,12 @@ func TestResourceActionSuccess(t *testing.T) {
 	env.login("admin", "adminpw")
 	rid := env.makeResourceWithProvider("vm1", "在用", "阿里云", "i-123", "cn-hz")
 
-	resp, _ := env.postNoRedirect("/resources/"+itoa(rid)+"/actions/ecs", url.Values{})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("status=%d", resp.StatusCode)
+	resp, body := env.postJSON("/api/resources/"+itoa(rid)+"/actions/ecs", map[string]any{})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
-	if loc := resp.Header.Get("Location"); loc != "https://ecs.example.com/i-123?region=cn-hz" {
-		t.Fatalf("location=%q", loc)
+	if !strings.Contains(body, "https://ecs.example.com/i-123?region=cn-hz") {
+		t.Fatalf("body=%s", body)
 	}
 	logs, err := listActionLogs(rid)
 	if err != nil {
@@ -166,13 +166,12 @@ func TestResourceActionMissingField(t *testing.T) {
 	env.login("admin", "adminpw")
 	rid := env.makeResourceWithProvider("vm2", "在用", "阿里云", "", "") // no external_id
 
-	resp, _ := env.postNoRedirect("/resources/"+itoa(rid)+"/actions/ecs", url.Values{})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("status=%d", resp.StatusCode)
+	resp, body := env.postJSON("/api/resources/"+itoa(rid)+"/actions/ecs", map[string]any{})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
-	loc := resp.Header.Get("Location")
-	if !strings.Contains(loc, "/resources/") || !strings.Contains(loc, "error=") {
-		t.Fatalf("location=%q", loc)
+	if !strings.Contains(body, "external_id") {
+		t.Fatalf("body=%s", body)
 	}
 	logs, _ := listActionLogs(rid)
 	if len(logs) != 1 || logs[0].Status != "failed" || !strings.Contains(logs[0].Reason, "external_id") {
@@ -189,13 +188,12 @@ func TestResourceActionIllegalTarget(t *testing.T) {
 	env.login("admin", "adminpw")
 	rid := env.makeResourceWithProvider("vm3", "在用", "阿里云", "i-1", "cn")
 
-	resp, _ := env.postNoRedirect("/resources/"+itoa(rid)+"/actions/bad", url.Values{})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("status=%d", resp.StatusCode)
+	resp, body := env.postJSON("/api/resources/"+itoa(rid)+"/actions/bad", map[string]any{})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
-	loc := resp.Header.Get("Location")
-	if strings.HasPrefix(loc, "javascript:") || !strings.Contains(loc, "error=") {
-		t.Fatalf("location=%q", loc)
+	if strings.Contains(body, "javascript:") || !strings.Contains(body, "协议") {
+		t.Fatalf("body=%s", body)
 	}
 	logs, _ := listActionLogs(rid)
 	if len(logs) != 1 || logs[0].Status != "failed" || !strings.Contains(logs[0].Reason, "协议") {
@@ -209,18 +207,17 @@ func TestResourceActionUnauthenticated(t *testing.T) {
 			URLTemplate: "https://ecs.example.com/{external_id}"},
 	})
 	rid := env.makeResourceWithProvider("vm4", "在用", "阿里云", "i-1", "cn")
-	// 带有效 CSRF（浏览器已访问过）但未登录 -> 应重定向登录。
+	// 未登录调用 API -> 401
 	client := newClient(t)
-	resp1, body := envGet(client, env.url("/login"))
-	resp1.Body.Close()
-	_ = body
-	token := extractCSRF(body)
-	resp, _ := doPostNoRedirect(client, env.url("/resources/"+itoa(rid)+"/actions/ecs"), url.Values{"csrf_token": {token}})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("status=%d", resp.StatusCode)
+	req, _ := http.NewRequest(http.MethodPost, env.url("/api/resources/"+itoa(rid)+"/actions/ecs"), strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if loc := resp.Header.Get("Location"); loc != "/login" {
-		t.Fatalf("location=%q", loc)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status=%d", resp.StatusCode)
 	}
 	logs, _ := listActionLogs(rid)
 	if len(logs) != 0 {
@@ -314,8 +311,8 @@ func TestResourceDetailShowsActionLogs(t *testing.T) {
 	rid := env.makeResourceWithProvider("vm-log", "在用", "阿里云", "i-1", "cn")
 
 	// 无记录
-	_, body := env.get("/resources/" + itoa(rid))
-	if !strings.Contains(body, "操作审计") || !strings.Contains(body, "暂无操作审计") {
+	_, body := env.get("/api/resources/" + itoa(rid))
+	if !strings.Contains(body, `"actionLogs":[]`) && !strings.Contains(body, `"actionLogs":null`) {
 		t.Fatalf("missing empty state: %s", body)
 	}
 
@@ -326,8 +323,8 @@ func TestResourceDetailShowsActionLogs(t *testing.T) {
 	if err := addActionLog(rid, "admin", "ecs", "打开ECS", "阿里云", "deeplink", "", "failed", "缺少字段: external_id"); err != nil {
 		t.Fatal(err)
 	}
-	_, body = env.get("/resources/" + itoa(rid))
-	for _, want := range []string{"操作审计", "打开ECS", "success", "failed", "https://ecs.example.com/i-1", "缺少字段: external_id"} {
+	_, body = env.get("/api/resources/" + itoa(rid))
+	for _, want := range []string{"打开ECS", "success", "failed", "https://ecs.example.com/i-1", "缺少字段: external_id"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q in body: %s", want, body)
 		}
@@ -437,7 +434,7 @@ func TestWebhookActionSuccess(t *testing.T) {
 	env.login("admin", "adminpw")
 	rid := env.makeResourceWithProvider("vm1", "在用", "阿里云", "i-1", "cn")
 
-	resp, body := env.post("/resources/"+itoa(rid)+"/actions/deploy", url.Values{})
+	resp, body := env.postJSON("/api/resources/"+itoa(rid)+"/actions/deploy", map[string]any{})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
@@ -474,7 +471,7 @@ func TestWebhookActionFailure(t *testing.T) {
 	env.login("admin", "adminpw")
 	rid := env.makeResourceWithProvider("vm2", "在用", "阿里云", "i-2", "cn")
 
-	resp, body := env.post("/resources/"+itoa(rid)+"/actions/deploy", url.Values{})
+	resp, body := env.postJSON("/api/resources/"+itoa(rid)+"/actions/deploy", map[string]any{})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status=%d", resp.StatusCode)
 	}
@@ -505,8 +502,8 @@ func TestWebhookActionIllegalTarget(t *testing.T) {
 	env.login("admin", "adminpw")
 	rid := env.makeResourceWithProvider("vm3", "在用", "阿里云", "i-3", "cn")
 
-	resp, body := env.post("/resources/"+itoa(rid)+"/actions/bad", url.Values{})
-	if resp.StatusCode != http.StatusOK {
+	resp, body := env.postJSON("/api/resources/"+itoa(rid)+"/actions/bad", map[string]any{})
+	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status=%d", resp.StatusCode)
 	}
 	if !strings.Contains(body, "协议不允许") {
@@ -530,12 +527,15 @@ func TestWebhookActionUnauthenticated(t *testing.T) {
 	rid := env.makeResourceWithProvider("vm4", "在用", "阿里云", "i-4", "cn")
 
 	client := newClient(t)
-	resp, body := envGet(client, env.url("/login"))
-	resp.Body.Close()
-	token := extractCSRF(body)
-	resp2, _ := doPostNoRedirect(client, env.url("/resources/"+itoa(rid)+"/actions/deploy"), url.Values{"csrf_token": {token}})
-	if resp2.StatusCode != http.StatusSeeOther || resp2.Header.Get("Location") != "/login" {
-		t.Fatalf("status=%d loc=%s", resp2.StatusCode, resp2.Header.Get("Location"))
+	req, _ := http.NewRequest(http.MethodPost, env.url("/api/resources/"+itoa(rid)+"/actions/deploy"), strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	resp2, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusUnauthorized && resp2.StatusCode != http.StatusForbidden {
+		t.Fatalf("status=%d", resp2.StatusCode)
 	}
 	logs, _ := listActionLogs(rid)
 	if len(logs) != 0 {
@@ -602,9 +602,9 @@ func TestActionCallbackVisibleInDetail(t *testing.T) {
 	if err := updateActionLogStatus(id, "success", "回写完成"); err != nil {
 		t.Fatal(err)
 	}
-	resp, body := env.get("/resources/" + itoa(rid))
+	resp, body := env.get("/api/resources/" + itoa(rid))
 	resp.Body.Close()
-	if !strings.Contains(body, "回写完成") || !strings.Contains(body, "更新时间") {
+	if !strings.Contains(body, "回写完成") || !strings.Contains(body, "updated_at") {
 		t.Fatalf("body=%s", body)
 	}
 }
