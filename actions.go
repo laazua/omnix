@@ -1,14 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var actionFields = map[string]func(Resource) string{
@@ -23,14 +27,18 @@ var actionFields = map[string]func(Resource) string{
 }
 
 var placeholderRe = regexp.MustCompile(`\{([a-z_]+)\}`)
+var allowedMethods = map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true}
 
 type Action struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	ResourceType string `json:"resource_type"`
-	Provider     string `json:"provider"`
-	Connector    string `json:"connector"`
-	URLTemplate  string `json:"url_template"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	ResourceType string            `json:"resource_type"`
+	Provider     string            `json:"provider"`
+	Connector    string            `json:"connector"`
+	URLTemplate  string            `json:"url_template"`
+	Method       string            `json:"method"`
+	Headers      map[string]string `json:"headers"`
+	BodyTemplate string            `json:"body_template"`
 }
 
 type ActionsConfig struct {
@@ -70,19 +78,55 @@ func validateAction(a Action) error {
 		return fmt.Errorf("缺少 name")
 	case strings.TrimSpace(a.ResourceType) == "":
 		return fmt.Errorf("缺少 resource_type")
-	case a.Connector != "deeplink":
-		return fmt.Errorf("不支持的 connector: %s", a.Connector)
 	case strings.TrimSpace(a.URLTemplate) == "":
 		return fmt.Errorf("缺少 url_template")
 	}
-	for _, m := range placeholderRe.FindAllStringSubmatch(a.URLTemplate, -1) {
+	if err := validatePlaceholders(a.URLTemplate); err != nil {
+		return err
+	}
+	switch a.Connector {
+	case "deeplink":
+		rendered := renderWith(a.URLTemplate, func(string) string { return "x" })
+		return validateTargetURL(rendered)
+	case "webhook":
+		method := strings.ToUpper(strings.TrimSpace(a.Method))
+		if method == "" {
+			method = "POST"
+		}
+		if !allowedMethods[method] {
+			return fmt.Errorf("不支持的 method: %s", a.Method)
+		}
+		rendered := renderWith(a.URLTemplate, func(string) string { return "x" })
+		if err := validateTargetURL(rendered); err != nil {
+			return err
+		}
+		for k, v := range a.Headers {
+			if strings.TrimSpace(k) == "" {
+				return fmt.Errorf("header 名不能为空")
+			}
+			if err := validatePlaceholders(v); err != nil {
+				return fmt.Errorf("header %s: %w", k, err)
+			}
+		}
+		return validatePlaceholders(a.BodyTemplate)
+	default:
+		return fmt.Errorf("不支持的 connector: %s", a.Connector)
+	}
+}
+
+func validatePlaceholders(s string) error {
+	for _, m := range placeholderRe.FindAllStringSubmatch(s, -1) {
 		if _, ok := actionFields[m[1]]; !ok {
 			return fmt.Errorf("未知占位符: {%s}", m[1])
 		}
 	}
-	// 用哨兵值渲染以校验 scheme/host。
-	rendered := placeholderRe.ReplaceAllStringFunc(a.URLTemplate, func(s string) string { return "x" })
-	return validateTargetURL(rendered)
+	return nil
+}
+
+func renderWith(tmpl string, fn func(string) string) string {
+	return placeholderRe.ReplaceAllStringFunc(tmpl, func(ph string) string {
+		return fn(ph[1 : len(ph)-1])
+	})
 }
 
 func validateTargetURL(raw string) error {
@@ -113,14 +157,13 @@ func matchActions(actions []Action, r Resource) []Action {
 	return out
 }
 
-func renderActionURL(a Action, r Resource) (string, error) {
+func renderTemplateValue(tmpl string, r Resource) (string, error) {
 	var missing []string
-	rendered := placeholderRe.ReplaceAllStringFunc(a.URLTemplate, func(ph string) string {
-		name := ph[1 : len(ph)-1]
+	rendered := renderWith(tmpl, func(name string) string {
 		value := actionFields[name](r)
 		if value == "" {
 			missing = append(missing, name)
-			return ph
+			return "{" + name + "}"
 		}
 		return url.QueryEscape(value)
 	})
@@ -128,8 +171,69 @@ func renderActionURL(a Action, r Resource) (string, error) {
 		sort.Strings(missing)
 		return "", fmt.Errorf("缺少字段: %s", strings.Join(missing, ", "))
 	}
+	return rendered, nil
+}
+
+func renderActionURL(a Action, r Resource) (string, error) {
+	rendered, err := renderTemplateValue(a.URLTemplate, r)
+	if err != nil {
+		return "", err
+	}
 	if err := validateTargetURL(rendered); err != nil {
 		return "", err
 	}
 	return rendered, nil
+}
+
+func renderWebhook(a Action, r Resource) (method, target string, headers map[string]string, body string, err error) {
+	target, err = renderActionURL(a, r)
+	if err != nil {
+		return "", "", nil, "", err
+	}
+	method = strings.ToUpper(strings.TrimSpace(a.Method))
+	if method == "" {
+		method = "POST"
+	}
+	headers = map[string]string{}
+	for k, v := range a.Headers {
+		rv, e := renderTemplateValue(v, r)
+		if e != nil {
+			return "", "", nil, "", fmt.Errorf("header %s: %w", k, e)
+		}
+		headers[k] = rv
+	}
+	body, err = renderTemplateValue(a.BodyTemplate, r)
+	if err != nil {
+		return "", "", nil, "", err
+	}
+	return method, target, headers, body, nil
+}
+
+func executeWebhook(a Action, r Resource) (target string, ok bool, summary string) {
+	method, target, headers, body, err := renderWebhook(a, r)
+	if err != nil {
+		return target, false, err.Error()
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	req, err := http.NewRequest(method, target, bytes.NewBufferString(body))
+	if err != nil {
+		return target, false, err.Error()
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	if body != "" && req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return target, false, err.Error()
+	}
+	defer resp.Body.Close()
+	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	msg := fmt.Sprintf("HTTP %d %s", resp.StatusCode, strings.TrimSpace(string(snippet)))
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return target, true, msg
+	}
+	return target, false, msg
 }

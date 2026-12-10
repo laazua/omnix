@@ -43,9 +43,12 @@ go build -o omnix .
 OMNIX_DB=/data/omnix.db OMNIX_ADDR=0.0.0.0:8000 OMNIX_SECRET='随机长字符串' ./omnix
 ```
 
-## 资源操作（控制台深链）
+## 资源操作（控制台深链 / Webhook）
 
-资源详情页可展示“操作”按钮，按资源 `type/provider` 匹配配置，点击后记录审计并 302 跳转到目标控制台。v1 仅支持 `deeplink`，不调用云 API、不持有云凭证。
+资源详情页可展示“操作”按钮，按资源 `type/provider` 匹配配置，点击后记录审计。
+
+- `deeplink`：302 跳转到目标控制台。
+- `webhook`：服务端同步调用配置的 HTTP 接口（10s 超时），把结果写入审计并回显成功/失败。
 
 `config/actions.json` 示例：
 
@@ -59,12 +62,23 @@ OMNIX_DB=/data/omnix.db OMNIX_ADDR=0.0.0.0:8000 OMNIX_SECRET='随机长字符串
       "provider": "阿里云",
       "connector": "deeplink",
       "url_template": "https://ecs.console.aliyun.com/server/{external_id}/detail?regionId={region}"
+    },
+    {
+      "id": "deploy-hook",
+      "name": "触发部署",
+      "resource_type": "云主机",
+      "provider": "",
+      "connector": "webhook",
+      "method": "POST",
+      "url_template": "https://ci.example.com/hooks/deploy",
+      "headers": {"X-Token": "替换为受信 token"},
+      "body_template": "{\"resource\":\"{name}\",\"id\":\"{external_id}\"}"
     }
   ]
 }
 ```
 
-说明：`provider` 为空表示匹配该类型所有厂商；`url_template` 仅允许 `{id,name,type,provider,external_id,region,ip,private_ip}` 占位符，目标必须是 `http/https`。
+说明：`provider` 为空表示匹配该类型所有厂商；`url_template`/`headers`/`body_template` 仅允许 `{id,name,type,provider,external_id,region,ip,private_ip}` 占位符，目标必须是 `http/https`。webhook 目标应为受信内部系统，配置文件需妥善保护（可能含 token）。
 
 ## 角色与权限
 

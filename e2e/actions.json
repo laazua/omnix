@@ -7,6 +7,17 @@
       "provider": "",
       "connector": "deeplink",
       "url_template": "http://127.0.0.1:8791/resources?opened={name}"
+    },
+    {
+      "id": "webhook-deploy",
+      "name": "触发部署",
+      "resource_type": "云主机",
+      "provider": "",
+      "connector": "webhook",
+      "method": "GET",
+      "url_template": "http://127.0.0.1:8791/login",
+      "headers": {},
+      "body_template": ""
     }
   ]
 }

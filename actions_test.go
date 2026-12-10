@@ -47,7 +47,7 @@ func TestLoadActionsInvalid(t *testing.T) {
 		{"bad scheme", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"javascript:alert(1)"}]}`, "协议不允许"},
 		{"unknown placeholder", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"https://x/{foo}"}]}`, "未知占位符"},
 		{"missing id", `{"actions":[{"id":"","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"https://x/{external_id}"}]}`, "缺少 id"},
-		{"bad connector", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"webhook","url_template":"https://x/{external_id}"}]}`, "不支持的 connector"},
+		{"bad connector", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"ftp","url_template":"https://x/{external_id}"}]}`, "不支持的 connector"},
 		{"duplicate id", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"https://x/1"},{"id":"a","name":"n2","resource_type":"云主机","connector":"deeplink","url_template":"https://x/2"}]}`, "id 重复"},
 	}
 	for _, tc := range cases {
@@ -330,5 +330,194 @@ func TestResourceDetailShowsActionLogs(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q in body: %s", want, body)
 		}
+	}
+}
+
+func TestLoadActionsWebhook(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "actions.json")
+	os.WriteFile(path, []byte(`{"actions":[
+		{"id":"w1","name":"触发部署","resource_type":"云主机","provider":"","connector":"webhook","method":"POST","url_template":"https://ci.example.com/hook","headers":{"X-Token":"t"},"body_template":"{\"name\":\"{name}\"}"},
+		{"id":"d1","name":"打开控制台","resource_type":"云主机","provider":"","connector":"deeplink","url_template":"https://ecs.example.com/{external_id}"}
+	]}`), 0o600)
+	actions, err := loadActions(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 2 || actions[0].Connector != "webhook" || actions[1].Connector != "deeplink" {
+		t.Fatalf("unexpected: %+v", actions)
+	}
+}
+
+func TestLoadActionsWebhookInvalid(t *testing.T) {
+	cases := []struct{ name, json, want string }{
+		{"bad method", `{"actions":[{"id":"w","name":"n","resource_type":"云主机","connector":"webhook","method":"FTP","url_template":"https://x/hook"}]}`, "不支持的 method"},
+		{"bad url", `{"actions":[{"id":"w","name":"n","resource_type":"云主机","connector":"webhook","url_template":"ftp://x/hook"}]}`, "协议不允许"},
+		{"unknown placeholder", `{"actions":[{"id":"w","name":"n","resource_type":"云主机","connector":"webhook","url_template":"https://x/hook","body_template":"{nope}"}]}`, "未知占位符"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "actions.json")
+			os.WriteFile(path, []byte(tc.json), 0o600)
+			_, err := loadActions(path)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err=%v want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRenderWebhook(t *testing.T) {
+	a := Action{ID: "w1", Name: "n", ResourceType: "云主机", Connector: "webhook", Method: "post", URLTemplate: "https://ci.example.com/hook/{id}", Headers: map[string]string{"X-Name": "{name}"}, BodyTemplate: "{\"res\":\"{name}\"}"}
+	method, target, headers, body, err := renderWebhook(a, Resource{ID: 7, Name: "vm1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != "POST" || target != "https://ci.example.com/hook/7" || headers["X-Name"] != "vm1" || body != "{\"res\":\"vm1\"}" {
+		t.Fatalf("got method=%s target=%s headers=%v body=%s", method, target, headers, body)
+	}
+
+	_, _, _, _, err = renderWebhook(Action{ID: "w2", Name: "n", ResourceType: "云主机", Connector: "webhook", URLTemplate: "https://ci.example.com/{external_id}"}, Resource{Name: "vm1"})
+	if err == nil || !strings.Contains(err.Error(), "external_id") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestExecuteWebhook(t *testing.T) {
+	// success
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if r.Method != "POST" || r.Header.Get("X-Token") != "sek" || string(b) != `{"name":"vm1"}` {
+			w.WriteHeader(400)
+			w.Write([]byte("bad"))
+			return
+		}
+		w.WriteHeader(201)
+		w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	a := Action{ID: "w1", Name: "n", ResourceType: "云主机", Connector: "webhook", Method: "POST",
+		URLTemplate: srv.URL + "/hook/{id}", Headers: map[string]string{"X-Token": "sek"}, BodyTemplate: `{"name":"{name}"}`}
+	target, ok, summary := executeWebhook(a, Resource{ID: 9, Name: "vm1"})
+	if !ok || target != srv.URL+"/hook/9" || !strings.Contains(summary, "HTTP 201") || !strings.Contains(summary, "ok") {
+		t.Fatalf("ok=%v target=%q summary=%q", ok, target, summary)
+	}
+
+	// non-2xx
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(500)
+		w.Write([]byte("boom"))
+	}))
+	defer bad.Close()
+	_, ok2, summary2 := executeWebhook(Action{ID: "w2", Name: "n", ResourceType: "云主机", Connector: "webhook", URLTemplate: bad.URL + "/x"}, Resource{})
+	if ok2 || !strings.Contains(summary2, "HTTP 500") || !strings.Contains(summary2, "boom") {
+		t.Fatalf("ok=%v summary=%q", ok2, summary2)
+	}
+
+	// request failure
+	_, ok3, summary3 := executeWebhook(Action{ID: "w3", Name: "n", ResourceType: "云主机", Connector: "webhook", URLTemplate: "http://127.0.0.1:1/x"}, Resource{})
+	if ok3 || summary3 == "" {
+		t.Fatalf("ok=%v summary=%q", ok3, summary3)
+	}
+}
+
+func TestWebhookActionSuccess(t *testing.T) {
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"ok":true}`))
+	}))
+	defer hook.Close()
+
+	env := newTestEnvWithActions(t, []Action{
+		{ID: "deploy", Name: "触发部署", ResourceType: "云主机", Provider: "", Connector: "webhook",
+			Method: "POST", URLTemplate: hook.URL + "/deploy/{name}", BodyTemplate: `{"name":"{name}"}`},
+	})
+	env.login("admin", "adminpw")
+	rid := env.makeResourceWithProvider("vm1", "在用", "阿里云", "i-1", "cn")
+
+	resp, body := env.post("/resources/"+itoa(rid)+"/actions/deploy", url.Values{})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "触发部署") || !strings.Contains(body, "HTTP 200") {
+		t.Fatalf("body=%s", body)
+	}
+	logs, _ := listActionLogs(rid)
+	if len(logs) != 1 || logs[0].Status != "success" || logs[0].Connector != "webhook" {
+		t.Fatalf("logs=%+v", logs)
+	}
+}
+
+func TestWebhookActionFailure(t *testing.T) {
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(500)
+		w.Write([]byte("boom"))
+	}))
+	defer hook.Close()
+
+	env := newTestEnvWithActions(t, []Action{
+		{ID: "deploy", Name: "触发部署", ResourceType: "云主机", Provider: "", Connector: "webhook",
+			URLTemplate: hook.URL + "/deploy"},
+	})
+	env.login("admin", "adminpw")
+	rid := env.makeResourceWithProvider("vm2", "在用", "阿里云", "i-2", "cn")
+
+	resp, body := env.post("/resources/"+itoa(rid)+"/actions/deploy", url.Values{})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+	if !strings.Contains(body, "HTTP 500") || !strings.Contains(body, "boom") {
+		t.Fatalf("body=%s", body)
+	}
+	logs, _ := listActionLogs(rid)
+	if len(logs) != 1 || logs[0].Status != "failed" {
+		t.Fatalf("logs=%+v", logs)
+	}
+}
+
+func TestWebhookActionIllegalTarget(t *testing.T) {
+	env := newTestEnvWithActions(t, []Action{
+		{ID: "bad", Name: "坏Webhook", ResourceType: "云主机", Provider: "", Connector: "webhook",
+			URLTemplate: "ftp://bad/hook"},
+	})
+	env.login("admin", "adminpw")
+	rid := env.makeResourceWithProvider("vm3", "在用", "阿里云", "i-3", "cn")
+
+	resp, body := env.post("/resources/"+itoa(rid)+"/actions/bad", url.Values{})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+	if !strings.Contains(body, "协议不允许") {
+		t.Fatalf("body=%s", body)
+	}
+	logs, _ := listActionLogs(rid)
+	if len(logs) != 1 || logs[0].Status != "failed" {
+		t.Fatalf("logs=%+v", logs)
+	}
+}
+
+func TestWebhookActionUnauthenticated(t *testing.T) {
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	}))
+	defer hook.Close()
+	env := newTestEnvWithActions(t, []Action{
+		{ID: "deploy", Name: "触发部署", ResourceType: "云主机", Provider: "", Connector: "webhook",
+			URLTemplate: hook.URL + "/deploy"},
+	})
+	rid := env.makeResourceWithProvider("vm4", "在用", "阿里云", "i-4", "cn")
+
+	client := newClient(t)
+	resp, body := envGet(client, env.url("/login"))
+	resp.Body.Close()
+	token := extractCSRF(body)
+	resp2, _ := doPostNoRedirect(client, env.url("/resources/"+itoa(rid)+"/actions/deploy"), url.Values{"csrf_token": {token}})
+	if resp2.StatusCode != http.StatusSeeOther || resp2.Header.Get("Location") != "/login" {
+		t.Fatalf("status=%d loc=%s", resp2.StatusCode, resp2.Header.Get("Location"))
+	}
+	logs, _ := listActionLogs(rid)
+	if len(logs) != 0 {
+		t.Fatalf("logs=%+v", logs)
 	}
 }
