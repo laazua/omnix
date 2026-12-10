@@ -101,6 +101,11 @@ func csrfToken(seed string) string {
 func csrfGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := csrfToken(csrfSeed(w, r))
+		if strings.HasPrefix(r.URL.Path, "/action-callbacks/") {
+			ctx := context.WithValue(r.Context(), csrfKey{}, token)
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			given := r.FormValue(csrfField)
 			if subtle.ConstantTimeCompare([]byte(given), []byte(token)) != 1 {

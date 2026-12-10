@@ -306,10 +306,12 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await page.getByRole('button', { name: '触发部署' }).click();
     await page.waitForURL(/\/resources\/\d+/);
     await expect(page.locator('.flash')).toContainText('触发部署');
-    await expect(page.locator('.flash')).toContainText('HTTP 200');
+    await expect(page.locator('.flash')).toContainText('已触发');
+    await page.waitForTimeout(500);
+    await page.reload();
     await expect(page.getByRole('heading', { name: '操作审计' })).toBeVisible();
     await expect(page.locator('body')).toContainText('触发部署');
-    await expect(page.locator('body')).toContainText('HTTP 200');
+    await expect(page.locator('body')).toContainText('success');
 
     // 无匹配模板的资源不显示操作入口
     await page.goto('/resources?q=idle-01');

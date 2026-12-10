@@ -209,6 +209,15 @@ func renderWebhook(a Action, r Resource) (method, target string, headers map[str
 	return method, target, headers, body, nil
 }
 
+func runWebhookAction(logID int64, a Action, r Resource) {
+	_, ok, summary := executeWebhook(a, r)
+	status := "failed"
+	if ok {
+		status = "success"
+	}
+	_ = updateActionLogStatus(logID, status, summary)
+}
+
 func executeWebhook(a Action, r Resource) (target string, ok bool, summary string) {
 	method, target, headers, body, err := renderWebhook(a, r)
 	if err != nil {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"crypto/subtle"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -100,6 +101,7 @@ func newApp(actions []Action, syncer *Syncer) http.Handler {
 	mux.HandleFunc("POST /resources/{id}/release", app.resourceRelease)
 	mux.HandleFunc("POST /resources/{id}/actions/{actionID}", app.resourceAction)
 	mux.HandleFunc("POST /sync/aliyun-ecs", app.syncAliyunECS)
+	mux.HandleFunc("POST /action-callbacks/{id}", app.actionCallback)
 
 	mux.HandleFunc("GET /import/template", app.importTemplate)
 	mux.HandleFunc("POST /import", app.importUpload)
@@ -124,7 +126,7 @@ func newApp(actions []Action, syncer *Syncer) http.Handler {
 func (a *App) authGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		if strings.HasPrefix(path, "/static/") || path == "/login" || path == "/favicon.ico" {
+		if strings.HasPrefix(path, "/static/") || path == "/login" || path == "/favicon.ico" || strings.HasPrefix(path, "/action-callbacks/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -425,6 +427,37 @@ func (a *App) resourceDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---- CSV ----
+
+func (a *App) actionCallback(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "无效回调", http.StatusBadRequest)
+		return
+	}
+	token := r.FormValue("token")
+	status := r.FormValue("status")
+	reason := r.FormValue("reason")
+	if status != "success" && status != "failed" {
+		http.Error(w, "无效状态", http.StatusBadRequest)
+		return
+	}
+	logRow, err := getActionLog(id)
+	if err != nil {
+		a.internalError(w, err)
+		return
+	}
+	if logRow == nil || logRow.CallbackToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(logRow.CallbackToken)) != 1 {
+		http.Error(w, "回调校验失败", http.StatusForbidden)
+		return
+	}
+	if err := updateActionLogStatus(id, status, reason); err != nil {
+		a.internalError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("ok"))
+}
 
 func (a *App) syncAliyunECS(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
@@ -901,20 +934,24 @@ func (a *App) resourceAction(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Redirect(w, r, target, http.StatusSeeOther)
 	case "webhook":
-		target, ok, summary := executeWebhook(*action, *resource)
-		status := "failed"
-		if ok {
-			status = "success"
+		target, _, _, _, err := renderWebhook(*action, *resource)
+		if err != nil {
+			_ = addActionLog(resource.ID, user.Username, action.ID, action.Name, resource.Provider, action.Connector, target, "failed", err.Error())
+			http.Redirect(w, r, fmt.Sprintf("/resources/%d?error=%s", resource.ID, url.QueryEscape(err.Error())), http.StatusSeeOther)
+			return
 		}
-		if err := addActionLog(resource.ID, user.Username, action.ID, action.Name, resource.Provider, action.Connector, target, status, summary); err != nil {
+		token, err := randomToken()
+		if err != nil {
 			a.internalError(w, err)
 			return
 		}
-		key := "error"
-		if ok {
-			key = "flash"
+		logID, _, err := insertActionLog(resource.ID, user.Username, action.ID, action.Name, resource.Provider, action.Connector, target, "running", "执行中", token)
+		if err != nil {
+			a.internalError(w, err)
+			return
 		}
-		http.Redirect(w, r, fmt.Sprintf("/resources/%d?%s=%s", resource.ID, key, url.QueryEscape(action.Name+": "+summary)), http.StatusSeeOther)
+		go runWebhookAction(logID, *action, *resource)
+		http.Redirect(w, r, fmt.Sprintf("/resources/%d?flash=%s", resource.ID, url.QueryEscape(action.Name+": 已触发（执行中）")), http.StatusSeeOther)
 	default:
 		http.Error(w, "不支持的操作类型", http.StatusBadRequest)
 	}
