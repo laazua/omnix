@@ -164,7 +164,11 @@ func stringMapFromAny(m map[string]any) map[string]string {
 		case float64:
 			out[k] = strconv.FormatInt(int64(x), 10)
 		case bool:
-			if x { out[k] = "true" } else { out[k] = "false" }
+			if x {
+				out[k] = "true"
+			} else {
+				out[k] = "false"
+			}
 		case nil:
 			out[k] = ""
 		}
@@ -235,7 +239,7 @@ func (a *App) apiResourceDetail(w http.ResponseWriter, r *http.Request) {
 			actionLogs[i].CallbackToken = ""
 		}
 	}
-writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, http.StatusOK, map[string]any{
 		"resource": resourceToMap(*res), "logs": logItems, "actionLogs": actionLogs, "actions": acts,
 		"types": Types, "statuses": Statuses,
 	})
@@ -308,8 +312,14 @@ func (a *App) apiResourceRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := getResource(id)
-	if err != nil { a.internalAPIError(w, err); return }
-	if res == nil { writeAPIError(w, http.StatusNotFound, "资源不存在"); return }
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if res == nil {
+		writeAPIError(w, http.StatusNotFound, "资源不存在")
+		return
+	}
 	if res.Status != "在用" {
 		writeAPIError(w, http.StatusBadRequest, "仅在用资源可回收")
 		return
@@ -320,28 +330,55 @@ func (a *App) apiResourceRelease(w http.ResponseWriter, r *http.Request) {
 		"status": "空闲", "owner": res.Owner, "department": res.Department,
 		"business_system": res.BusinessSystem, "cost_center": res.CostCenter, "tags": res.Tags, "notes": res.Notes,
 	}, u.Username)
-	if err != nil { a.internalAPIError(w, err); return }
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (a *App) apiResourceAction(w http.ResponseWriter, r *http.Request) {
 	u := apiRequireLogin(w, r)
-	if u == nil { return }
+	if u == nil {
+		return
+	}
 	id, ok := parseIDParam(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	actionID := r.PathValue("actionID")
 	res, err := getResource(id)
-	if err != nil { a.internalAPIError(w, err); return }
-	if res == nil { writeAPIError(w, http.StatusNotFound, "资源不存在"); return }
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if res == nil {
+		writeAPIError(w, http.StatusNotFound, "资源不存在")
+		return
+	}
 	var action *Action
 	for i := range a.actions {
-		if a.actions[i].ID == actionID { action = &a.actions[i]; break }
+		if a.actions[i].ID == actionID {
+			action = &a.actions[i]
+			break
+		}
 	}
-	if action == nil { writeAPIError(w, http.StatusNotFound, "操作不存在"); return }
+	if action == nil {
+		writeAPIError(w, http.StatusNotFound, "操作不存在")
+		return
+	}
 	// ensure action matches resource
 	matched := false
-	for _, m := range matchActions(a.actions, *res) { if m.ID == actionID { matched = true; break } }
-	if !matched { writeAPIError(w, http.StatusBadRequest, "操作不适用于该资源"); return }
+	for _, m := range matchActions(a.actions, *res) {
+		if m.ID == actionID {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		writeAPIError(w, http.StatusBadRequest, "操作不适用于该资源")
+		return
+	}
 
 	switch action.Connector {
 	case "deeplink":
@@ -352,7 +389,8 @@ func (a *App) apiResourceAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := addActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, target, "success", ""); err != nil {
-			a.internalAPIError(w, err); return
+			a.internalAPIError(w, err)
+			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": target})
 	case "webhook":
@@ -363,9 +401,15 @@ func (a *App) apiResourceAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		token, err := randomToken()
-		if err != nil { a.internalAPIError(w, err); return }
+		if err != nil {
+			a.internalAPIError(w, err)
+			return
+		}
 		logID, _, err := insertActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, target, "running", "执行中", token)
-		if err != nil { a.internalAPIError(w, err); return }
+		if err != nil {
+			a.internalAPIError(w, err)
+			return
+		}
 		go runWebhookAction(logID, *action, *res)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": action.Name + ": 已触发（执行中）"})
 	default:
@@ -375,10 +419,18 @@ func (a *App) apiResourceAction(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) apiSyncAliyun(w http.ResponseWriter, r *http.Request) {
 	u := apiRequireStaff(w, r)
-	if u == nil { return }
-	if a.syncer == nil { writeAPIError(w, http.StatusBadRequest, "同步未配置"); return }
+	if u == nil {
+		return
+	}
+	if a.syncer == nil {
+		writeAPIError(w, http.StatusBadRequest, "同步未配置")
+		return
+	}
 	sum, err := a.syncer.Sync("manual")
-	if err != nil { writeAPIError(w, http.StatusBadRequest, err.Error()); return }
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": sum.Message(), "summary": sum})
 }
 
@@ -390,36 +442,54 @@ func ticketToMap(t Ticket) map[string]any {
 		"status": t.Status, "reject_reason": t.RejectReason, "assignee": t.Assignee,
 		"created_at": t.CreatedAt, "updated_at": t.UpdatedAt,
 	}
-	if t.ResourceID.Valid { m["resource_id"] = t.ResourceID.Int64 } else { m["resource_id"] = nil }
+	if t.ResourceID.Valid {
+		m["resource_id"] = t.ResourceID.Int64
+	} else {
+		m["resource_id"] = nil
+	}
 	return m
 }
 
 func (a *App) apiTickets(w http.ResponseWriter, r *http.Request) {
 	u := apiRequireLogin(w, r)
-	if u == nil { return }
+	if u == nil {
+		return
+	}
 	requester := ""
-	if u.Role == "requester" { requester = u.Username }
+	if u.Role == "requester" {
+		requester = u.Username
+	}
 	items, err := listTickets(requester, r.URL.Query().Get("status"), r.URL.Query().Get("type"))
-	if err != nil { a.internalAPIError(w, err); return }
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
 	out := make([]map[string]any, 0, len(items))
-	for _, t := range items { out = append(out, ticketToMap(t)) }
+	for _, t := range items {
+		out = append(out, ticketToMap(t))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out, "statuses": TicketStatuses, "types": TicketTypes})
 }
 
 func (a *App) apiTicketCreate(w http.ResponseWriter, r *http.Request) {
 	u := apiRequireLogin(w, r)
-	if u == nil { return }
-	var in struct {
-		Type string `json:"type"`
-		Department string `json:"department"`
-		ResourceType string `json:"resource_type"`
-		Spec string `json:"spec"`
-		Quantity int `json:"quantity"`
-		Purpose string `json:"purpose"`
-		DueDate string `json:"due_date"`
-		ResourceID int64 `json:"resource_id"`
+	if u == nil {
+		return
 	}
-	if err := readJSON(r, &in); err != nil { writeAPIError(w, http.StatusBadRequest, "请求格式错误"); return }
+	var in struct {
+		Type         string `json:"type"`
+		Department   string `json:"department"`
+		ResourceType string `json:"resource_type"`
+		Spec         string `json:"spec"`
+		Quantity     int    `json:"quantity"`
+		Purpose      string `json:"purpose"`
+		DueDate      string `json:"due_date"`
+		ResourceID   int64  `json:"resource_id"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
 	var id int64
 	var err error
 	if in.Type == "回收" {
@@ -433,23 +503,43 @@ func (a *App) apiTicketCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		var ve *ValidationError
-		if errors.As(err, &ve) { writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages}); return }
-		writeAPIError(w, http.StatusBadRequest, err.Error()); return
+		if errors.As(err, &ve) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
+			return
+		}
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
 }
 
 func (a *App) apiTicketDetail(w http.ResponseWriter, r *http.Request) {
 	u := apiRequireLogin(w, r)
-	if u == nil { return }
+	if u == nil {
+		return
+	}
 	id, ok := parseIDParam(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	t, err := getTicket(id)
-	if err != nil { a.internalAPIError(w, err); return }
-	if t == nil { writeAPIError(w, http.StatusNotFound, "工单不存在"); return }
-	if u.Role == "requester" && t.Requester != u.Username { writeAPIError(w, http.StatusForbidden, "无权限"); return }
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if t == nil {
+		writeAPIError(w, http.StatusNotFound, "工单不存在")
+		return
+	}
+	if u.Role == "requester" && t.Requester != u.Username {
+		writeAPIError(w, http.StatusForbidden, "无权限")
+		return
+	}
 	logs, err := listTicketLogs(id)
-	if err != nil { a.internalAPIError(w, err); return }
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
 	logItems := make([]map[string]any, 0, len(logs))
 	for _, l := range logs {
 		logItems = append(logItems, map[string]any{"id": l.ID, "actor": l.Actor, "action": l.Action, "changes": l.Changes, "created_at": l.CreatedAt, "rows": l.Rows()})
@@ -457,95 +547,186 @@ func (a *App) apiTicketDetail(w http.ResponseWriter, r *http.Request) {
 	var resource *map[string]any
 	if t.ResourceID.Valid {
 		res, _ := getResource(t.ResourceID.Int64)
-		if res != nil { m := resourceToMap(*res); resource = &m }
+		if res != nil {
+			m := resourceToMap(*res)
+			resource = &m
+		}
 	}
 	cand := []map[string]any{}
 	if t.Type == "申请" && t.Status == "处理中" && u.Role != "requester" {
 		candidates, _ := listResources("", "", "空闲", "")
-		for _, c := range candidates { cand = append(cand, resourceToMap(c)) }
+		for _, c := range candidates {
+			cand = append(cand, resourceToMap(c))
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ticket": ticketToMap(*t), "logs": logItems, "resource": resource, "candidates": cand})
 }
 
 func (a *App) apiTicketApprove(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireLogin(w, r); if u == nil { return }
-	if u.Role != "admin" { writeAPIError(w, http.StatusForbidden, "无权限"); return }
-	id, ok := parseIDParam(w, r); if !ok { return }
-	if err := approveTicket(id, u.Username); err != nil { writeAPIError(w, http.StatusBadRequest, err.Error()); return }
+	u := apiRequireLogin(w, r)
+	if u == nil {
+		return
+	}
+	if u.Role != "admin" {
+		writeAPIError(w, http.StatusForbidden, "无权限")
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	if err := approveTicket(id, u.Username); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 func (a *App) apiTicketReject(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireLogin(w, r); if u == nil { return }
-	if u.Role != "admin" { writeAPIError(w, http.StatusForbidden, "无权限"); return }
-	id, ok := parseIDParam(w, r); if !ok { return }
-	var in struct { Reason string `json:"reason"` }
+	u := apiRequireLogin(w, r)
+	if u == nil {
+		return
+	}
+	if u.Role != "admin" {
+		writeAPIError(w, http.StatusForbidden, "无权限")
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
 	_ = readJSON(r, &in)
-	if err := rejectTicket(id, u.Username, in.Reason); err != nil { writeAPIError(w, http.StatusBadRequest, err.Error()); return }
+	if err := rejectTicket(id, u.Username, in.Reason); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 func (a *App) apiTicketStart(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireStaff(w, r); if u == nil { return }
-	id, ok := parseIDParam(w, r); if !ok { return }
-	if err := startTicket(id, u.Username); err != nil { writeAPIError(w, http.StatusBadRequest, err.Error()); return }
+	u := apiRequireStaff(w, r)
+	if u == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	if err := startTicket(id, u.Username); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 func (a *App) apiTicketCancel(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireLogin(w, r); if u == nil { return }
-	id, ok := parseIDParam(w, r); if !ok { return }
-	if err := cancelTicket(id, u.Username); err != nil { writeAPIError(w, http.StatusBadRequest, err.Error()); return }
+	u := apiRequireLogin(w, r)
+	if u == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	if err := cancelTicket(id, u.Username); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 func (a *App) apiTicketFulfill(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireStaff(w, r); if u == nil { return }
-	id, ok := parseIDParam(w, r); if !ok { return }
-	var in struct { ResourceID *int64 `json:"resource_id"` }
+	u := apiRequireStaff(w, r)
+	if u == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		ResourceID *int64 `json:"resource_id"`
+	}
 	_ = readJSON(r, &in)
-	if err := fulfillTicket(id, u.Username, in.ResourceID); err != nil { writeAPIError(w, http.StatusBadRequest, err.Error()); return }
+	if err := fulfillTicket(id, u.Username, in.ResourceID); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (a *App) apiUsers(w http.ResponseWriter, r *http.Request) {
-	if apiRequireAdmin(w, r) == nil { return }
+	if apiRequireAdmin(w, r) == nil {
+		return
+	}
 	users, err := listUsers()
-	if err != nil { a.internalAPIError(w, err); return }
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
 	items := make([]map[string]any, 0, len(users))
-	for _, u := range users { items = append(items, map[string]any{"username": u.Username, "role": u.Role}) }
+	for _, u := range users {
+		items = append(items, map[string]any{"username": u.Username, "role": u.Role})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "roles": Roles})
 }
 
 func (a *App) apiUserCreate(w http.ResponseWriter, r *http.Request) {
-	if apiRequireAdmin(w, r) == nil { return }
-	var in struct { Username, Password, Role string }
-	if err := readJSON(r, &in); err != nil { writeAPIError(w, http.StatusBadRequest, "请求格式错误"); return }
+	if apiRequireAdmin(w, r) == nil {
+		return
+	}
+	var in struct{ Username, Password, Role string }
+	if err := readJSON(r, &in); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
 	if err := createUser(in.Username, in.Password, in.Role); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error()); return
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true})
 }
 
 func (a *App) apiImport(w http.ResponseWriter, r *http.Request) {
 	u := apiRequireStaff(w, r)
-	if u == nil { return }
+	if u == nil {
+		return
+	}
 	file, _, err := r.FormFile("file")
-	if err != nil { writeAPIError(w, http.StatusBadRequest, "请选择 CSV 文件"); return }
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请选择 CSV 文件")
+		return
+	}
 	defer file.Close()
 	raw, err := io.ReadAll(file)
-	if err != nil { a.internalAPIError(w, err); return }
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
 	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
-	if !utf8.Valid(raw) { writeAPIError(w, http.StatusBadRequest, "文件无法解析，请使用 UTF-8 编码的 CSV"); return }
+	if !utf8.Valid(raw) {
+		writeAPIError(w, http.StatusBadRequest, "文件无法解析，请使用 UTF-8 编码的 CSV")
+		return
+	}
 	reader := csv.NewReader(bytes.NewReader(raw))
 	reader.FieldsPerRecord = -1
 	records, err := reader.ReadAll()
 	if err != nil || len(records) < 2 {
 		msg := "文件无法解析，请使用 UTF-8 编码的 CSV"
-		if err == nil { msg = "文件中没有数据行" }
-		writeAPIError(w, http.StatusBadRequest, msg); return
+		if err == nil {
+			msg = "文件中没有数据行"
+		}
+		writeAPIError(w, http.StatusBadRequest, msg)
+		return
 	}
 	headerRow := records[0]
 	rows := make([]map[string]string, 0, len(records)-1)
 	for _, record := range records[1:] {
 		row := make(map[string]string, len(headerRow))
-		for i, name := range headerRow { if i < len(record) { row[name] = record[i] } }
+		for i, name := range headerRow {
+			if i < len(record) {
+				row[name] = record[i]
+			}
+		}
 		rows = append(rows, row)
 	}
 	count, err := importCSV(rows, u.Username)
@@ -555,7 +736,8 @@ func (a *App) apiImport(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": validation.Rows})
 			return
 		}
-		a.internalAPIError(w, err); return
+		a.internalAPIError(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": count})
 }
