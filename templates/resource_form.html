@@ -12,6 +12,7 @@
 {{end}}
 
 <form class="grid-form" method="post" action="{{.Action}}">
+<input type="hidden" name="csrf_token" value="{{.CSRF}}">
   <label>名称 *<input name="name" value="{{get .Resource "name"}}" required></label>
   <label>类型 *
     <select name="type" required>

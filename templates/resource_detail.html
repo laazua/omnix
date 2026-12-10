@@ -7,11 +7,13 @@
     <a class="btn" href="/resources/{{.Resource.ID}}/edit">编辑</a>
     <form method="post" action="/resources/{{.Resource.ID}}/delete"
           onsubmit="return confirm('确认删除该资源？操作日志会保留。')">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <button type="submit" class="danger">删除</button>
     </form>
     {{end}}
     {{if eq .Resource.Status "在用"}}
     <form method="post" action="/resources/{{.Resource.ID}}/release">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <button type="submit" class="ghost-btn">申请回收</button>
     </form>
     {{end}}

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -11,6 +13,10 @@ import (
 )
 
 const sessionCookie = "omnix_session"
+const csrfCookie = "omnix_csrf"
+const csrfField = "csrf_token"
+
+type csrfKey struct{}
 
 var sessionSecret = envOr("OMNIX_SECRET", "dev-only-secret")
 
@@ -61,4 +67,53 @@ func clearSession(w http.ResponseWriter) {
 		HttpOnly: true,
 		MaxAge:   -1,
 	})
+}
+
+// csrfSeed 返回访客的令牌种子，首次访问时下发新 cookie。
+func csrfSeed(w http.ResponseWriter, r *http.Request) string {
+	if cookie, err := r.Cookie(csrfCookie); err == nil && len(cookie.Value) == 64 {
+		if _, err := hex.DecodeString(cookie.Value); err == nil {
+			return cookie.Value
+		}
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return ""
+	}
+	seed := hex.EncodeToString(buf)
+	http.SetCookie(w, &http.Cookie{
+		Name:     csrfCookie,
+		Value:    seed,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+	return seed
+}
+
+// csrfToken 用服务端密钥签种子，攻击者即使能写 cookie 也算不出令牌。
+func csrfToken(seed string) string {
+	mac := hmac.New(sha256.New, []byte(sessionSecret))
+	mac.Write([]byte("csrf:" + seed))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func csrfGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := csrfToken(csrfSeed(w, r))
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			given := r.FormValue(csrfField)
+			if subtle.ConstantTimeCompare([]byte(given), []byte(token)) != 1 {
+				http.Error(w, "请求校验失败，请刷新页面后重试", http.StatusForbidden)
+				return
+			}
+		}
+		ctx := context.WithValue(r.Context(), csrfKey{}, token)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func csrfFromContext(r *http.Request) string {
+	token, _ := r.Context().Value(csrfKey{}).(string)
+	return token
 }

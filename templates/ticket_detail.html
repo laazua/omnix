@@ -27,9 +27,11 @@
 {{if and (eq .User.Role "admin") (eq .Ticket.Status "待审批")}}
 <div class="action-panel">
   <form method="post" action="/tickets/{{.Ticket.ID}}/approve">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <button type="submit">通过审批</button>
   </form>
   <form method="post" action="/tickets/{{.Ticket.ID}}/reject" class="inline-form">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <input name="reason" placeholder="驳回原因" required>
     <button type="submit" class="danger">驳回</button>
   </form>
@@ -39,6 +41,7 @@
 {{if and (ne .User.Role "requester") (eq .Ticket.Status "待处理")}}
 <div class="action-panel">
   <form method="post" action="/tickets/{{.Ticket.ID}}/start">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <button type="submit">开始处理</button>
   </form>
 </div>
@@ -48,6 +51,7 @@
 <div class="action-panel">
   {{if eq .Ticket.Type "申请"}}
   <form method="post" action="/tickets/{{.Ticket.ID}}/fulfill" class="inline-form">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <select name="resource_id" required>
       <option value="">选择空闲资源</option>
       {{range .IdleResources}}
@@ -59,6 +63,7 @@
   {{if not .IdleResources}}<p class="empty">没有空闲资源，请先在台账中新增或释放资源。</p>{{end}}
   {{else}}
   <form method="post" action="/tickets/{{.Ticket.ID}}/fulfill">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <button type="submit">完成回收</button>
   </form>
   {{end}}
@@ -68,6 +73,7 @@
 {{if and (or (eq .Ticket.Status "待审批") (eq .Ticket.Status "待处理")) (or (eq .User.Role "admin") (eq .Ticket.Requester .User.Username))}}
 <div class="action-panel">
   <form method="post" action="/tickets/{{.Ticket.ID}}/cancel">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <button type="submit" class="ghost-btn">取消工单</button>
   </form>
 </div>

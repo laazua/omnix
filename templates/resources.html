@@ -32,6 +32,7 @@
 
 {{if ne .User.Role "requester"}}
 <form class="import" method="post" action="/import" enctype="multipart/form-data">
+<input type="hidden" name="csrf_token" value="{{.CSRF}}">
   <input type="file" name="file" accept=".csv">
   <button type="submit">导入 CSV</button>
 </form>

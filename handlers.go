@@ -114,7 +114,7 @@ func newApp() http.Handler {
 	mux.HandleFunc("POST /tickets/{id}/fulfill", app.ticketFulfill)
 	mux.HandleFunc("POST /tickets/{id}/cancel", app.ticketCancel)
 
-	return app.authGuard(mux)
+	return csrfGuard(app.authGuard(mux))
 }
 
 func (a *App) authGuard(next http.Handler) http.Handler {
@@ -156,7 +156,11 @@ func requireAdmin(w http.ResponseWriter, user *User) bool {
 	return true
 }
 
-func (a *App) render(w http.ResponseWriter, page string, data map[string]any, status int) {
+func (a *App) render(w http.ResponseWriter, r *http.Request, page string, data map[string]any, status int) {
+	if data == nil {
+		data = map[string]any{}
+	}
+	data["CSRF"] = csrfFromContext(r)
 	var buf bytes.Buffer
 	if err := a.pages[page].ExecuteTemplate(&buf, "base", data); err != nil {
 		http.Error(w, "模板渲染失败: "+err.Error(), http.StatusInternalServerError)
@@ -167,8 +171,8 @@ func (a *App) render(w http.ResponseWriter, page string, data map[string]any, st
 	buf.WriteTo(w)
 }
 
-func (a *App) renderOK(w http.ResponseWriter, page string, data map[string]any) {
-	a.render(w, page, data, http.StatusOK)
+func (a *App) renderOK(w http.ResponseWriter, r *http.Request, page string, data map[string]any) {
+	a.render(w, r, page, data, http.StatusOK)
 }
 
 func (a *App) internalError(w http.ResponseWriter, err error) {
@@ -186,7 +190,7 @@ func (a *App) loginForm(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/resources", http.StatusSeeOther)
 		return
 	}
-	a.renderOK(w, "login.html", map[string]any{"User": nil, "Error": nil})
+	a.renderOK(w, r, "login.html", map[string]any{"User": nil, "Error": nil})
 }
 
 func (a *App) login(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +202,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if user == nil || !verifyPassword(password, user.PasswordHash) {
-		a.render(w, "login.html", map[string]any{
+		a.render(w, r, "login.html", map[string]any{
 			"User": nil, "Error": "用户名或密码错误",
 		}, http.StatusUnauthorized)
 		return
@@ -230,7 +234,7 @@ func (a *App) resourceList(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, err)
 		return
 	}
-	a.renderOK(w, "resources.html", map[string]any{
+	a.renderOK(w, r, "resources.html", map[string]any{
 		"User":        currentUser(r),
 		"Rows":        rows,
 		"Q":           q,
@@ -250,7 +254,7 @@ func (a *App) resourceNew(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "权限不足", http.StatusForbidden)
 		return
 	}
-	a.renderOK(w, "resource_form.html", map[string]any{
+	a.renderOK(w, r, "resource_form.html", map[string]any{
 		"User":     user,
 		"Resource": map[string]string{},
 		"Editing":  false,
@@ -280,7 +284,7 @@ func (a *App) resourceCreate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var validation *ValidationError
 		if errors.As(err, &validation) {
-			a.render(w, "resource_form.html", map[string]any{
+			a.render(w, r, "resource_form.html", map[string]any{
 				"User": user, "Resource": data, "Editing": false, "Errors": validation.Messages,
 				"Types": Types, "Statuses": Statuses, "Action": "/resources",
 			}, http.StatusBadRequest)
@@ -312,7 +316,7 @@ func (a *App) resourceDetail(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, err)
 		return
 	}
-	a.renderOK(w, "resource_detail.html", map[string]any{
+	a.renderOK(w, r, "resource_detail.html", map[string]any{
 		"User":     currentUser(r),
 		"Resource": resource,
 		"Logs":     logs,
@@ -344,7 +348,7 @@ func (a *App) resourceEdit(w http.ResponseWriter, r *http.Request) {
 	for _, col := range Columns {
 		data[col] = resourceColumn(*resource, col)
 	}
-	a.renderOK(w, "resource_form.html", map[string]any{
+	a.renderOK(w, r, "resource_form.html", map[string]any{
 		"User": user, "Resource": data, "Editing": true, "Errors": nil,
 		"Types": Types, "Statuses": Statuses,
 		"Action": fmt.Sprintf("/resources/%d", id),
@@ -366,7 +370,7 @@ func (a *App) resourceUpdate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var validation *ValidationError
 		if errors.As(err, &validation) {
-			a.render(w, "resource_form.html", map[string]any{
+			a.render(w, r, "resource_form.html", map[string]any{
 				"User": user, "Resource": data, "Editing": true, "Errors": validation.Messages,
 				"Types": Types, "Statuses": Statuses,
 				"Action": fmt.Sprintf("/resources/%d", id),
@@ -428,7 +432,7 @@ func (a *App) importUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil || header == nil || header.Filename == "" {
-		a.render(w, "import_result.html", map[string]any{
+		a.render(w, r, "import_result.html", map[string]any{
 			"User": user, "Count": 0, "ImportErrors": []string{"请选择 CSV 文件"},
 		}, http.StatusBadRequest)
 		return
@@ -441,7 +445,7 @@ func (a *App) importUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
 	if !utf8.Valid(raw) {
-		a.render(w, "import_result.html", map[string]any{
+		a.render(w, r, "import_result.html", map[string]any{
 			"User": user, "Count": 0,
 			"ImportErrors": []string{"文件无法解析，请使用 UTF-8 编码的 CSV"},
 		}, http.StatusBadRequest)
@@ -452,14 +456,14 @@ func (a *App) importUpload(w http.ResponseWriter, r *http.Request) {
 	reader.FieldsPerRecord = -1
 	records, err := reader.ReadAll()
 	if err != nil {
-		a.render(w, "import_result.html", map[string]any{
+		a.render(w, r, "import_result.html", map[string]any{
 			"User": user, "Count": 0,
 			"ImportErrors": []string{"文件无法解析，请使用 UTF-8 编码的 CSV"},
 		}, http.StatusBadRequest)
 		return
 	}
 	if len(records) < 2 {
-		a.render(w, "import_result.html", map[string]any{
+		a.render(w, r, "import_result.html", map[string]any{
 			"User": user, "Count": 0, "ImportErrors": []string{"文件中没有数据行"},
 		}, http.StatusBadRequest)
 		return
@@ -479,7 +483,7 @@ func (a *App) importUpload(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var validation *ImportValidationError
 		if errors.As(err, &validation) {
-			a.render(w, "import_result.html", map[string]any{
+			a.render(w, r, "import_result.html", map[string]any{
 				"User": user, "Count": 0, "ImportRows": validation.Rows,
 			}, http.StatusBadRequest)
 			return
@@ -487,7 +491,7 @@ func (a *App) importUpload(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, err)
 		return
 	}
-	a.renderOK(w, "import_result.html", map[string]any{
+	a.renderOK(w, r, "import_result.html", map[string]any{
 		"User": user, "Count": count,
 	})
 }
@@ -533,7 +537,7 @@ func (a *App) usersPage(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, err)
 		return
 	}
-	a.renderOK(w, "users.html", map[string]any{"User": user, "Users": users})
+	a.renderOK(w, r, "users.html", map[string]any{"User": user, "Users": users})
 }
 
 func (a *App) userCreate(w http.ResponseWriter, r *http.Request) {
@@ -549,7 +553,7 @@ func (a *App) userCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if !contains(Roles, role) || username == "" || len(password) < 6 {
 		users, _ := listUsers()
-		a.render(w, "users.html", map[string]any{
+		a.render(w, r, "users.html", map[string]any{
 			"User": user, "Users": users,
 			"Error": "用户名不能为空，密码至少 6 位，角色只能是 admin / ops / requester",
 		}, http.StatusBadRequest)
@@ -557,7 +561,7 @@ func (a *App) userCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := createUser(username, password, role); err != nil {
 		users, _ := listUsers()
-		a.render(w, "users.html", map[string]any{
+		a.render(w, r, "users.html", map[string]any{
 			"User": user, "Users": users, "Error": "创建失败: " + err.Error(),
 		}, http.StatusBadRequest)
 		return
@@ -580,7 +584,7 @@ func (a *App) ticketList(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, err)
 		return
 	}
-	a.renderOK(w, "tickets.html", map[string]any{
+	a.renderOK(w, r, "tickets.html", map[string]any{
 		"User": user, "Tickets": tickets, "Status": status, "Type": ttype,
 		"Statuses": TicketStatuses, "Types": TicketTypes,
 		"Flash": r.URL.Query().Get("flash"),
@@ -588,7 +592,7 @@ func (a *App) ticketList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) ticketNew(w http.ResponseWriter, r *http.Request) {
-	a.renderOK(w, "ticket_form.html", map[string]any{
+	a.renderOK(w, r, "ticket_form.html", map[string]any{
 		"User": currentUser(r), "Errors": nil,
 		"Data": map[string]string{"quantity": "1"}, "Types": Types,
 	})
@@ -605,7 +609,7 @@ func (a *App) ticketCreate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var validation *ValidationError
 		if errors.As(err, &validation) {
-			a.render(w, "ticket_form.html", map[string]any{
+			a.render(w, r, "ticket_form.html", map[string]any{
 				"User": user, "Errors": validation.Messages, "Data": data, "Types": Types,
 			}, http.StatusBadRequest)
 			return
@@ -636,7 +640,7 @@ func (a *App) ticketDetail(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, err)
 		return
 	}
-	a.renderOK(w, "ticket_detail.html", map[string]any{
+	a.renderOK(w, r, "ticket_detail.html", map[string]any{
 		"User": user, "Ticket": ticket, "Logs": logs,
 		"IdleResources": idleResources,
 		"Flash":         r.URL.Query().Get("flash"),

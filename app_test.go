@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ type testEnv struct {
 	t      *testing.T
 	server *httptest.Server
 	client *http.Client
+	csrf   string
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -57,10 +59,28 @@ func (e *testEnv) url(path string) string {
 	return e.server.URL + path
 }
 
+// token 从任一页面取隐藏字段，模拟真实浏览器。
+func (e *testEnv) token() string {
+	e.t.Helper()
+	if e.csrf != "" {
+		return e.csrf
+	}
+	resp, body := e.get("/login")
+	resp.Body.Close()
+	match := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`).FindStringSubmatch(body)
+	if match == nil {
+		e.t.Fatalf("csrf token not found in login page")
+	}
+	e.csrf = match[1]
+	return e.csrf
+}
+
 func (e *testEnv) login(username, password string) *http.Response {
 	e.t.Helper()
 	resp, err := e.client.PostForm(e.url("/login"), url.Values{
-		"username": {username}, "password": {password},
+		"username":   {username},
+		"password":   {password},
+		"csrf_token": {e.token()},
 	})
 	if err != nil {
 		e.t.Fatalf("login: %v", err)
@@ -79,6 +99,7 @@ func (e *testEnv) get(path string) (*http.Response, string) {
 
 func (e *testEnv) post(path string, values url.Values) (*http.Response, string) {
 	e.t.Helper()
+	values.Set("csrf_token", e.token())
 	resp, err := e.client.PostForm(e.url(path), values)
 	if err != nil {
 		e.t.Fatalf("POST %s: %v", path, err)
@@ -270,6 +291,9 @@ func uploadCSV(t *testing.T, env *testEnv, content string) (*http.Response, stri
 	t.Helper()
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
+	if err := writer.WriteField("csrf_token", env.token()); err != nil {
+		t.Fatal(err)
+	}
 	part, err := writer.CreateFormFile("file", "upload.csv")
 	if err != nil {
 		t.Fatal(err)
@@ -660,4 +684,76 @@ func TestUserRoleMigration(t *testing.T) {
 
 func itoa(id int64) string {
 	return strconv.FormatInt(id, 10)
+}
+
+func TestCSRFMissingTokenRejected(t *testing.T) {
+	env := newTestEnv(t)
+	env.login("admin", "adminpw")
+
+	resp, err := env.client.PostForm(env.url("/resources"), resourceForm("no-token", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", resp.StatusCode)
+	}
+	rows, _ := listResources("", "", "", "")
+	if len(rows) != 0 {
+		t.Fatalf("resource created despite CSRF rejection: %d", len(rows))
+	}
+}
+
+func TestCSRFWrongTokenRejected(t *testing.T) {
+	env := newTestEnv(t)
+	env.login("admin", "adminpw")
+
+	values := resourceForm("bad-token", nil)
+	values.Set("csrf_token", strings.Repeat("0", 64))
+	resp, err := env.client.PostForm(env.url("/resources"), values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", resp.StatusCode)
+	}
+	if _, body := env.get("/resources"); strings.Contains(body, "bad-token") {
+		t.Fatal("resource created despite invalid CSRF token")
+	}
+}
+
+func TestCSRFTokenIsPerVisitor(t *testing.T) {
+	env := newTestEnv(t)
+	other := newClient(t)
+
+	respA, _ := env.get("/login")
+	respA.Body.Close()
+	respB, err := other.Get(env.url("/login"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	respB.Body.Close()
+
+	cookieA := csrfCookieValue(t, respA)
+	cookieB := csrfCookieValue(t, respB)
+	if cookieA == "" || cookieB == "" {
+		t.Fatal("missing csrf cookie")
+	}
+	if cookieA == cookieB {
+		t.Fatal("csrf seed reused across visitors")
+	}
+	if csrfToken(cookieA) == csrfToken(cookieB) {
+		t.Fatal("csrf token derived from seed is identical")
+	}
+}
+
+func csrfCookieValue(t *testing.T, resp *http.Response) string {
+	t.Helper()
+	for _, cookie := range resp.Cookies() {
+		if cookie.Name == csrfCookie {
+			return cookie.Value
+		}
+	}
+	return ""
 }

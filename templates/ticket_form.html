@@ -12,6 +12,7 @@
 {{end}}
 
 <form class="grid-form" method="post" action="/tickets">
+<input type="hidden" name="csrf_token" value="{{.CSRF}}">
   <label>资源类型 *
     <select name="resource_type" required>
       <option value="">请选择</option>
