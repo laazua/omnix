@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"bytes"
 	"crypto/subtle"
 	"encoding/csv"
@@ -90,7 +92,6 @@ func newApp(actions []Action, syncer *Syncer) http.Handler {
 	mux.HandleFunc("GET /login", app.loginForm)
 	mux.HandleFunc("POST /login", app.login)
 	mux.HandleFunc("GET /logout", app.logout)
-
 	mux.HandleFunc("GET /resources", app.resourceList)
 	mux.HandleFunc("GET /resources/new", app.resourceNew)
 	mux.HandleFunc("POST /resources", app.resourceCreate)
@@ -101,15 +102,8 @@ func newApp(actions []Action, syncer *Syncer) http.Handler {
 	mux.HandleFunc("POST /resources/{id}/release", app.resourceRelease)
 	mux.HandleFunc("POST /resources/{id}/actions/{actionID}", app.resourceAction)
 	mux.HandleFunc("POST /sync/aliyun-ecs", app.syncAliyunECS)
-	mux.HandleFunc("POST /action-callbacks/{id}", app.actionCallback)
-
-	mux.HandleFunc("GET /import/template", app.importTemplate)
-	mux.HandleFunc("POST /import", app.importUpload)
-	mux.HandleFunc("GET /export", app.exportCSV)
-
 	mux.HandleFunc("GET /users", app.usersPage)
 	mux.HandleFunc("POST /users", app.userCreate)
-
 	mux.HandleFunc("GET /tickets", app.ticketList)
 	mux.HandleFunc("GET /tickets/new", app.ticketNew)
 	mux.HandleFunc("POST /tickets", app.ticketCreate)
@@ -119,14 +113,62 @@ func newApp(actions []Action, syncer *Syncer) http.Handler {
 	mux.HandleFunc("POST /tickets/{id}/start", app.ticketStart)
 	mux.HandleFunc("POST /tickets/{id}/fulfill", app.ticketFulfill)
 	mux.HandleFunc("POST /tickets/{id}/cancel", app.ticketCancel)
+	mux.HandleFunc("POST /action-callbacks/{id}", app.actionCallback)
 
+	// JSON API
+	mux.HandleFunc("GET /api/me", app.apiMe)
+	mux.HandleFunc("POST /api/login", app.apiLogin)
+	mux.HandleFunc("POST /api/logout", app.apiLogout)
+	mux.HandleFunc("GET /api/resources", app.apiResources)
+	mux.HandleFunc("POST /api/resources", app.apiResourceCreate)
+	mux.HandleFunc("GET /api/resources/{id}", app.apiResourceDetail)
+	mux.HandleFunc("PUT /api/resources/{id}", app.apiResourceUpdate)
+	mux.HandleFunc("DELETE /api/resources/{id}", app.apiResourceDelete)
+	mux.HandleFunc("POST /api/resources/{id}/release", app.apiResourceRelease)
+	mux.HandleFunc("POST /api/resources/{id}/actions/{actionID}", app.apiResourceAction)
+	mux.HandleFunc("POST /api/sync/aliyun-ecs", app.apiSyncAliyun)
+	mux.HandleFunc("GET /api/tickets", app.apiTickets)
+	mux.HandleFunc("POST /api/tickets", app.apiTicketCreate)
+	mux.HandleFunc("GET /api/tickets/{id}", app.apiTicketDetail)
+	mux.HandleFunc("POST /api/tickets/{id}/approve", app.apiTicketApprove)
+	mux.HandleFunc("POST /api/tickets/{id}/reject", app.apiTicketReject)
+	mux.HandleFunc("POST /api/tickets/{id}/start", app.apiTicketStart)
+	mux.HandleFunc("POST /api/tickets/{id}/fulfill", app.apiTicketFulfill)
+	mux.HandleFunc("POST /api/tickets/{id}/cancel", app.apiTicketCancel)
+	mux.HandleFunc("GET /api/users", app.apiUsers)
+	mux.HandleFunc("POST /api/users", app.apiUserCreate)
+	mux.HandleFunc("GET /api/export", app.exportCSV)
+	mux.HandleFunc("GET /api/import/template", app.importTemplate)
+	mux.HandleFunc("POST /api/import", app.apiImport)
+	mux.HandleFunc("GET /import/template", app.importTemplate)
+	mux.HandleFunc("POST /import", app.importUpload)
+	mux.HandleFunc("GET /export", app.exportCSV)
+
+	mux.HandleFunc("/", app.spaHandler())
 	return csrfGuard(app.authGuard(mux))
+}
+
+func (a *App) spaHandler() http.HandlerFunc {
+	dist := envOr("OMNIX_WEB_DIST", "web/dist")
+	return func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		clean := strings.TrimPrefix(filepath.Clean(r.URL.Path), "/")
+		p := filepath.Join(dist, clean)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			http.ServeFile(w, r, p)
+			return
+		}
+		http.ServeFile(w, r, filepath.Join(dist, "index.html"))
+	}
 }
 
 func (a *App) authGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		if strings.HasPrefix(path, "/static/") || path == "/login" || path == "/favicon.ico" || strings.HasPrefix(path, "/action-callbacks/") {
+		if strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/assets/") || path == "/login" || path == "/favicon.ico" || strings.HasPrefix(path, "/action-callbacks/") || strings.HasPrefix(path, "/api/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -163,6 +205,15 @@ func requireAdmin(w http.ResponseWriter, user *User) bool {
 }
 
 func (a *App) render(w http.ResponseWriter, r *http.Request, page string, data map[string]any, status int) {
+	// 浏览器导航请求优先返回 SPA（若已构建）；Go 测试/非浏览器请求保留模板渲染。
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		if dist := envOr("OMNIX_WEB_DIST", "web/dist"); dist != "" {
+			if _, err := os.Stat(filepath.Join(dist, "index.html")); err == nil {
+				http.ServeFile(w, r, filepath.Join(dist, "index.html"))
+				return
+			}
+		}
+	}
 	if data == nil {
 		data = map[string]any{}
 	}

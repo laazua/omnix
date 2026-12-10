@@ -129,9 +129,9 @@ func validationError(messages ...string) *ValidationError {
 }
 
 type ImportRowError struct {
-	Line   int
-	Name   string
-	Errors []string
+	Line   int      `json:"row"`
+	Name   string   `json:"name"`
+	Errors []string `json:"errors"`
 }
 
 type ImportValidationError struct {
@@ -191,8 +191,8 @@ type Log struct {
 }
 
 type ChangeRow struct {
-	Field string
-	Text  string
+	Field string `json:"field"`
+	Text  string `json:"text"`
 }
 
 // Rows 把日志变更展开为模板可直接渲染的键值文本。

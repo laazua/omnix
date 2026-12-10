@@ -9,6 +9,8 @@ PORT="${OMNIX_E2E_PORT:-8791}"
 rm -rf "$SANDBOX"
 mkdir -p "$SANDBOX"
 cp -r "$ROOT/templates" "$ROOT/static" "$SANDBOX/"
+mkdir -p "$SANDBOX/web"
+cp -r "$ROOT/web/dist" "$SANDBOX/web/dist"
 cp "$ROOT/e2e/actions.json" "$SANDBOX/actions.json"
 
 (cd "$ROOT" && go build -o "$SANDBOX/omnix" ./cmd/omnix)
