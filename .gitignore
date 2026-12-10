@@ -3,3 +3,7 @@
 __pycache__/
 .pytest_cache/
 .venv/
+e2e/node_modules/
+e2e/.sandbox/
+e2e/report/
+e2e/test-results/

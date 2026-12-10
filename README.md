@@ -74,9 +74,22 @@ OMNIX_DB=/data/omnix.db OMNIX_ADDR=0.0.0.0:8000 OMNIX_SECRET='随机长字符串
 
 ## 测试
 
+后端集成测试：
+
 ```bash
 go test ./...
 ```
+
+浏览器功能测试（隔离沙盒，使用独立数据库与端口）：
+
+```bash
+cd e2e
+npm install
+npx playwright install chromium
+npm test
+```
+
+详见 `e2e/README.md`。
 
 ## 备份
 

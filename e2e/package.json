@@ -1,0 +1,12 @@
+{
+  "name": "omnix-e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Omnix 浏览器功能测试",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

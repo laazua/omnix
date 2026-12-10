@@ -1,0 +1,274 @@
+const { test, expect } = require('@playwright/test');
+
+async function login(page, username, password) {
+  await page.context().clearCookies();
+  await page.goto('/login');
+  await page.fill('input[name="username"]', username);
+  await page.fill('input[name="password"]', password);
+  await page.getByRole('button', { name: '登录' }).click();
+  await page.waitForURL(/\/resources$/);
+}
+
+async function createUser(page, username, password, roleLabel) {
+  await page.goto('/users');
+  await page.locator('form[action="/users"] input[name="username"]').fill(username);
+  await page.locator('form[action="/users"] input[name="password"]').fill(password);
+  await page.locator('form[action="/users"] select[name="role"]').selectOption({ label: roleLabel });
+  await page.getByRole('button', { name: '创建' }).click();
+  await expect(page.getByRole('cell', { name: username })).toBeVisible();
+}
+
+async function createResource(page, data) {
+  await page.goto('/resources/new');
+  await page.locator('input[name="name"]').fill(data.name);
+  await page.locator('select[name="type"]').selectOption(data.type || '物理服务器');
+  await page.locator('select[name="status"]').selectOption(data.status || '空闲');
+  await page.locator('input[name="owner"]').fill(data.owner || '张三');
+  await page.locator('input[name="department"]').fill(data.department || '基础设施');
+  if (data.spec) await page.locator('input[name="spec"]').fill(data.spec);
+  if (data.ip) await page.locator('input[name="ip"]').fill(data.ip);
+  if (data.tags) await page.locator('input[name="tags"]').fill(data.tags);
+  await page.getByRole('button', { name: '保存' }).click();
+  await page.waitForURL(/\/resources\/\d+/);
+  return Number(page.url().match(/\/resources\/(\d+)/)[1]);
+}
+
+async function submitTicket(page, data) {
+  await page.goto('/tickets/new');
+  await page.locator('select[name="resource_type"]').selectOption(data.resourceType || '云主机');
+  await page.locator('input[name="spec"]').fill(data.spec || '2C4G');
+  await page.locator('input[name="quantity"]').fill(data.quantity || '1');
+  await page.locator('input[name="department"]').fill(data.department || '业务');
+  await page.locator('textarea[name="purpose"]').fill(data.purpose);
+  await page.getByRole('button', { name: '提交申请' }).click();
+  await page.waitForURL(/\/tickets\/\d+/);
+  return Number(page.url().match(/\/tickets\/(\d+)/)[1]);
+}
+
+test.describe.serial('Omnix 资源台账与工单', () => {
+  test('未登录访问跳转到登录页', async ({ page }) => {
+    await page.goto('/resources');
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole('heading', { name: '登录' })).toBeVisible();
+  });
+
+  test('管理员创建运维与申请人账号', async ({ page }) => {
+    await login(page, 'admin', 'adminpw123');
+    await expect(page.getByRole('heading', { name: '资源台账' })).toBeVisible();
+    await createUser(page, 'ops1', 'opspw123', '运维');
+    await createUser(page, 'req1', 'reqpw123', '申请人');
+    await createUser(page, 'req2', 'reqpw123', '申请人');
+    await expect(page.getByRole('cell', { name: '运维', exact: true })).toHaveCount(1);
+  });
+
+  test('新增资源、重复名称与缺失字段校验', async ({ page }) => {
+    await login(page, 'admin', 'adminpw123');
+    const id = await createResource(page, { name: 'idle-01', spec: '4C8G', tags: 'web;prod' });
+    await expect(page.getByRole('heading', { name: 'idle-01' })).toBeVisible();
+    await expect(page.locator('.flash')).toContainText('已创建');
+    await expect(page.locator('.logs')).toContainText('创建');
+
+    await page.goto('/resources/new');
+    await page.locator('input[name="name"]').fill('idle-01');
+    await page.locator('select[name="type"]').selectOption('物理服务器');
+    await page.locator('select[name="status"]').selectOption('空闲');
+    await page.locator('input[name="owner"]').fill('张三');
+    await page.locator('input[name="department"]').fill('基础设施');
+    await page.getByRole('button', { name: '保存' }).click();
+    await expect(page.locator('.error-list')).toContainText('名称已存在');
+
+    await page.goto('/resources/new');
+    await page.locator('input[name="name"]').fill('missing-owner');
+    await page.locator('select[name="type"]').selectOption('物理服务器');
+    await page.locator('select[name="status"]').selectOption('空闲');
+    await page.locator('input[name="department"]').fill('基础设施');
+    // 绕过浏览器 required，验证服务端校验
+    await page.locator('input[name="owner"]').evaluate((el) => el.removeAttribute('required'));
+    await page.getByRole('button', { name: '保存' }).click();
+    await expect(page.locator('.error-list')).toContainText('缺少必填字段');
+
+    await page.goto(`/resources/${id}`);
+    await expect(page.getByText('web', { exact: true })).toBeVisible();
+  });
+
+  test('关键词搜索、组合筛选与无结果空状态', async ({ page }) => {
+    await login(page, 'admin', 'adminpw123');
+    await createResource(page, {
+      name: 'cloud-01', type: '云主机', status: '在用', owner: '李四',
+      department: '基础设施', ip: '10.0.0.11',
+    });
+    await createResource(page, {
+      name: 'db-01', type: '数据库', status: '在用', owner: '王五',
+      department: '业务', ip: '10.0.0.12', tags: 'db',
+    });
+
+    await page.goto('/resources');
+    await page.locator('input[name="q"]').fill('cloud');
+    await page.waitForURL(/q=cloud/);
+    await expect(page.getByRole('link', { name: 'cloud-01' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'db-01' })).toHaveCount(0);
+
+    await page.goto('/resources');
+    await page.locator('select[name="type"]').selectOption('云主机');
+    await page.waitForURL(/type=/);
+    await page.locator('select[name="status"]').selectOption('在用');
+    await page.waitForURL(/status=/);
+    await page.locator('select[name="department"]').selectOption('基础设施');
+    await page.waitForURL(/department=/);
+    await expect(page.getByRole('link', { name: 'cloud-01' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'db-01' })).toHaveCount(0);
+
+    await page.goto('/resources?q=不存在');
+    await expect(page.getByText('没有符合条件的资源')).toBeVisible();
+  });
+
+  test('CSV 模板下载、合法导入与错误文件原子拒绝', async ({ page }) => {
+    await login(page, 'admin', 'adminpw123');
+
+    const template = await page.request.get('/import/template');
+    expect(template.status()).toBe(200);
+    const raw = await template.body();
+    expect(raw[0]).toBe(0xef);
+    expect(raw[1]).toBe(0xbb);
+    expect(raw[2]).toBe(0xbf);
+    expect(raw.toString('utf8').replace('\ufeff', '').split('\n')[0]).toContain('name,type,provider');
+
+    const header = 'name,type,provider,external_id,spec,ip,private_ip,region,status,owner,department,business_system,cost_center,tags,notes\n';
+    await page.goto('/resources');
+    await page.locator('form.import input[type="file"]').setInputFiles({
+      name: 'ok.csv', mimeType: 'text/csv',
+      buffer: Buffer.from(header + 'csv-a,物理服务器,,,,,,,在用,张三,基础设施,,,,,\n'),
+    });
+    await page.getByRole('button', { name: '导入 CSV' }).click();
+    await expect(page.getByText('成功导入 1 条资源')).toBeVisible();
+
+    await page.goto('/resources');
+    await page.locator('form.import input[type="file"]').setInputFiles({
+      name: 'bad.csv', mimeType: 'text/csv',
+      buffer: Buffer.from(
+        header +
+        'csv-b,物理服务器,,,,,,,在用,张三,基础设施,,,,,\n' +
+        'csv-a,物理服务器,,,,,,,在用,张三,基础设施,,,,,\n' +
+        'csv-c,物理服务器,,,,,,,,基础设施,,,,,\n'
+      ),
+    });
+    await page.getByRole('button', { name: '导入 CSV' }).click();
+    await expect(page.getByText('导入失败，未写入任何数据。')).toBeVisible();
+    await expect(page.locator('table.logs')).toContainText('名称已存在');
+    await expect(page.locator('table.logs')).toContainText('缺少必填字段');
+    await expect(page.locator('table.logs')).toContainText('3');
+
+    await page.goto('/resources?q=csv-b');
+    await expect(page.getByText('没有符合条件的资源')).toBeVisible();
+  });
+
+  test('编辑资源记录变更日志，删除资源后从列表移除', async ({ page }) => {
+    await login(page, 'admin', 'adminpw123');
+    const id = await createResource(page, { name: 'edit-01' });
+
+    await page.goto(`/resources/${id}/edit`);
+    await page.locator('input[name="owner"]').fill('李四');
+    await page.getByRole('button', { name: '保存' }).click();
+    await expect(page.getByRole('heading', { name: 'edit-01' })).toBeVisible();
+    await expect(page.getByText('李四').first()).toBeVisible();
+    await expect(page.locator('.logs')).toContainText('修改');
+    await expect(page.locator('.logs')).toContainText('张三 → 李四');
+
+    const delID = await createResource(page, { name: 'del-01' });
+    await page.goto(`/resources/${delID}`);
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: '删除' }).click();
+    await expect(page).toHaveURL(/\/resources\?flash=/);
+    await expect(page.getByRole('link', { name: 'del-01' })).toHaveCount(0);
+
+    const resp = await page.goto(`/resources/${delID}`);
+    expect(resp.status()).toBe(404);
+    await expect(page.getByText('资源不存在')).toBeVisible();
+  });
+
+  test('申请-审批-处理-分配全流程', async ({ page }) => {
+    await login(page, 'req1', 'reqpw123');
+    const ticketID = await submitTicket(page, { purpose: 'E2E 申请', resourceType: '云主机' });
+    await expect(page.locator('.badge.status-待审批')).toBeVisible();
+    await expect(page.getByText('E2E 申请', { exact: true })).toBeVisible();
+
+    await login(page, 'admin', 'adminpw123');
+    await page.goto(`/tickets/${ticketID}`);
+    await page.getByRole('button', { name: '通过审批' }).click();
+    await expect(page.locator('.badge.status-待处理')).toBeVisible();
+
+    await login(page, 'ops1', 'opspw123');
+    await page.goto(`/tickets/${ticketID}`);
+    await page.getByRole('button', { name: '开始处理' }).click();
+    await expect(page.locator('.badge.status-处理中')).toBeVisible();
+
+    const idleValue = await page.locator('select[name="resource_id"] option', { hasText: 'idle-01' }).getAttribute('value');
+    await page.locator('select[name="resource_id"]').selectOption(idleValue);
+    await page.getByRole('button', { name: '完成分配' }).click();
+    await expect(page.locator('.badge.status-已完成').first()).toBeVisible();
+    await expect(page.locator('.logs')).toContainText('审批通过');
+    await expect(page.locator('.logs')).toContainText('开始处理');
+    await expect(page.locator('.logs')).toContainText('完成');
+
+    const resourceLink = page.locator('a', { hasText: /资源 #/ });
+    await resourceLink.click();
+    await expect(page.locator('.badge.status-在用').first()).toBeVisible();
+  });
+
+  test('资源回收工单完成，资源回到空闲', async ({ page }) => {
+    await login(page, 'req1', 'reqpw123');
+    await page.goto('/resources?q=idle-01');
+    await page.getByRole('link', { name: 'idle-01' }).click();
+    await page.getByRole('button', { name: '申请回收' }).click();
+    await page.waitForURL(/\/tickets\/\d+/);
+    const releaseID = Number(page.url().match(/\/tickets\/(\d+)/)[1]);
+    await expect(page.locator('.badge.status-待处理')).toBeVisible();
+
+    await login(page, 'ops1', 'opspw123');
+    await page.goto(`/tickets/${releaseID}`);
+    await page.getByRole('button', { name: '开始处理' }).click();
+    await page.getByRole('button', { name: '完成回收' }).click();
+    await expect(page.locator('.badge.status-已完成').first()).toBeVisible();
+
+    await page.goto('/resources?q=idle-01');
+    await page.getByRole('link', { name: 'idle-01' }).click();
+    await expect(page.locator('.badge.status-空闲').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: '申请回收' })).toHaveCount(0);
+  });
+
+  test('申请人权限：只读资源、工单隔离、取消自己的工单', async ({ page }) => {
+    await login(page, 'req1', 'reqpw123');
+    await page.goto('/resources');
+    await expect(page.getByRole('link', { name: '新增资源' })).toHaveCount(0);
+    const resp = await page.goto('/resources/new');
+    expect(resp.status()).toBe(403);
+    await expect(page.getByText('权限不足')).toBeVisible();
+
+    // req2 提交工单（独立浏览器上下文，避免共享 Cookie）
+    const ctx2 = await page.context().browser().newContext();
+    const req2Page = await ctx2.newPage();
+    await login(req2Page, 'req2', 'reqpw123');
+    const otherTicket = await submitTicket(req2Page, { purpose: 'REQ2 私有工单', resourceType: '数据库' });
+    await ctx2.close();
+
+    await page.goto('/tickets');
+    await expect(page.getByText('REQ2 私有工单')).toHaveCount(0);
+    const crossDetail = await page.goto(`/tickets/${otherTicket}`);
+    expect(crossDetail.status()).toBe(403);
+    const crossCancel = await page.request.post(`/tickets/${otherTicket}/cancel`, { maxRedirects: 0 });
+    expect(crossCancel.status()).toBe(403);
+
+    const ownID = await submitTicket(page, { purpose: 'REQ1 可取消', resourceType: '其他' });
+    await page.goto(`/tickets/${ownID}`);
+    await page.getByRole('button', { name: '取消工单' }).click();
+    await expect(page.locator('.badge.status-已取消')).toBeVisible();
+    await expect(page.locator('.logs')).toContainText('取消');
+  });
+
+  test('运维不能访问用户管理', async ({ page }) => {
+    await login(page, 'ops1', 'opspw123');
+    const resp = await page.goto('/users');
+    expect(resp.status()).toBe(403);
+    await expect(page.getByText('权限不足')).toBeVisible();
+  });
+});
