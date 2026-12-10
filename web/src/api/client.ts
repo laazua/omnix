@@ -1,0 +1,56 @@
+export type User = { username: string; role: string }
+let csrf = ''
+
+export function setCsrf(t: string) { csrf = t }
+export function getCsrf() { return csrf }
+
+async function req(path: string, opts: RequestInit = {}) {
+  const headers = new Headers(opts.headers || {})
+  const method = (opts.method || 'GET').toUpperCase()
+  if (!headers.has('Content-Type') && opts.body && typeof opts.body === 'string') headers.set('Content-Type', 'application/json')
+  if (csrf && method !== 'GET' && method !== 'HEAD') headers.set('X-CSRF-Token', csrf)
+  const res = await fetch(path, { ...opts, method, headers, credentials: 'same-origin' })
+  const text = await res.text()
+  let data: any = null
+  try { data = text ? JSON.parse(text) : null } catch { data = text }
+  if (!res.ok) {
+    const msg = data?.error || (typeof data === 'string' ? data : '请求失败')
+    const err: any = new Error(msg); err.status = res.status; err.data = data; throw err
+  }
+  return data
+}
+
+export const api = {
+  me: () => req('/api/me'),
+  login: (username: string, password: string) => req('/api/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  logout: () => req('/api/logout', { method: 'POST' }),
+  resources: (q = '') => req('/api/resources' + q),
+  resource: (id: any) => req(`/api/resources/${id}`),
+  createResource: (d: any) => req('/api/resources', { method: 'POST', body: JSON.stringify(d) }),
+  updateResource: (id: any, d: any) => req(`/api/resources/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
+  deleteResource: (id: any) => req(`/api/resources/${id}`, { method: 'DELETE' }),
+  releaseResource: (id: any) => req(`/api/resources/${id}/release`, { method: 'POST' }),
+  runAction: (id: any, actionID: string) => req(`/api/resources/${id}/actions/${actionID}`, { method: 'POST' }),
+  syncAliyun: () => req('/api/sync/aliyun-ecs', { method: 'POST' }),
+  exportUrl: (q: string) => '/api/export' + q,
+  importTemplateUrl: () => '/api/import/template',
+  importCSV: async (file: File) => {
+    const fd = new FormData(); fd.append('file', file)
+    const headers: Record<string, string> = {}
+    if (csrf) headers['X-CSRF-Token'] = csrf
+    const res = await fetch('/api/import', { method: 'POST', body: fd, headers, credentials: 'same-origin' })
+    const data = await res.json().catch(() => null)
+    if (!res.ok) { const err: any = new Error(data?.error || '导入失败'); err.status = res.status; err.data = data; throw err }
+    return data
+  },
+  tickets: (q = '') => req('/api/tickets' + q),
+  ticket: (id: any) => req(`/api/tickets/${id}`),
+  createTicket: (d: any) => req('/api/tickets', { method: 'POST', body: JSON.stringify(d) }),
+  ticketApprove: (id: any) => req(`/api/tickets/${id}/approve`, { method: 'POST', body: '{}' }),
+  ticketReject: (id: any, reason: string) => req(`/api/tickets/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  ticketStart: (id: any) => req(`/api/tickets/${id}/start`, { method: 'POST', body: '{}' }),
+  ticketFulfill: (id: any, resource_id?: number) => req(`/api/tickets/${id}/fulfill`, { method: 'POST', body: JSON.stringify({ resource_id }) }),
+  ticketCancel: (id: any) => req(`/api/tickets/${id}/cancel`, { method: 'POST', body: '{}' }),
+  users: () => req('/api/users'),
+  createUser: (d: any) => req('/api/users', { method: 'POST', body: JSON.stringify(d) }),
+}

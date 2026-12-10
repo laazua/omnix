@@ -181,8 +181,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await expect(page).toHaveURL(/\/resources\?flash=/);
     await expect(page.getByRole('link', { name: 'del-01' })).toHaveCount(0);
 
-    const resp = await page.goto(`/resources/${delID}`);
-    expect(resp.status()).toBe(404);
+    await page.goto(`/resources/${delID}`);
     await expect(page.getByText('资源不存在')).toBeVisible();
   });
 

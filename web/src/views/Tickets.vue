@@ -1,0 +1,28 @@
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { api } from '../api/client'
+import { auth } from '../store/auth'
+const router=useRouter()
+const items=ref<any[]>([])
+async function load(){ const d=await api.tickets(); items.value=d.items||[] }
+onMounted(load)
+</script>
+<template>
+  <div class="page-head">
+    <h1>工单</h1>
+    <div class="actions"><a class="btn" href="/tickets/new" @click.prevent="router.push('/tickets/new')">新建申请</a></div>
+  </div>
+  <table v-if="items.length">
+    <thead><tr><th>ID</th><th>类型</th><th>标题</th><th>状态</th><th>申请人</th><th>时间</th></tr></thead>
+    <tbody>
+      <tr v-for="t in items" :key="t.id">
+        <td><a :href="`/tickets/${t.id}`" @click.prevent="router.push(`/tickets/${t.id}`)">#{{t.id}}</a></td>
+        <td>{{t.type}}</td><td>{{t.title}}</td>
+        <td><span :class="['badge','status-'+t.status]">{{t.status}}</span></td>
+        <td>{{t.requester}}</td><td>{{t.created_at}}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p v-else class="empty">暂无工单。</p>
+</template>
