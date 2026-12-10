@@ -17,6 +17,12 @@
       <button type="submit" class="ghost-btn">申请回收</button>
     </form>
     {{end}}
+    {{range .Actions}}
+    <form method="post" action="/resources/{{$.Resource.ID}}/actions/{{.ID}}">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <button type="submit" class="ghost-btn">{{.Name}}</button>
+    </form>
+    {{end}}
     <a class="btn ghost" href="/resources">返回列表</a>
   </div>
 </div>

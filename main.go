@@ -25,7 +25,11 @@ func main() {
 	}
 	addr := envOr("OMNIX_ADDR", ":8000")
 	log.Printf("Omnix 资源台账监听 %s", addr)
-	if err := http.ListenAndServe(addr, newApp()); err != nil {
+	actions, err := loadActions(envOr("OMNIX_ACTIONS", "config/actions.json"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := http.ListenAndServe(addr, newApp(actions)); err != nil {
 		log.Fatal(err)
 	}
 }

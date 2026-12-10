@@ -9,6 +9,7 @@ PORT="${OMNIX_E2E_PORT:-8791}"
 rm -rf "$SANDBOX"
 mkdir -p "$SANDBOX"
 cp -r "$ROOT/templates" "$ROOT/static" "$SANDBOX/"
+cp "$ROOT/e2e/actions.json" "$SANDBOX/actions.json"
 
 (cd "$ROOT" && go build -o "$SANDBOX/omnix" .)
 (cd "$SANDBOX" && OMNIX_DB="$SANDBOX/omnix.db" ./omnix init-admin admin adminpw123 >/dev/null)
@@ -16,5 +17,6 @@ cp -r "$ROOT/templates" "$ROOT/static" "$SANDBOX/"
 export OMNIX_DB="$SANDBOX/omnix.db"
 export OMNIX_ADDR="127.0.0.1:$PORT"
 export OMNIX_SECRET="e2e-secret"
+export OMNIX_ACTIONS="$SANDBOX/actions.json"
 cd "$SANDBOX"
 exec ./omnix

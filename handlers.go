@@ -15,7 +15,8 @@ import (
 )
 
 type App struct {
-	pages map[string]*template.Template
+	pages   map[string]*template.Template
+	actions []Action
 }
 
 var pageNames = []string{
@@ -79,8 +80,8 @@ func parseTemplates() map[string]*template.Template {
 	return pages
 }
 
-func newApp() http.Handler {
-	app := &App{pages: parseTemplates()}
+func newApp(actions []Action) http.Handler {
+	app := &App{pages: parseTemplates(), actions: actions}
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
 	mux.HandleFunc("GET /{$}", app.index)
@@ -96,6 +97,7 @@ func newApp() http.Handler {
 	mux.HandleFunc("POST /resources/{id}", app.resourceUpdate)
 	mux.HandleFunc("POST /resources/{id}/delete", app.resourceDelete)
 	mux.HandleFunc("POST /resources/{id}/release", app.resourceRelease)
+	mux.HandleFunc("POST /resources/{id}/actions/{actionID}", app.resourceAction)
 
 	mux.HandleFunc("GET /import/template", app.importTemplate)
 	mux.HandleFunc("POST /import", app.importUpload)
@@ -320,6 +322,7 @@ func (a *App) resourceDetail(w http.ResponseWriter, r *http.Request) {
 		"User":     currentUser(r),
 		"Resource": resource,
 		"Logs":     logs,
+		"Actions":  matchActions(a.actions, *resource),
 		"Flash":    r.URL.Query().Get("flash"),
 		"Error":    r.URL.Query().Get("error"),
 	})
@@ -821,4 +824,44 @@ func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+func (a *App) resourceAction(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r)
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	resource, err := getResource(id)
+	if err != nil {
+		a.internalError(w, err)
+		return
+	}
+	if resource == nil {
+		http.Error(w, "资源不存在", http.StatusNotFound)
+		return
+	}
+	actionID := r.PathValue("actionID")
+	var action *Action
+	for i := range a.actions {
+		if a.actions[i].ID == actionID {
+			action = &a.actions[i]
+			break
+		}
+	}
+	if action == nil || len(matchActions([]Action{*action}, *resource)) == 0 {
+		http.Error(w, "操作不可用", http.StatusBadRequest)
+		return
+	}
+	target, err := renderActionURL(*action, *resource)
+	if err != nil {
+		_ = addActionLog(resource.ID, user.Username, action.ID, action.Name, resource.Provider, action.Connector, "", "failed", err.Error())
+		http.Redirect(w, r, fmt.Sprintf("/resources/%d?error=%s", resource.ID, url.QueryEscape(err.Error())), http.StatusSeeOther)
+		return
+	}
+	if err := addActionLog(resource.ID, user.Username, action.ID, action.Name, resource.Provider, action.Connector, target, "success", ""); err != nil {
+		a.internalError(w, err)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }

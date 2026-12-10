@@ -271,4 +271,31 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     expect(resp.status()).toBe(403);
     await expect(page.getByText('权限不足')).toBeVisible();
   });
+
+  test('资源操作深链跳转与审计', async ({ page }) => {
+    await login(page, 'admin', 'adminpw123');
+
+    await page.goto('/resources?q=cloud-01');
+    await page.getByRole('link', { name: 'cloud-01' }).click();
+    await expect(page.getByRole('button', { name: '打开控制台' })).toBeVisible();
+    await page.getByRole('button', { name: '打开控制台' }).click();
+    await page.waitForURL(/opened=cloud-01/);
+    await expect(page).toHaveURL(/opened=cloud-01/);
+
+    // 触发后应写入审计记录
+    const { execSync } = require('child_process');
+    const db = require('path').resolve(__dirname, '.sandbox/omnix.db');
+    const out = execSync(
+      `python3 -c "import sqlite3; c=sqlite3.connect('${db}'); print(c.execute('select action_name,status,target_url from action_log order by id desc limit 1').fetchone())"`,
+      { encoding: 'utf8' }
+    ).trim();
+    expect(out).toContain('打开控制台');
+    expect(out).toContain('success');
+    expect(out).toContain('opened=cloud-01');
+
+    // 无匹配模板的资源不显示操作入口
+    await page.goto('/resources?q=idle-01');
+    await page.getByRole('link', { name: 'idle-01' }).click();
+    await expect(page.getByRole('button', { name: '打开控制台' })).toHaveCount(0);
+  });
 });

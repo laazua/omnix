@@ -35,12 +35,36 @@ go build -o omnix .
 | `OMNIX_DB` | `omnix.db` | SQLite 数据库文件路径 |
 | `OMNIX_ADDR` | `:8000` | HTTP 监听地址 |
 | `OMNIX_SECRET` | `dev-only-secret` | 会话签名密钥，**生产环境务必修改** |
+| `OMNIX_ACTIONS` | `config/actions.json` | 资源操作（深链）配置文件路径；不存在则不显示操作 |
 
 示例：
 
 ```bash
 OMNIX_DB=/data/omnix.db OMNIX_ADDR=0.0.0.0:8000 OMNIX_SECRET='随机长字符串' ./omnix
 ```
+
+## 资源操作（控制台深链）
+
+资源详情页可展示“操作”按钮，按资源 `type/provider` 匹配配置，点击后记录审计并 302 跳转到目标控制台。v1 仅支持 `deeplink`，不调用云 API、不持有云凭证。
+
+`config/actions.json` 示例：
+
+```json
+{
+  "actions": [
+    {
+      "id": "aliyun-ecs-console",
+      "name": "打开 ECS 控制台",
+      "resource_type": "云主机",
+      "provider": "阿里云",
+      "connector": "deeplink",
+      "url_template": "https://ecs.console.aliyun.com/server/{external_id}/detail?regionId={region}"
+    }
+  ]
+}
+```
+
+说明：`provider` 为空表示匹配该类型所有厂商；`url_template` 仅允许 `{id,name,type,provider,external_id,region,ip,private_ip}` 占位符，目标必须是 `http/https`。
 
 ## 角色与权限
 
