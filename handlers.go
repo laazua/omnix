@@ -318,13 +318,19 @@ func (a *App) resourceDetail(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, err)
 		return
 	}
+	actionLogs, err := listActionLogs(id)
+	if err != nil {
+		a.internalError(w, err)
+		return
+	}
 	a.renderOK(w, r, "resource_detail.html", map[string]any{
-		"User":     currentUser(r),
-		"Resource": resource,
-		"Logs":     logs,
-		"Actions":  matchActions(a.actions, *resource),
-		"Flash":    r.URL.Query().Get("flash"),
-		"Error":    r.URL.Query().Get("error"),
+		"User":       currentUser(r),
+		"Resource":   resource,
+		"Logs":       logs,
+		"ActionLogs": actionLogs,
+		"Actions":    matchActions(a.actions, *resource),
+		"Flash":      r.URL.Query().Get("flash"),
+		"Error":      r.URL.Query().Get("error"),
 	})
 }
 
