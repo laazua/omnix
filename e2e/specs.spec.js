@@ -293,6 +293,14 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     expect(out).toContain('success');
     expect(out).toContain('opened=cloud-01');
 
+    // 详情页可见操作审计
+    await page.goto('/resources?q=cloud-01');
+    await page.getByRole('link', { name: 'cloud-01' }).click();
+    await expect(page.getByRole('heading', { name: '操作审计' })).toBeVisible();
+    await expect(page.locator('body')).toContainText('打开控制台');
+    await expect(page.locator('body')).toContainText('success');
+    await expect(page.locator('body')).toContainText('opened=cloud-01');
+
     // 无匹配模板的资源不显示操作入口
     await page.goto('/resources?q=idle-01');
     await page.getByRole('link', { name: 'idle-01' }).click();

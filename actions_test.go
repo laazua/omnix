@@ -303,3 +303,32 @@ func doPostNoRedirect(client *http.Client, target string, values url.Values) (*h
 }
 
 var _ = cookiejar.New
+
+func TestResourceDetailShowsActionLogs(t *testing.T) {
+	env := newTestEnvWithActions(t, []Action{
+		{ID: "ecs", Name: "打开ECS", ResourceType: "云主机", Provider: "", Connector: "deeplink",
+			URLTemplate: "https://ecs.example.com/{external_id}"},
+	})
+	env.login("admin", "adminpw")
+	rid := env.makeResourceWithProvider("vm-log", "在用", "阿里云", "i-1", "cn")
+
+	// 无记录
+	_, body := env.get("/resources/" + itoa(rid))
+	if !strings.Contains(body, "操作审计") || !strings.Contains(body, "暂无操作审计") {
+		t.Fatalf("missing empty state: %s", body)
+	}
+
+	// 有记录（成功 + 失败）
+	if err := addActionLog(rid, "admin", "ecs", "打开ECS", "阿里云", "deeplink", "https://ecs.example.com/i-1", "success", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := addActionLog(rid, "admin", "ecs", "打开ECS", "阿里云", "deeplink", "", "failed", "缺少字段: external_id"); err != nil {
+		t.Fatal(err)
+	}
+	_, body = env.get("/resources/" + itoa(rid))
+	for _, want := range []string{"操作审计", "打开ECS", "success", "failed", "https://ecs.example.com/i-1", "缺少字段: external_id"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q in body: %s", want, body)
+		}
+	}
+}
