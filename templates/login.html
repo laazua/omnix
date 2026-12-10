@@ -4,6 +4,7 @@
   <h1>登录</h1>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   <form method="post" action="/login">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <label>用户名<input name="username" autofocus required></label>
     <label>密码<input name="password" type="password" required></label>
     <button type="submit">登录</button>

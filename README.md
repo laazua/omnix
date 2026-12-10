@@ -52,6 +52,12 @@ OMNIX_DB=/data/omnix.db OMNIX_ADDR=0.0.0.0:8000 OMNIX_SECRET='随机长字符串
 
 管理员登录后在「用户」页创建研发账号并选择「申请人」角色。
 
+## 安全
+
+- 所有写操作（登录、资源增删改、CSV 导入、建用户、工单操作）都校验 CSRF 令牌，跨站伪造的 POST 会被 403 拒绝。令牌绑定访客 cookie 与服务端密钥，因此 `OMNIX_SECRET` 必须设为随机长字符串；更换密钥会使现有会话与令牌全部失效。
+- 会话 Cookie 为 HMAC 签名，`HttpOnly` + `SameSite=Lax`。
+- 部署到 HTTPS 后建议在 `session.go` 中为两个 Cookie 加上 `Secure` 标记。
+
 ## 工单流程
 
 ```
