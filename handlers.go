@@ -859,15 +859,35 @@ func (a *App) resourceAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "操作不可用", http.StatusBadRequest)
 		return
 	}
-	target, err := renderActionURL(*action, *resource)
-	if err != nil {
-		_ = addActionLog(resource.ID, user.Username, action.ID, action.Name, resource.Provider, action.Connector, "", "failed", err.Error())
-		http.Redirect(w, r, fmt.Sprintf("/resources/%d?error=%s", resource.ID, url.QueryEscape(err.Error())), http.StatusSeeOther)
-		return
+	switch action.Connector {
+	case "deeplink":
+		target, err := renderActionURL(*action, *resource)
+		if err != nil {
+			_ = addActionLog(resource.ID, user.Username, action.ID, action.Name, resource.Provider, action.Connector, "", "failed", err.Error())
+			http.Redirect(w, r, fmt.Sprintf("/resources/%d?error=%s", resource.ID, url.QueryEscape(err.Error())), http.StatusSeeOther)
+			return
+		}
+		if err := addActionLog(resource.ID, user.Username, action.ID, action.Name, resource.Provider, action.Connector, target, "success", ""); err != nil {
+			a.internalError(w, err)
+			return
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
+	case "webhook":
+		target, ok, summary := executeWebhook(*action, *resource)
+		status := "failed"
+		if ok {
+			status = "success"
+		}
+		if err := addActionLog(resource.ID, user.Username, action.ID, action.Name, resource.Provider, action.Connector, target, status, summary); err != nil {
+			a.internalError(w, err)
+			return
+		}
+		key := "error"
+		if ok {
+			key = "flash"
+		}
+		http.Redirect(w, r, fmt.Sprintf("/resources/%d?%s=%s", resource.ID, key, url.QueryEscape(action.Name+": "+summary)), http.StatusSeeOther)
+	default:
+		http.Error(w, "不支持的操作类型", http.StatusBadRequest)
 	}
-	if err := addActionLog(resource.ID, user.Username, action.ID, action.Name, resource.Provider, action.Connector, target, "success", ""); err != nil {
-		a.internalError(w, err)
-		return
-	}
-	http.Redirect(w, r, target, http.StatusSeeOther)
 }

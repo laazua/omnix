@@ -301,9 +301,20 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await expect(page.locator('body')).toContainText('success');
     await expect(page.locator('body')).toContainText('opened=cloud-01');
 
+    // webhook 操作触发后显示结果与审计
+    await expect(page.getByRole('button', { name: '触发部署' })).toBeVisible();
+    await page.getByRole('button', { name: '触发部署' }).click();
+    await page.waitForURL(/\/resources\/\d+/);
+    await expect(page.locator('.flash')).toContainText('触发部署');
+    await expect(page.locator('.flash')).toContainText('HTTP 200');
+    await expect(page.getByRole('heading', { name: '操作审计' })).toBeVisible();
+    await expect(page.locator('body')).toContainText('触发部署');
+    await expect(page.locator('body')).toContainText('HTTP 200');
+
     // 无匹配模板的资源不显示操作入口
     await page.goto('/resources?q=idle-01');
     await page.getByRole('link', { name: 'idle-01' }).click();
     await expect(page.getByRole('button', { name: '打开控制台' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '触发部署' })).toHaveCount(0);
   });
 });
