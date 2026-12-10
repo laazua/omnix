@@ -80,6 +80,19 @@ OMNIX_DB=/data/omnix.db OMNIX_ADDR=0.0.0.0:8000 OMNIX_SECRET='随机长字符串
 
 说明：`provider` 为空表示匹配该类型所有厂商；`url_template`/`headers`/`body_template` 仅允许 `{id,name,type,provider,external_id,region,ip,private_ip}` 占位符，目标必须是 `http/https`。webhook 目标应为受信内部系统，配置文件需妥善保护（可能含 token）。
 
+## 阿里云 ECS 同步
+
+支持将阿里云 ECS（云主机）只读同步到资源台账（按 `provider+external_id` upsert）。手动触发：资源列表页“同步阿里云ECS”按钮（管理员/运维）。定时触发：进程内周期执行。
+
+环境变量：
+
+- `ALIBABA_CLOUD_ACCESS_KEY_ID`
+- `ALIBABA_CLOUD_ACCESS_KEY_SECRET`
+- `ALIBABA_CLOUD_REGION_ID`
+- `OMNIX_ALIYUN_SYNC_INTERVAL_MINUTES`：同步间隔分钟数，默认 `30`，设为 `0` 关闭定时（手动仍可用）
+
+说明：仅同步 ECS 云侧字段（名称/规格/IP/地域/实例ID/状态），不覆盖 owner/部门/业务/成本/标签/备注等人工字段；凭证仅通过环境变量注入，建议使用只读权限。
+
 ## 角色与权限
 
 | 角色 | 权限 |

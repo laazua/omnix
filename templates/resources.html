@@ -6,6 +6,10 @@
     {{if ne .User.Role "requester"}}
     <a class="btn" href="/resources/new">新增资源</a>
     <a class="btn ghost" href="/import/template">下载导入模板</a>
+    <form method="post" action="/sync/aliyun-ecs" style="display:inline">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <button class="btn ghost" type="submit">同步阿里云ECS</button>
+    </form>
     {{end}}
     <a class="btn ghost"
        href="/export?q={{.Q | urlquery}}&type={{.Type | urlquery}}&status={{.Status | urlquery}}&department={{.Department | urlquery}}">导出当前结果</a>

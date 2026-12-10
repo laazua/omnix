@@ -243,7 +243,7 @@ func newTestEnvWithActions(t *testing.T, actions []Action) *testEnv {
 			t.Fatalf("createUser %s: %v", u[0], err)
 		}
 	}
-	server := httptest.NewServer(newApp(actions))
+	server := httptest.NewServer(newApp(actions, nil))
 	t.Cleanup(server.Close)
 	return &testEnv{t: t, server: server, client: newClient(t)}
 }

@@ -17,6 +17,7 @@ import (
 type App struct {
 	pages   map[string]*template.Template
 	actions []Action
+	syncer  *Syncer
 }
 
 var pageNames = []string{
@@ -80,8 +81,8 @@ func parseTemplates() map[string]*template.Template {
 	return pages
 }
 
-func newApp(actions []Action) http.Handler {
-	app := &App{pages: parseTemplates(), actions: actions}
+func newApp(actions []Action, syncer *Syncer) http.Handler {
+	app := &App{pages: parseTemplates(), actions: actions, syncer: syncer}
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
 	mux.HandleFunc("GET /{$}", app.index)
@@ -98,6 +99,7 @@ func newApp(actions []Action) http.Handler {
 	mux.HandleFunc("POST /resources/{id}/delete", app.resourceDelete)
 	mux.HandleFunc("POST /resources/{id}/release", app.resourceRelease)
 	mux.HandleFunc("POST /resources/{id}/actions/{actionID}", app.resourceAction)
+	mux.HandleFunc("POST /sync/aliyun-ecs", app.syncAliyunECS)
 
 	mux.HandleFunc("GET /import/template", app.importTemplate)
 	mux.HandleFunc("POST /import", app.importUpload)
@@ -247,6 +249,7 @@ func (a *App) resourceList(w http.ResponseWriter, r *http.Request) {
 		"Statuses":    Statuses,
 		"Departments": departments,
 		"Flash":       query.Get("flash"),
+		"Error":       query.Get("error"),
 	})
 }
 
@@ -415,6 +418,24 @@ func (a *App) resourceDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---- CSV ----
+
+func (a *App) syncAliyunECS(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r)
+	if user == nil || user.Role == "requester" {
+		http.Error(w, "无权限", http.StatusForbidden)
+		return
+	}
+	if a.syncer == nil {
+		http.Redirect(w, r, "/resources?error="+url.QueryEscape("同步未配置"), http.StatusSeeOther)
+		return
+	}
+	sum, err := a.syncer.Sync()
+	if err != nil {
+		http.Redirect(w, r, "/resources?error="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/resources?flash="+url.QueryEscape(sum.Message()), http.StatusSeeOther)
+}
 
 func (a *App) importTemplate(w http.ResponseWriter, r *http.Request) {
 	if !isStaff(currentUser(r)) {

@@ -21,6 +21,7 @@
   </header>
   <main>
     {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
+    {{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
     {{template "content" .}}
   </main>
 </body>
