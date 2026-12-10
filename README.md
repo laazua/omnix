@@ -91,6 +91,17 @@ npm test
 
 详见 `e2e/README.md`。
 
+## 持续集成
+
+`.github/workflows/ci.yml` 在每次推送和合并请求时自动执行：
+
+- `gofmt` 格式检查
+- `go vet ./...`
+- `go test ./...`
+- Playwright 浏览器功能测试（隔离沙盒）
+
+失败时会保留 Playwright 报告、截图与 trace，可在 Actions 运行页下载。
+
 ## 备份
 
 直接复制数据库文件即可：
