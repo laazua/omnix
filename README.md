@@ -1,17 +1,19 @@
 # Omnix 资源台账
 
-运维组自用的资源台账：统一录入服务器 / 云主机 / 数据库等资源，支持搜索、筛选、CSV 导入导出和操作日志。
+运维组自用的资源台账：统一录入服务器 / 云主机 / 数据库等资源，支持搜索、筛选、CSV 导入导出、操作日志，以及资源申请与回收工单。
 
-## 安装
+技术栈：Go + 标准库 `net/http` + `html/template` + SQLite（`modernc.org/sqlite`，纯 Go，无 cgo）。
+
+## 构建
 
 ```bash
-uv sync
+go build -o omnix .
 ```
 
 ## 初始化管理员
 
 ```bash
-uv run python app.py init-admin admin '换一个强密码'
+./omnix init-admin admin '换一个强密码'
 ```
 
 重复执行会更新该管理员的密码并确保其为 admin 角色。
@@ -19,12 +21,26 @@ uv run python app.py init-admin admin '换一个强密码'
 ## 启动
 
 ```bash
-uv run uvicorn app:app --host 0.0.0.0 --port 8000
+./omnix
 ```
 
-打开 <http://localhost:8000>，用上一步的账号登录。
+默认监听 `:8000`，打开 <http://localhost:8000> 登录。可用 `OMNIX_ADDR` 修改监听地址。
 
-首次启动会自动建表；从 v0.1 升级时会自动迁移 `user` 表的角色约束，以支持 `requester` 角色，已有账号不受影响。
+首次启动会自动建表；从旧版本升级时会自动迁移 `user` 表的角色约束，以支持 `requester` 角色，已有账号不受影响。
+
+## 配置
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `OMNIX_DB` | `omnix.db` | SQLite 数据库文件路径 |
+| `OMNIX_ADDR` | `:8000` | HTTP 监听地址 |
+| `OMNIX_SECRET` | `dev-only-secret` | 会话签名密钥，**生产环境务必修改** |
+
+示例：
+
+```bash
+OMNIX_DB=/data/omnix.db OMNIX_ADDR=0.0.0.0:8000 OMNIX_SECRET='随机长字符串' ./omnix
+```
 
 ## 角色与权限
 
@@ -49,19 +65,6 @@ uv run uvicorn app:app --host 0.0.0.0 --port 8000
 
 工单的每次审批、处理、取消都会写入只追加的操作日志。
 
-## 配置
-
-| 环境变量 | 默认值 | 说明 |
-|---|---|---|
-| `OMNIX_DB` | `omnix.db` | SQLite 数据库文件路径 |
-| `OMNIX_SECRET` | `dev-only-secret` | 会话签名密钥，**生产环境务必修改** |
-
-示例：
-
-```bash
-OMNIX_DB=/data/omnix.db OMNIX_SECRET='随机长字符串' uv run uvicorn app:app
-```
-
 ## CSV 导入导出
 
 - 列表页「下载导入模板」获得列定义与示例行。
@@ -72,7 +75,7 @@ OMNIX_DB=/data/omnix.db OMNIX_SECRET='随机长字符串' uv run uvicorn app:app
 ## 测试
 
 ```bash
-uv run pytest
+go test ./...
 ```
 
 ## 备份
@@ -82,3 +85,7 @@ uv run pytest
 ```bash
 cp omnix.db omnix-$(date +%F).db
 ```
+
+## 从 Python 版本升级
+
+Go 版与 Python 版使用完全相同的 SQLite 表结构、时间格式和 `pbkdf2_sha256` 密码哈希，可以直接接管现有 `omnix.db`，账号与数据无需迁移。唯一的区别是会话签名方式变化，升级后所有人需要重新登录一次。

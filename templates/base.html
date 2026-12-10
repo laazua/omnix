@@ -1,27 +1,27 @@
-<!doctype html>
+{{define "base"}}<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Omnix 资源台账{% endblock %}</title>
+  <title>{{block "title" .}}Omnix 资源台账{{end}}</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/resources">Omnix 资源台账</a>
-    {% if user %}
+    {{if .User}}
     <nav>
       <a href="/resources">资源</a>
       <a href="/tickets">工单</a>
-      {% if user.role == 'admin' %}<a href="/users">用户</a>{% endif %}
-      <span class="who">{{ user.username }} · {{ {'admin': '管理员', 'ops': '运维', 'requester': '申请人'}.get(user.role, user.role) }}</span>
+      {{if eq .User.Role "admin"}}<a href="/users">用户</a>{{end}}
+      <span class="who">{{.User.Username}} · {{roleLabel .User.Role}}</span>
       <a href="/logout">退出</a>
     </nav>
-    {% endif %}
+    {{end}}
   </header>
   <main>
-    {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
-    {% block content %}{% endblock %}
+    {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
+    {{template "content" .}}
   </main>
 </body>
-</html>
+</html>{{end}}

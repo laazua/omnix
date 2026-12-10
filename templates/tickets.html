@@ -1,6 +1,5 @@
-{% extends "base.html" %}
-{% block title %}工单 · Omnix{% endblock %}
-{% block content %}
+{{define "title"}}工单 · Omnix{{end}}
+{{define "content"}}
 <div class="page-head">
   <h1>工单</h1>
   <div class="actions">
@@ -11,36 +10,36 @@
 <form class="filters" method="get" action="/tickets">
   <select name="type">
     <option value="">全部类型</option>
-    {% for t in types %}<option value="{{ t }}" {{ 'selected' if t == type }}>{{ t }}</option>{% endfor %}
+    {{range .Types}}<option value="{{.}}" {{if eq . $.Type}}selected{{end}}>{{.}}</option>{{end}}
   </select>
   <select name="status">
     <option value="">全部状态</option>
-    {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if s == status }}>{{ s }}</option>{% endfor %}
+    {{range .Statuses}}<option value="{{.}}" {{if eq . $.Status}}selected{{end}}>{{.}}</option>{{end}}
   </select>
   <button type="submit">筛选</button>
-  {% if type or status %}<a class="btn ghost" href="/tickets">清除</a>{% endif %}
+  {{if or .Type .Status}}<a class="btn ghost" href="/tickets">清除</a>{{end}}
 </form>
 
-{% if tickets %}
+{{if .Tickets}}
 <table>
   <thead>
     <tr><th>#</th><th>类型</th><th>标题</th><th>申请人</th><th>状态</th><th>资源</th><th>更新时间</th></tr>
   </thead>
   <tbody>
-    {% for t in tickets %}
+    {{range .Tickets}}
     <tr>
-      <td><a href="/tickets/{{ t.id }}">{{ t.id }}</a></td>
-      <td>{{ t.type }}</td>
-      <td><a href="/tickets/{{ t.id }}">{{ t.title }}</a></td>
-      <td>{{ t.requester }}</td>
-      <td><span class="badge status-{{ t.status }}">{{ t.status }}</span></td>
-      <td>{% if t.resource_id %}<a href="/resources/{{ t.resource_id }}">#{{ t.resource_id }}</a>{% else %}—{% endif %}</td>
-      <td>{{ t.updated_at }}</td>
+      <td><a href="/tickets/{{.ID}}">{{.ID}}</a></td>
+      <td>{{.Type}}</td>
+      <td><a href="/tickets/{{.ID}}">{{.Title}}</a></td>
+      <td>{{.Requester}}</td>
+      <td><span class="badge status-{{.Status}}">{{.Status}}</span></td>
+      <td>{{if .ResourceID.Valid}}<a href="/resources/{{.ResourceID.Int64}}">#{{.ResourceID.Int64}}</a>{{else}}—{{end}}</td>
+      <td>{{.UpdatedAt}}</td>
     </tr>
-    {% endfor %}
+    {{end}}
   </tbody>
 </table>
-{% else %}
+{{else}}
 <p class="empty">暂无工单。</p>
-{% endif %}
-{% endblock %}
+{{end}}
+{{end}}

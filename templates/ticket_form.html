@@ -1,29 +1,28 @@
-{% extends "base.html" %}
-{% block title %}新建资源申请 · Omnix{% endblock %}
-{% block content %}
+{{define "title"}}新建资源申请 · Omnix{{end}}
+{{define "content"}}
 <div class="page-head">
   <h1>新建资源申请</h1>
   <a class="btn ghost" href="/tickets">返回工单</a>
 </div>
 
-{% if errors %}
+{{if .Errors}}
 <ul class="error-list">
-  {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+  {{range .Errors}}<li>{{.}}</li>{{end}}
 </ul>
-{% endif %}
+{{end}}
 
 <form class="grid-form" method="post" action="/tickets">
   <label>资源类型 *
     <select name="resource_type" required>
       <option value="">请选择</option>
-      {% for t in types %}<option value="{{ t }}" {{ 'selected' if data.get('resource_type') == t }}>{{ t }}</option>{% endfor %}
+      {{range .Types}}<option value="{{.}}" {{if eq . (get $.Data "resource_type")}}selected{{end}}>{{.}}</option>{{end}}
     </select>
   </label>
-  <label>规格<input name="spec" value="{{ data.get('spec', '') }}" placeholder="如 2C4G"></label>
-  <label>数量<input name="quantity" type="number" min="1" value="{{ data.get('quantity', '1') }}"></label>
-  <label>部门<input name="department" value="{{ data.get('department', '') }}"></label>
-  <label>期望期限<input name="due_date" type="date" value="{{ data.get('due_date', '') }}"></label>
-  <label class="wide">用途 *<textarea name="purpose" rows="3" required>{{ data.get('purpose', '') }}</textarea></label>
+  <label>规格<input name="spec" value="{{get .Data "spec"}}" placeholder="如 2C4G"></label>
+  <label>数量<input name="quantity" type="number" min="1" value="{{get .Data "quantity"}}"></label>
+  <label>部门<input name="department" value="{{get .Data "department"}}"></label>
+  <label>期望期限<input name="due_date" type="date" value="{{get .Data "due_date"}}"></label>
+  <label class="wide">用途 *<textarea name="purpose" rows="3" required>{{get .Data "purpose"}}</textarea></label>
   <div class="wide"><button type="submit">提交申请</button></div>
 </form>
-{% endblock %}
+{{end}}

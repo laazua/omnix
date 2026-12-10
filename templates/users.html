@@ -1,18 +1,17 @@
-{% extends "base.html" %}
-{% block title %}用户管理 · Omnix{% endblock %}
-{% block content %}
+{{define "title"}}用户管理 · Omnix{{end}}
+{{define "content"}}
 <div class="page-head">
   <h1>用户管理</h1>
 </div>
 
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 
 <table>
   <thead><tr><th>ID</th><th>用户名</th><th>角色</th></tr></thead>
   <tbody>
-    {% for u in users %}
-    <tr><td>{{ u.id }}</td><td>{{ u.username }}</td><td>{{ {'admin': '管理员', 'ops': '运维', 'requester': '申请人'}.get(u.role, u.role) }}</td></tr>
-    {% endfor %}
+    {{range .Users}}
+    <tr><td>{{.ID}}</td><td>{{.Username}}</td><td>{{roleLabel .Role}}</td></tr>
+    {{end}}
   </tbody>
 </table>
 
@@ -29,4 +28,4 @@
   </label>
   <div class="wide"><button type="submit">创建</button></div>
 </form>
-{% endblock %}
+{{end}}

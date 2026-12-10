@@ -1,104 +1,94 @@
-{% extends "base.html" %}
-{% block title %}工单 #{{ ticket.id }} · Omnix{% endblock %}
-{% block content %}
+{{define "title"}}工单 #{{.Ticket.ID}} · Omnix{{end}}
+{{define "content"}}
 <div class="page-head">
-  <h1>工单 #{{ ticket.id }} · {{ ticket.title }}</h1>
+  <h1>工单 #{{.Ticket.ID}} · {{.Ticket.Title}}</h1>
   <a class="btn ghost" href="/tickets">返回工单</a>
 </div>
 
-{% if error %}<div class="flash error-flash">{{ error }}</div>{% endif %}
+{{if .Error}}<div class="flash error-flash">{{.Error}}</div>{{end}}
 
 <dl class="detail">
-  <dt>类型</dt><dd>{{ ticket.type }}</dd>
-  <dt>状态</dt><dd><span class="badge status-{{ ticket.status }}">{{ ticket.status }}</span></dd>
-  <dt>申请人</dt><dd>{{ ticket.requester }}</dd>
-  <dt>部门</dt><dd>{{ ticket.department or '—' }}</dd>
-  <dt>资源类型</dt><dd>{{ ticket.resource_type or '—' }}</dd>
-  <dt>规格</dt><dd>{{ ticket.spec or '—' }}</dd>
-  <dt>数量</dt><dd>{{ ticket.quantity }}</dd>
-  <dt>用途</dt><dd>{{ ticket.purpose or '—' }}</dd>
-  <dt>期望期限</dt><dd>{{ ticket.due_date or '—' }}</dd>
-  <dt>处理人</dt><dd>{{ ticket.assignee or '—' }}</dd>
+  <dt>类型</dt><dd>{{.Ticket.Type}}</dd>
+  <dt>状态</dt><dd><span class="badge status-{{.Ticket.Status}}">{{.Ticket.Status}}</span></dd>
+  <dt>申请人</dt><dd>{{.Ticket.Requester}}</dd>
+  <dt>部门</dt><dd>{{if .Ticket.Department}}{{.Ticket.Department}}{{else}}—{{end}}</dd>
+  <dt>资源类型</dt><dd>{{if .Ticket.ResourceType}}{{.Ticket.ResourceType}}{{else}}—{{end}}</dd>
+  <dt>规格</dt><dd>{{if .Ticket.Spec}}{{.Ticket.Spec}}{{else}}—{{end}}</dd>
+  <dt>数量</dt><dd>{{.Ticket.Quantity}}</dd>
+  <dt>用途</dt><dd>{{if .Ticket.Purpose}}{{.Ticket.Purpose}}{{else}}—{{end}}</dd>
+  <dt>期望期限</dt><dd>{{if .Ticket.DueDate}}{{.Ticket.DueDate}}{{else}}—{{end}}</dd>
+  <dt>处理人</dt><dd>{{if .Ticket.Assignee}}{{.Ticket.Assignee}}{{else}}—{{end}}</dd>
   <dt>关联资源</dt>
-  <dd>{% if ticket.resource_id %}<a href="/resources/{{ ticket.resource_id }}">资源 #{{ ticket.resource_id }}</a>{% else %}—{% endif %}</dd>
-  {% if ticket.reject_reason %}<dt>驳回原因</dt><dd>{{ ticket.reject_reason }}</dd>{% endif %}
-  <dt>更新时间</dt><dd>{{ ticket.updated_at }}</dd>
+  <dd>{{if .Ticket.ResourceID.Valid}}<a href="/resources/{{.Ticket.ResourceID.Int64}}">资源 #{{.Ticket.ResourceID.Int64}}</a>{{else}}—{{end}}</dd>
+  {{if .Ticket.RejectReason}}<dt>驳回原因</dt><dd>{{.Ticket.RejectReason}}</dd>{{end}}
+  <dt>更新时间</dt><dd>{{.Ticket.UpdatedAt}}</dd>
 </dl>
 
-{% if user.role == 'admin' and ticket.status == '待审批' %}
+{{if and (eq .User.Role "admin") (eq .Ticket.Status "待审批")}}
 <div class="action-panel">
-  <form method="post" action="/tickets/{{ ticket.id }}/approve">
+  <form method="post" action="/tickets/{{.Ticket.ID}}/approve">
     <button type="submit">通过审批</button>
   </form>
-  <form method="post" action="/tickets/{{ ticket.id }}/reject" class="inline-form">
+  <form method="post" action="/tickets/{{.Ticket.ID}}/reject" class="inline-form">
     <input name="reason" placeholder="驳回原因" required>
     <button type="submit" class="danger">驳回</button>
   </form>
 </div>
-{% endif %}
+{{end}}
 
-{% if user.role != 'requester' and ticket.status == '待处理' %}
+{{if and (ne .User.Role "requester") (eq .Ticket.Status "待处理")}}
 <div class="action-panel">
-  <form method="post" action="/tickets/{{ ticket.id }}/start">
+  <form method="post" action="/tickets/{{.Ticket.ID}}/start">
     <button type="submit">开始处理</button>
   </form>
 </div>
-{% endif %}
+{{end}}
 
-{% if user.role != 'requester' and ticket.status == '处理中' %}
+{{if and (ne .User.Role "requester") (eq .Ticket.Status "处理中")}}
 <div class="action-panel">
-  {% if ticket.type == '申请' %}
-  <form method="post" action="/tickets/{{ ticket.id }}/fulfill" class="inline-form">
+  {{if eq .Ticket.Type "申请"}}
+  <form method="post" action="/tickets/{{.Ticket.ID}}/fulfill" class="inline-form">
     <select name="resource_id" required>
       <option value="">选择空闲资源</option>
-      {% for r in idle_resources %}
-      <option value="{{ r.id }}">{{ r.name }}（{{ r.spec or '无规格' }} / {{ r.owner }}）</option>
-      {% endfor %}
+      {{range .IdleResources}}
+      <option value="{{.ID}}">{{.Name}}（{{if .Spec}}{{.Spec}}{{else}}无规格{{end}} / {{.Owner}}）</option>
+      {{end}}
     </select>
     <button type="submit">完成分配</button>
   </form>
-  {% if not idle_resources %}<p class="empty">没有空闲资源，请先在台账中新增或释放资源。</p>{% endif %}
-  {% else %}
-  <form method="post" action="/tickets/{{ ticket.id }}/fulfill">
+  {{if not .IdleResources}}<p class="empty">没有空闲资源，请先在台账中新增或释放资源。</p>{{end}}
+  {{else}}
+  <form method="post" action="/tickets/{{.Ticket.ID}}/fulfill">
     <button type="submit">完成回收</button>
   </form>
-  {% endif %}
+  {{end}}
 </div>
-{% endif %}
+{{end}}
 
-{% if ticket.status in ['待审批', '待处理'] and (user.role == 'admin' or ticket.requester == user.username) %}
+{{if and (or (eq .Ticket.Status "待审批") (eq .Ticket.Status "待处理")) (or (eq .User.Role "admin") (eq .Ticket.Requester .User.Username))}}
 <div class="action-panel">
-  <form method="post" action="/tickets/{{ ticket.id }}/cancel">
+  <form method="post" action="/tickets/{{.Ticket.ID}}/cancel">
     <button type="submit" class="ghost-btn">取消工单</button>
   </form>
 </div>
-{% endif %}
+{{end}}
 
 <h2>操作日志</h2>
-{% if logs %}
+{{if .Logs}}
 <table class="logs">
   <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>变更</th></tr></thead>
   <tbody>
-    {% for log in logs %}
+    {{range .Logs}}
     <tr>
-      <td>{{ log.created_at }}</td>
-      <td>{{ log.actor }}</td>
-      <td>{{ {'create': '创建', 'approve': '审批通过', 'reject': '驳回', 'start': '开始处理',
-               'fulfill': '完成', 'cancel': '取消'}.get(log.action, log.action) }}</td>
-      <td>
-        {% for field, change in log.changes.items() %}
-          {% if change is mapping %}
-            <div><code>{{ field }}</code>: {{ change['from'] or '空' }} → {{ change['to'] or '空' }}</div>
-          {% else %}
-            <div><code>{{ field }}</code>: {{ change }}</div>
-          {% endif %}
-        {% endfor %}
-      </td>
+      <td>{{.CreatedAt}}</td>
+      <td>{{.Actor}}</td>
+      <td>{{actionLabel .Action}}</td>
+      <td>{{range .Rows}}<div><code>{{.Field}}</code>: {{.Text}}</div>{{end}}</td>
     </tr>
-    {% endfor %}
+    {{end}}
   </tbody>
 </table>
-{% else %}
+{{else}}
 <p class="empty">暂无日志。</p>
-{% endif %}
-{% endblock %}
+{{end}}
+{{end}}
