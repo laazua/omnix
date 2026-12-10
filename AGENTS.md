@@ -8,5 +8,9 @@
 - 验收归档：/openspec-archive-change
 - 提交，不要有文件变更就提交
 
+## 技术栈
+- go1.24+
+- vue3 + typescript
+
 ## 回复思考输出要求
 - 用中文输出
