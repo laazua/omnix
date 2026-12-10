@@ -48,7 +48,9 @@ OMNIX_DB=/data/omnix.db OMNIX_ADDR=0.0.0.0:8000 OMNIX_SECRET='随机长字符串
 资源详情页可展示“操作”按钮，按资源 `type/provider` 匹配配置，点击后记录审计。
 
 - `deeplink`：302 跳转到目标控制台。
-- `webhook`：服务端同步调用配置的 HTTP 接口（10s 超时），把结果写入审计并回显成功/失败。
+- `webhook`：服务端异步调用配置的 HTTP 接口（10s 超时），先记录“执行中”，完成后更新审计为成功/失败；外部系统可通过回调接口回写最终结果。
+
+回调回写（可选）：`POST /action-callbacks/{id}`，表单字段 `token`、`status`（`success`/`failed`）、`reason`（该接口仅凭 token 鉴权，无需登录/CSRF）。回调地址与 token 在资源详情操作审计中展示（管理员/运维）。
 
 `config/actions.json` 示例：
 

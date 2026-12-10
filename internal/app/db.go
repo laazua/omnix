@@ -256,6 +256,14 @@ func open() (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	if _, err := db.Exec("PRAGMA busy_timeout = 5000"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec("PRAGMA journal_mode = WAL"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return db, nil
 }
 
@@ -268,7 +276,44 @@ func initDB() error {
 	if _, err := db.Exec(schema); err != nil {
 		return err
 	}
-	return migrateUserRole(db)
+	if err := migrateUserRole(db); err != nil {
+		return err
+	}
+	return migrateActionLog(db)
+}
+
+func migrateActionLog(db *sql.DB) error {
+	rows, err := db.Query("PRAGMA table_info(action_log)")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	cols := map[string]bool{}
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull int
+		var dflt sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		cols[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !cols["callback_token"] {
+		if _, err := db.Exec("ALTER TABLE action_log ADD COLUMN callback_token TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	if !cols["updated_at"] {
+		if _, err := db.Exec("ALTER TABLE action_log ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // migrateUserRole 旧库的 user 表把角色限制为 admin/ops，需重建以支持 requester。
@@ -1375,32 +1420,84 @@ func contains(list []string, target string) bool {
 }
 
 type ActionLog struct {
-	ID         int64
-	ResourceID int64
-	Actor      string
-	ActionID   string
-	ActionName string
-	Provider   string
-	Connector  string
-	TargetURL  string
-	Status     string
-	Reason     string
-	CreatedAt  string
+	ID            int64
+	ResourceID    int64
+	Actor         string
+	ActionID      string
+	ActionName    string
+	Provider      string
+	Connector     string
+	TargetURL     string
+	Status        string
+	Reason        string
+	CallbackToken string
+	CreatedAt     string
+	UpdatedAt     string
+}
+
+func randomToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 func addActionLog(resourceID int64, actor, actionID, actionName, provider, connector, targetURL, status, reason string) error {
+	_, _, err := insertActionLog(resourceID, actor, actionID, actionName, provider, connector, targetURL, status, reason, "")
+	return err
+}
+
+func insertActionLog(resourceID int64, actor, actionID, actionName, provider, connector, targetURL, status, reason, callbackToken string) (int64, string, error) {
+	db, err := open()
+	if err != nil {
+		return 0, "", err
+	}
+	defer db.Close()
+	res, err := db.Exec(
+		`INSERT INTO action_log
+		(resource_id, actor, action_id, action_name, provider, connector, target_url, status, reason, callback_token, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		resourceID, actor, actionID, actionName, provider, connector, targetURL, status, reason, callbackToken, now(), "",
+	)
+	if err != nil {
+		return 0, "", err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, "", err
+	}
+	return id, callbackToken, nil
+}
+
+func updateActionLogStatus(id int64, status, reason string) error {
 	db, err := open()
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	_, err = db.Exec(
-		`INSERT INTO action_log
-		(resource_id, actor, action_id, action_name, provider, connector, target_url, status, reason, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		resourceID, actor, actionID, actionName, provider, connector, targetURL, status, reason, now(),
-	)
+	_, err = db.Exec("UPDATE action_log SET status = ?, reason = ?, updated_at = ? WHERE id = ?", status, reason, now(), id)
 	return err
+}
+
+func getActionLog(id int64) (*ActionLog, error) {
+	db, err := open()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	var l ActionLog
+	err = db.QueryRow(
+		`SELECT id, resource_id, actor, action_id, action_name, provider, connector, target_url, status, reason, callback_token, created_at, updated_at
+		FROM action_log WHERE id = ?`, id,
+	).Scan(&l.ID, &l.ResourceID, &l.Actor, &l.ActionID, &l.ActionName, &l.Provider, &l.Connector, &l.TargetURL, &l.Status, &l.Reason, &l.CallbackToken, &l.CreatedAt, &l.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &l, nil
 }
 
 func listActionLogs(resourceID int64) ([]ActionLog, error) {
@@ -1410,7 +1507,7 @@ func listActionLogs(resourceID int64) ([]ActionLog, error) {
 	}
 	defer db.Close()
 	rows, err := db.Query(
-		`SELECT id, resource_id, actor, action_id, action_name, provider, connector, target_url, status, reason, created_at
+		`SELECT id, resource_id, actor, action_id, action_name, provider, connector, target_url, status, reason, callback_token, created_at, updated_at
 		FROM action_log WHERE resource_id = ? ORDER BY id DESC`, resourceID,
 	)
 	if err != nil {
@@ -1421,7 +1518,7 @@ func listActionLogs(resourceID int64) ([]ActionLog, error) {
 	for rows.Next() {
 		var l ActionLog
 		if err := rows.Scan(&l.ID, &l.ResourceID, &l.Actor, &l.ActionID, &l.ActionName,
-			&l.Provider, &l.Connector, &l.TargetURL, &l.Status, &l.Reason, &l.CreatedAt); err != nil {
+			&l.Provider, &l.Connector, &l.TargetURL, &l.Status, &l.Reason, &l.CallbackToken, &l.CreatedAt, &l.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, l)

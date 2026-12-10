@@ -69,15 +69,16 @@
 <h2>操作审计</h2>
 {{if .ActionLogs}}
 <table class="logs">
-  <thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>状态</th><th>目标 / 原因</th></tr></thead>
+  <thead><tr><th>时间</th><th>更新时间</th><th>操作人</th><th>操作</th><th>状态</th><th>目标 / 原因</th></tr></thead>
   <tbody>
     {{range .ActionLogs}}
     <tr>
       <td>{{.CreatedAt}}</td>
+      <td>{{.UpdatedAt}}</td>
       <td>{{.Actor}}</td>
       <td>{{.ActionName}}</td>
       <td>{{.Status}}</td>
-      <td>{{if .TargetURL}}{{.TargetURL}}{{else}}{{.Reason}}{{end}}</td>
+      <td>{{if .TargetURL}}<div>{{.TargetURL}}</div>{{end}}{{if .Reason}}<div>{{.Reason}}</div>{{end}}{{if and .CallbackToken (ne $.User.Role "requester")}}<div><code>POST /action-callbacks/{{.ID}} token={{.CallbackToken}}</code></div>{{end}}</td>
     </tr>
     {{end}}
   </tbody>

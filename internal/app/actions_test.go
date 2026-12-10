@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadActionsValid(t *testing.T) {
@@ -440,12 +441,22 @@ func TestWebhookActionSuccess(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, "触发部署") || !strings.Contains(body, "HTTP 200") {
+	if !strings.Contains(body, "触发部署") || !strings.Contains(body, "已触发") {
 		t.Fatalf("body=%s", body)
 	}
-	logs, _ := listActionLogs(rid)
+	var logs []ActionLog
+	for i := 0; i < 20; i++ {
+		logs, _ = listActionLogs(rid)
+		if len(logs) == 1 && logs[0].Status != "running" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	if len(logs) != 1 || logs[0].Status != "success" || logs[0].Connector != "webhook" {
 		t.Fatalf("logs=%+v", logs)
+	}
+	if !strings.Contains(logs[0].Reason, "HTTP 200") {
+		t.Fatalf("reason=%s", logs[0].Reason)
 	}
 }
 
@@ -467,12 +478,22 @@ func TestWebhookActionFailure(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status=%d", resp.StatusCode)
 	}
-	if !strings.Contains(body, "HTTP 500") || !strings.Contains(body, "boom") {
+	if !strings.Contains(body, "已触发") {
 		t.Fatalf("body=%s", body)
 	}
-	logs, _ := listActionLogs(rid)
+	var logs []ActionLog
+	for i := 0; i < 20; i++ {
+		logs, _ = listActionLogs(rid)
+		if len(logs) == 1 && logs[0].Status != "running" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	if len(logs) != 1 || logs[0].Status != "failed" {
 		t.Fatalf("logs=%+v", logs)
+	}
+	if !strings.Contains(logs[0].Reason, "HTTP 500") || !strings.Contains(logs[0].Reason, "boom") {
+		t.Fatalf("reason=%s", logs[0].Reason)
 	}
 }
 
@@ -519,5 +540,71 @@ func TestWebhookActionUnauthenticated(t *testing.T) {
 	logs, _ := listActionLogs(rid)
 	if len(logs) != 0 {
 		t.Fatalf("logs=%+v", logs)
+	}
+}
+
+func TestWebhookCallback(t *testing.T) {
+	setupSyncTestDB(t)
+	id, token, err := insertActionLog(1, "admin", "deploy", "触发部署", "阿里云", "webhook", "http://example.com", "running", "执行中", "tok123")
+	if err != nil || id == 0 || token != "tok123" {
+		t.Fatalf("id=%d token=%q err=%v", id, token, err)
+	}
+	// build a server just for routing
+	srv := httptest.NewServer(newApp(nil, nil))
+	defer srv.Close()
+
+	// bad token
+	resp, err := http.PostForm(srv.URL+"/action-callbacks/"+itoa(id), url.Values{"token": {"bad"}, "status": {"success"}, "reason": {"ok"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+
+	// bad status
+	resp2, err := http.PostForm(srv.URL+"/action-callbacks/"+itoa(id), url.Values{"token": {"tok123"}, "status": {"oops"}, "reason": {"x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status=%d", resp2.StatusCode)
+	}
+
+	// ok
+	resp3, err := http.PostForm(srv.URL+"/action-callbacks/"+itoa(id), url.Values{"token": {"tok123"}, "status": {"success"}, "reason": {"done"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp3.Body.Close()
+	if resp3.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d", resp3.StatusCode)
+	}
+	logRow, err := getActionLog(id)
+	if err != nil || logRow == nil {
+		t.Fatalf("row=%v err=%v", logRow, err)
+	}
+	if logRow.Status != "success" || logRow.Reason != "done" || logRow.UpdatedAt == "" {
+		t.Fatalf("row=%+v", logRow)
+	}
+}
+
+func TestActionCallbackVisibleInDetail(t *testing.T) {
+	env := newTestEnvWithActions(t, nil)
+	env.login("admin", "adminpw")
+	rid := env.makeResourceWithProvider("vm-cb", "在用", "阿里云", "i-cb", "cn")
+	id, _, err := insertActionLog(rid, "admin", "w1", "测试动作", "阿里云", "webhook", "", "running", "执行中", "tok999")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := updateActionLogStatus(id, "success", "回写完成"); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := env.get("/resources/" + itoa(rid))
+	resp.Body.Close()
+	if !strings.Contains(body, "回写完成") || !strings.Contains(body, "更新时间") {
+		t.Fatalf("body=%s", body)
 	}
 }
