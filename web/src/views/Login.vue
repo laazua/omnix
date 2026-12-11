@@ -31,31 +31,41 @@ async function submit(){
               <stop offset="100%" stop-color="#e8a85a"/>
             </linearGradient>
           </defs>
-          <ellipse cx="110" cy="150" rx="72" ry="16" fill="#dbe4f0"/>
+          <ellipse cx="110" cy="154" rx="76" ry="16" fill="#dbe4f0"/>
           <g class="hamster-body">
-            <circle cx="58" cy="72" r="18" fill="#f3b7a6"/>
-            <circle cx="162" cy="72" r="18" fill="#f3b7a6"/>
-            <ellipse cx="110" cy="98" rx="62" ry="52" fill="url(#fur)"/>
-            <ellipse cx="110" cy="112" rx="40" ry="34" fill="#fff2dc"/>
-            <circle cx="86" cy="90" r="8" fill="#fff"/>
-            <circle cx="134" cy="90" r="8" fill="#fff"/>
-            <g class="hamster-eyes">
-              <circle class="pupil pupil-l" cx="88" cy="92" r="3.8" fill="#2f2a28"/>
-              <circle class="pupil pupil-r" cx="136" cy="92" r="3.8" fill="#2f2a28"/>
-              <circle cx="89.5" cy="90.5" r="1.2" fill="#fff"/>
-              <circle cx="137.5" cy="90.5" r="1.2" fill="#fff"/>
+            <ellipse class="paw paw-l" cx="82" cy="146" rx="15" ry="10" fill="#f2bd7d"/>
+            <ellipse class="paw paw-r" cx="138" cy="146" rx="15" ry="10" fill="#f2bd7d"/>
+            <ellipse cx="110" cy="118" rx="58" ry="34" fill="url(#fur)"/>
+            <ellipse cx="110" cy="126" rx="36" ry="24" fill="#fff2dc"/>
+            <g class="hamster-head">
+              <circle cx="58" cy="72" r="18" fill="#f3b7a6"/>
+              <circle cx="162" cy="72" r="18" fill="#f3b7a6"/>
+              <ellipse cx="110" cy="94" rx="60" ry="50" fill="url(#fur)"/>
+              <ellipse cx="110" cy="108" rx="38" ry="32" fill="#fff2dc"/>
+              <g class="hamster-face">
+                <circle cx="86" cy="88" r="9" fill="#fff"/>
+                <circle cx="134" cy="88" r="9" fill="#fff"/>
+                <g class="hamster-eyes">
+                  <circle class="pupil pupil-l" cx="88" cy="90" r="4.2" fill="#2f2a28"/>
+                  <circle class="pupil pupil-r" cx="136" cy="90" r="4.2" fill="#2f2a28"/>
+                  <circle cx="90" cy="88" r="1.4" fill="#fff"/>
+                  <circle cx="138" cy="88" r="1.4" fill="#fff"/>
+                </g>
+                <ellipse cx="110" cy="104" rx="5.5" ry="4.2" fill="#f09a8f"/>
+                <path d="M104 112 Q110 118 116 112" fill="none" stroke="#8a5a44" stroke-width="2.2" stroke-linecap="round"/>
+                <circle cx="74" cy="104" r="6" fill="#f5b9b1" opacity=".85"/>
+                <circle cx="146" cy="104" r="6" fill="#f5b9b1" opacity=".85"/>
+                <path class="whisker w1" d="M52 96 L72 100" stroke="#8a6a5a" stroke-width="1.4" stroke-linecap="round"/>
+                <path class="whisker w2" d="M52 106 L72 104" stroke="#8a6a5a" stroke-width="1.4" stroke-linecap="round"/>
+                <path class="whisker w3" d="M168 96 L148 100" stroke="#8a6a5a" stroke-width="1.4" stroke-linecap="round"/>
+                <path class="whisker w4" d="M168 106 L148 104" stroke="#8a6a5a" stroke-width="1.4" stroke-linecap="round"/>
+              </g>
             </g>
-            <ellipse cx="110" cy="106" rx="5.5" ry="4.2" fill="#f09a8f"/>
-            <path d="M104 114 Q110 120 116 114" fill="none" stroke="#8a5a44" stroke-width="2.2" stroke-linecap="round"/>
-            <circle cx="76" cy="108" r="5" fill="#f5b9b1" opacity=".8"/>
-            <circle cx="144" cy="108" r="5" fill="#f5b9b1" opacity=".8"/>
-            <ellipse class="paw paw-l" cx="82" cy="142" rx="14" ry="10" fill="#f2bd7d"/>
-            <ellipse class="paw paw-r" cx="138" cy="142" rx="14" ry="10" fill="#f2bd7d"/>
-            <path class="spark s1" d="M28 38 l4 8 8 4-8 4-4 8-4-8-8-4 8-4z" fill="#ffd98a"/>
-            <path class="spark s2" d="M188 30 l3 6 6 3-6 3-3 6-3-6-6-3 6-3z" fill="#ffd98a"/>
+            <path class="spark s1" d="M24 34 l4 8 8 4-8 4-4 8-4-8-8-4 8-4z" fill="#ffd98a"/>
+            <path class="spark s2" d="M192 28 l3 6 6 3-6 3-3 6-3-6-6-3 6-3z" fill="#ffd98a"/>
           </g>
         </svg>
-        <p class="hamster-tip">{{ lookAtForm ? '小仓鼠在看你输入呢~' : '小仓鼠在值班中' }}</p>
+        <p class="hamster-tip">{{ lookAtForm ? '小仓鼠伸长脖子看你输入呢！' : '小仓鼠在值班中' }}</p>
       </div>
     </section>
     <section class="login-panel card" @mouseenter="lookAtForm = true" @mouseleave="lookAtForm = false">
