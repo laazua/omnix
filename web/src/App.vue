@@ -1,21 +1,103 @@
 <script setup lang="ts">
-import { auth } from './store/auth'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { auth } from './store/auth'
+import Icon from './components/Icon.vue'
+
 const route = useRoute()
 const router = useRouter()
+const collapsed = ref(localStorage.getItem('omnix_sidebar') === '1')
+function toggle() { collapsed.value = !collapsed.value; localStorage.setItem('omnix_sidebar', collapsed.value ? '1' : '0') }
+const openGroups = ref<Record<string, boolean>>({ '首页': true, '系统管理': false, '资源管理': false, '流水线管理': false, 'AI助手': false })
+function toggleGroup(name: string) {
+  const next = !openGroups.value[name]
+  for (const k of Object.keys(openGroups.value)) openGroups.value[k] = false
+  openGroups.value[name] = next
+}
+function isOpen(name: string) { return openGroups.value[name] !== false }
 async function doLogout(){ await auth.logout(); router.push('/login') }
+
+type Item = { label: string; to: string; icon: string; roles?: string[] }
+type Group = { name: string; icon: string; items: Item[] }
+const groups = computed<Group[]>(() => {
+  const role = auth.user?.role || ''
+  const isAdmin = role === 'admin'
+  const g: Group[] = [
+    { name: '首页', icon: 'home', items: [
+      { label: '首页', to: '/home', icon: 'home' },
+    ] },
+    { name: '系统管理', icon: 'setting', items: [
+      ...(isAdmin ? [{ label: '用户管理', to: '/users', icon: 'users' }] : []),
+      ...(isAdmin ? [{ label: '角色管理', to: '/roles', icon: 'role' }] : []),
+      ...(isAdmin ? [{ label: '权限管理', to: '/permissions', icon: 'lock' }] : []),
+    ] },
+    { name: '资源管理', icon: 'resource', items: [
+      { label: '资源列表', to: '/resources', icon: 'resource' },
+      { label: '工单', to: '/tickets', icon: 'ticket' },
+      ...(isAdmin ? [{ label: '云账号', to: '/cloud-accounts', icon: 'cloud' }] : []),
+    ] },
+    { name: '发版管理', icon: 'pipeline', items: [
+      { label: '发布任务', to: '/pipelines', icon: 'pipeline' },
+      { label: '日志管理', to: '/pipeline-logs', icon: 'log' },
+      { label: '认证管理', to: '/pipeline-auth', icon: 'key' },
+    ] },
+    { name: 'AI助手', icon: 'ai', items: [{ label: 'AI助手', to: '/assistant', icon: 'ai' }] },
+  ]
+  return g.filter(x => x.items.length > 0)
+})
+
+function active(to: string) {
+  if (to === '/resources') return route.path === '/resources' || route.path.startsWith('/resources/')
+  return route.path === to || route.path.startsWith(to + '/')
+}
+const title = computed(() => (route.meta.title as string) || 'Omnix 运维管理平台')
+const roleText = computed(() => auth.user?.role === 'admin' ? '管理员' : auth.user?.role === 'ops' ? '运维' : '申请人')
 </script>
 <template>
-  <header v-if="route.path !== '/login'" class="topbar">
-    <a class="brand" href="/resources" @click.prevent="router.push('/resources')">Omnix 运维管理平台</a>
-    <nav v-if="auth.user">
-      <a href="/resources" @click.prevent="router.push('/resources')">资源</a>
-      <a href="/tickets" @click.prevent="router.push('/tickets')">工单</a>
-      <a v-if="auth.user.role==='admin'" href="/users" @click.prevent="router.push('/users')">用户</a>
-      <a v-if="auth.user.role==='admin'" href="/cloud-accounts" @click.prevent="router.push('/cloud-accounts')">云账号</a>
-      <span class="who">{{auth.user.username}} · {{auth.user.role==='admin'?'管理员':auth.user.role==='ops'?'运维':'申请人'}}</span>
-      <a href="/logout" @click.prevent="doLogout">退出</a>
-    </nav>
-  </header>
-  <main :class="{ 'main-login': route.path === '/login' }"><router-view /></main>
+  <div v-if="route.path !== '/login'" class="app-shell" :class="{ collapsed }">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <a class="brand" href="/resources" @click.prevent="router.push('/resources')">
+          <span class="brand-mark">O</span>
+          <span v-if="!collapsed" class="brand-text">Omnix 运维管理平台</span>
+        </a>
+      </div>
+      <nav class="sidebar-nav">
+        <div v-for="g in groups" :key="g.name" class="nav-group" :class="{ 'is-open': isOpen(g.name), single: g.items.length===1 && g.items[0].to==='/home' }">
+          <a v-if="g.items.length===1 && g.items[0].to==='/home'" class="nav-group-title nav-single" :class="{ active: active(g.items[0].to) }" :href="g.items[0].to" :title="g.name" @click.prevent="router.push(g.items[0].to)">
+            <span class="nav-group-left"><Icon :name="g.icon" /><span class="nav-group-name">{{ g.name }}</span></span>
+          </a>
+          <template v-else>
+            <div class="nav-group-title" :title="g.name" @click="!collapsed && toggleGroup(g.name)">
+              <span class="nav-group-left"><Icon :name="g.icon" /><span class="nav-group-name">{{ g.name }}</span></span>
+              <span class="nav-arrow">{{ isOpen(g.name) ? '▾' : '▸' }}</span>
+            </div>
+            <div class="nav-items">
+              <div v-if="collapsed" class="flyout-title">{{ g.name }}</div>
+              <a v-for="it in g.items" :key="it.to" class="nav-item" :class="{ active: active(it.to) }" :href="it.to" :title="it.label" @click.prevent="router.push(it.to)">
+                <Icon :name="it.icon" />
+                <span class="nav-label">{{ it.label }}</span>
+              </a>
+            </div>
+          </template>
+        </div>
+      </nav>
+    </aside>
+    <div class="app-body">
+      <header class="app-header">
+        <div class="header-left">
+          <button class="collapse-btn" type="button" @click="toggle" :title="collapsed ? '展开菜单' : '收起菜单'">
+            <span class="hamburger"><i></i><i></i><i></i></span>
+          </button>
+          <span class="page-title">{{ title }}</span>
+        </div>
+        <div class="header-right" v-if="auth.user">
+          <span class="who">{{ auth.user.username }} · {{ roleText }}</span>
+          <a href="/logout" @click.prevent="doLogout">退出</a>
+        </div>
+      </header>
+      <main class="app-main"><router-view /></main>
+    </div>
+  </div>
+  <main v-else class="main-login"><router-view /></main>
 </template>

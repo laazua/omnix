@@ -1,0 +1,62 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { api } from '../api/client'
+import { auth } from '../store/auth'
+const router = useRouter()
+const loading = ref(true)
+const stats = ref({ resources: 0, tickets: 0, users: 0 })
+const recentTickets = ref<any[]>([])
+const error = ref('')
+
+onMounted(async () => {
+  try {
+    const [res, tickets] = await Promise.all([api.resources(''), api.tickets('')])
+    const r = Array.isArray(res) ? res : (res?.items || [])
+    const t = Array.isArray(tickets) ? tickets : (tickets?.items || [])
+    stats.value.resources = r.length
+    stats.value.tickets = t.length
+    recentTickets.value = t.slice(0, 5)
+    if (auth.user?.role === 'admin') {
+      try { const u = await api.users(); stats.value.users = Array.isArray(u) ? u.length : (u?.items?.length || 0) } catch {}
+    }
+  } catch (e:any) { error.value = e.message || '加载失败' }
+  finally { loading.value = false }
+})
+</script>
+<template>
+  <div>
+    <div class="page-head"><h1>首页</h1></div>
+    <p v-if="error" class="flash error">{{ error }}</p>
+    <div class="home-stats">
+      <div class="stat-card" @click="router.push('/resources')">
+        <div class="stat-num">{{ stats.resources }}</div>
+        <div class="stat-label">资源总数</div>
+      </div>
+      <div class="stat-card" @click="router.push('/tickets')">
+        <div class="stat-num">{{ stats.tickets }}</div>
+        <div class="stat-label">工单总数</div>
+      </div>
+      <div class="stat-card" v-if="auth.user?.role==='admin'" @click="router.push('/users')">
+        <div class="stat-num">{{ stats.users }}</div>
+        <div class="stat-label">用户数</div>
+      </div>
+    </div>
+
+    <h2>最近活动</h2>
+    <p v-if="loading" class="muted">加载中...</p>
+    <table v-else-if="recentTickets.length">
+      <thead><tr><th>标题</th><th>类型</th><th>状态</th><th>申请人</th><th>创建时间</th></tr></thead>
+      <tbody>
+        <tr v-for="t in recentTickets" :key="t.id" style="cursor:pointer" @click="router.push('/tickets/'+t.id)">
+          <td>{{ t.title || ('#'+t.id) }}</td>
+          <td>{{ t.type }}</td>
+          <td><span class="badge" :class="'status-'+t.status">{{ t.status }}</span></td>
+          <td>{{ t.requester }}</td>
+          <td class="small">{{ t.created_at || '' }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p v-else class="empty">暂无活动记录。</p>
+  </div>
+</template>
