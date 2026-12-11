@@ -94,19 +94,21 @@ tbody tr:last-child td { border-bottom: none; }
 .g-pupil { transition: transform .25s ease; }
 .g-hand, .g-foot { transition: transform .3s ease; }
 .g-eyes { transform-origin: 70px 60px; }
-.hold-hands { transition: transform .35s ease; }
 /* idle: each gopher has its own life */
 .gopher.g1 .g-head { animation: g1-look 3.6s ease-in-out infinite; }
+.gopher.g1 .g-hand-l { animation: g1-wave 2.4s ease-in-out infinite; transform-origin: 42px 132px; }
 .gopher.g2 .g-head { animation: g2-peek 4s ease-in-out infinite; }
+.gopher.g2 .g-hand-r { animation: g2-nodhand 3s ease-in-out infinite; transform-origin: 98px 132px; }
 .gopher.g3 .g-head { animation: g3-curious 3.2s ease-in-out infinite; }
 .gopher.g3 .g-eyes { animation: g3-wink 4.8s ease-in-out infinite; }
 /* looking at form overrides idle */
 .gopher-wrap.looking .gopher .g-head,
-.gopher-wrap.looking .gopher .g-eyes { animation: none; }
+.gopher-wrap.looking .gopher .g-eyes,
+.gopher-wrap.looking .gopher .g-hand-l,
+.gopher-wrap.looking .gopher .g-hand-r { animation: none; }
 .gopher-wrap.looking .g-head { transform: translate(18px, -20px) scaleY(1.08) rotate(4deg); }
 .gopher-wrap.looking .g-pupil-l,
 .gopher-wrap.looking .g-pupil-r { transform: translate(6px, 2px); }
-.gopher-wrap.looking .hold-hands { transform: translateY(-2px); }
 @keyframes gopher-bob {
   0%,100% { transform: translateY(0); }
   50% { transform: translateY(-3px); }
@@ -132,4 +134,14 @@ tbody tr:last-child td { border-bottom: none; }
 @keyframes g3-wink {
   0%,42%,46%,100% { transform: scaleY(1); }
   44% { transform: scaleY(0.15); }
+}
+@keyframes g1-wave {
+  0%,100% { transform: rotate(0deg); }
+  25% { transform: rotate(-14deg) translate(-2px,-3px); }
+  50% { transform: rotate(6deg); }
+}
+@keyframes g2-nodhand {
+  0%,100% { transform: translateY(0); }
+  40% { transform: translateY(-4px) rotate(6deg); }
+  60% { transform: translateY(0); }
 }
