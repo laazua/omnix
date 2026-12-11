@@ -58,8 +58,10 @@ async function submit(){
                 <line x1="70" y1="94" x2="70" y2="106" stroke="#d8d8d8" stroke-width="1"/>
                 <path d="M60 101 Q70 112 80 101" fill="none" stroke="#7a4f43" stroke-width="2" stroke-linecap="round"/>
               </g>
-              <ellipse class="g-hand g-hand-l" cx="42" cy="126" rx="9" ry="7" fill="#f2d2b6"/>
-              <ellipse class="g-hand g-hand-r" cx="98" cy="126" rx="9" ry="7" fill="#f2d2b6"/>
+              <ellipse class="g-hand g-hand-l" cx="34" cy="128" rx="10" ry="7" fill="#f2d2b6"/>
+              <ellipse class="g-hand g-hand-r" cx="106" cy="128" rx="10" ry="7" fill="#f2d2b6"/>
+              <path class="g-hand g-hand-l" d="M27 126 Q20 128 27 132" fill="none" stroke="#f2d2b6" stroke-width="4" stroke-linecap="round"/>
+              <path class="g-hand g-hand-r" d="M113 126 Q120 128 113 132" fill="none" stroke="#f2d2b6" stroke-width="4" stroke-linecap="round"/>
             </g>
           </svg>
         </div>
