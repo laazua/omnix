@@ -44,7 +44,7 @@ func (r *providerRegistry) Get(name string) (CloudProvider, error) {
 }
 
 func defaultProviderRegistry() *providerRegistry {
-	return newProviderRegistry(AliyunProvider{})
+	return newProviderRegistry(AliyunProvider{}, TencentProvider{}, AWSProvider{})
 }
 
 type AliyunProvider struct{}
