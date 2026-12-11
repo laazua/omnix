@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"omnix/internal/notify"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -443,7 +444,7 @@ func (a *App) apiRunExpiryNotification(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
-	results, msg, err := runExpiryNotification(true)
+	results, msg, err := notify.RunExpiryNotification(true)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return

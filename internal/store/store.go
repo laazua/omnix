@@ -1,4 +1,4 @@
-package app
+package store
 
 import (
 	"crypto/rand"
@@ -9,34 +9,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"omnix/internal/domain"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"golang.org/x/crypto/pbkdf2"
 	_ "modernc.org/sqlite"
 )
 
-var (
-	Types          = []string{"物理服务器", "云主机", "数据库", "其他"}
-	Statuses       = []string{"空闲", "在用", "维护中", "已回收"}
-	Roles          = []string{"admin", "ops", "requester"}
-	TicketTypes    = []string{"申请", "回收"}
-	TicketStatuses = []string{"待审批", "已驳回", "待处理", "处理中", "已完成", "已取消"}
-	BillingCycles  = []string{"", "月付", "年付", "按量", "一次性"}
-	Required       = []string{"name", "type", "status", "owner", "department"}
-	Columns        = []string{
-		"name", "type", "provider", "external_id", "cloud_account_id", "spec", "ip", "private_ip",
-		"region", "status", "owner", "department", "business_system",
-		"cost_center", "purchased_on", "expires_on", "billing_cycle", "cost_amount", "currency", "released_at", "tags", "notes",
-	}
-)
+var DBPath = EnvOr("OMNIX_DB", "omnix.db")
 
-var dbPath = envOr("OMNIX_DB", "omnix.db")
-
-func envOr(key, fallback string) string {
+func EnvOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
 	}
@@ -126,161 +110,8 @@ CREATE TABLE IF NOT EXISTS action_log (
 );
 `
 
-type ValidationError struct {
-	Messages []string
-}
-
-func (e *ValidationError) Error() string { return strings.Join(e.Messages, "；") }
-
-func validationError(messages ...string) *ValidationError {
-	return &ValidationError{Messages: messages}
-}
-
-type ImportRowError struct {
-	Line   int      `json:"row"`
-	Name   string   `json:"name"`
-	Errors []string `json:"errors"`
-}
-
-type ImportValidationError struct {
-	Rows []ImportRowError
-}
-
-func (e *ImportValidationError) Error() string { return "导入校验失败" }
-
-type User struct {
-	ID           int64
-	Username     string
-	PasswordHash string
-	Role         string
-}
-
-type Resource struct {
-	ID             int64
-	Name           string
-	Type           string
-	Provider       string
-	ExternalID     string
-	CloudAccountID sql.NullInt64
-	Spec           string
-	IP             string
-	PrivateIP      string
-	Region         string
-	Status         string
-	Owner          string
-	Department     string
-	BusinessSystem string
-	CostCenter     string
-	PurchasedOn    string
-	ExpiresOn      string
-	BillingCycle   string
-	CostAmount     string
-	Currency       string
-	ReleasedAt     string
-	Tags           string
-	Notes          string
-	CreatedAt      string
-	UpdatedAt      string
-}
-
-func (r Resource) CloudAccountIDValue() any {
-	if r.CloudAccountID.Valid {
-		return r.CloudAccountID.Int64
-	}
-	return nil
-}
-
-func (r Resource) CloudAccountIDString() string {
-	if r.CloudAccountID.Valid {
-		return strconv.FormatInt(r.CloudAccountID.Int64, 10)
-	}
-	return ""
-}
-
-func (r Resource) TagsList() []string {
-	var list []string
-	if err := json.Unmarshal([]byte(r.Tags), &list); err == nil {
-		return list
-	}
-	var out []string
-	for _, t := range strings.Split(r.Tags, ";") {
-		if t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
-type Log struct {
-	ID        int64
-	Actor     string
-	Action    string
-	Changes   map[string]any
-	CreatedAt string
-}
-
-type ChangeRow struct {
-	Field string `json:"field"`
-	Text  string `json:"text"`
-}
-
-// Rows 把日志变更展开为模板可直接渲染的键值文本。
-func (l Log) Rows() []ChangeRow {
-	fields := make([]string, 0, len(l.Changes))
-	for f := range l.Changes {
-		fields = append(fields, f)
-	}
-	sort.Strings(fields)
-	rows := make([]ChangeRow, 0, len(fields))
-	for _, f := range fields {
-		rows = append(rows, ChangeRow{Field: f, Text: changeText(l.Changes[f])})
-	}
-	return rows
-}
-
-func changeText(value any) string {
-	if m, ok := value.(map[string]any); ok {
-		return valueOrEmpty(m["from"]) + " → " + valueOrEmpty(m["to"])
-	}
-	return fmt.Sprint(value)
-}
-
-func valueOrEmpty(v any) string {
-	if v == nil {
-		return "空"
-	}
-	s := fmt.Sprint(v)
-	if s == "" {
-		return "空"
-	}
-	return s
-}
-
-type Ticket struct {
-	ID           int64
-	Type         string
-	Title        string
-	Requester    string
-	Department   string
-	ResourceType string
-	Spec         string
-	Quantity     int
-	Purpose      string
-	DueDate      string
-	Status       string
-	RejectReason string
-	Assignee     string
-	ResourceID   sql.NullInt64
-	CreatedAt    string
-	UpdatedAt    string
-}
-
-func now() string {
-	return time.Now().UTC().Format("2006-01-02T15:04:05-07:00")
-}
-
-func open() (*sql.DB, error) {
-	db, err := sql.Open("sqlite", dbPath)
+func Open() (*sql.DB, error) {
+	db, err := sql.Open("sqlite", DBPath)
 	if err != nil {
 		return nil, err
 	}
@@ -296,8 +127,8 @@ func open() (*sql.DB, error) {
 	return db, nil
 }
 
-func initDB() error {
-	db, err := open()
+func InitDB() error {
+	db, err := Open()
 	if err != nil {
 		return err
 	}
@@ -305,22 +136,22 @@ func initDB() error {
 	if _, err := db.Exec(schema); err != nil {
 		return err
 	}
-	if err := migrateUserRole(db); err != nil {
+	if err := MigrateUserRole(db); err != nil {
 		return err
 	}
-	if err := migrateActionLog(db); err != nil {
+	if err := MigrateActionLog(db); err != nil {
 		return err
 	}
-	if err := migrateResourceTable(db); err != nil {
+	if err := MigrateResourceTable(db); err != nil {
 		return err
 	}
-	if err := migrateCloudAccount(db); err != nil {
+	if err := MigrateCloudAccount(db); err != nil {
 		return err
 	}
-	return migrateNotificationSent(db)
+	return MigrateNotificationSent(db)
 }
 
-func migrateResourceTable(db *sql.DB) error {
+func MigrateResourceTable(db *sql.DB) error {
 	var ddl string
 	err := db.QueryRow("SELECT sql FROM sqlite_master WHERE type='table' AND name='resource'").Scan(&ddl)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -381,7 +212,7 @@ SELECT id, name, type, provider, external_id, NULL, spec, ip, private_ip, region
 	return tx.Commit()
 }
 
-func migrateActionLog(db *sql.DB) error {
+func MigrateActionLog(db *sql.DB) error {
 	rows, err := db.Query("PRAGMA table_info(action_log)")
 	if err != nil {
 		return err
@@ -416,7 +247,7 @@ func migrateActionLog(db *sql.DB) error {
 }
 
 // migrateUserRole 旧库的 user 表把角色限制为 admin/ops，需重建以支持 requester。
-func migrateUserRole(db *sql.DB) error {
+func MigrateUserRole(db *sql.DB) error {
 	var ddl string
 	err := db.QueryRow(
 		"SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user'",
@@ -444,7 +275,7 @@ func migrateUserRole(db *sql.DB) error {
 
 // ---- 认证 ----
 
-func hashPassword(password string) (string, error) {
+func HashPassword(password string) (string, error) {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
@@ -454,7 +285,7 @@ func hashPassword(password string) (string, error) {
 		hex.EncodeToString(salt), hex.EncodeToString(digest)), nil
 }
 
-func verifyPassword(password, stored string) bool {
+func VerifyPassword(password, stored string) bool {
 	parts := strings.Split(stored, "$")
 	if len(parts) != 4 || parts[0] != "pbkdf2_sha256" {
 		return false
@@ -475,15 +306,15 @@ func verifyPassword(password, stored string) bool {
 	return subtle.ConstantTimeCompare(actual, expected) == 1
 }
 
-func createUser(username, password, role string) error {
-	if !contains(Roles, role) {
+func CreateUser(username, password, role string) error {
+	if !domain.Contains(domain.Roles, role) {
 		return fmt.Errorf("未知角色: %s", role)
 	}
-	hash, err := hashPassword(password)
+	hash, err := HashPassword(password)
 	if err != nil {
 		return err
 	}
-	db, err := open()
+	db, err := Open()
 	if err != nil {
 		return err
 	}
@@ -495,13 +326,13 @@ func createUser(username, password, role string) error {
 	return err
 }
 
-func getUser(username string) (*User, error) {
-	db, err := open()
+func GetUser(username string) (*domain.User, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	var u User
+	var u domain.User
 	err = db.QueryRow(
 		"SELECT id, username, password_hash, role FROM user WHERE username = ?", username,
 	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role)
@@ -514,8 +345,8 @@ func getUser(username string) (*User, error) {
 	return &u, nil
 }
 
-func listUsers() ([]User, error) {
-	db, err := open()
+func ListUsers() ([]domain.User, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
@@ -525,9 +356,9 @@ func listUsers() ([]User, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var users []User
+	var users []domain.User
 	for rows.Next() {
-		var u User
+		var u domain.User
 		if err := rows.Scan(&u.ID, &u.Username, &u.Role); err != nil {
 			return nil, err
 		}
@@ -536,12 +367,12 @@ func listUsers() ([]User, error) {
 	return users, rows.Err()
 }
 
-func initAdmin(username, password string) (string, error) {
-	hash, err := hashPassword(password)
+func InitAdmin(username, password string) (string, error) {
+	hash, err := HashPassword(password)
 	if err != nil {
 		return "", err
 	}
-	db, err := open()
+	db, err := Open()
 	if err != nil {
 		return "", err
 	}
@@ -566,106 +397,7 @@ func initAdmin(username, password string) (string, error) {
 
 // ---- 资源 ----
 
-func clean(data map[string]string) map[string]string {
-	out := make(map[string]string, len(Columns))
-	for _, col := range Columns {
-		out[col] = strings.TrimSpace(data[col])
-	}
-	tags := out["tags"]
-	if tags != "" && !strings.HasPrefix(tags, "[") {
-		var parts []string
-		for _, t := range strings.Split(tags, ";") {
-			if t = strings.TrimSpace(t); t != "" {
-				parts = append(parts, t)
-			}
-		}
-		encoded, _ := json.Marshal(parts)
-		out["tags"] = string(encoded)
-	} else if tags == "" {
-		out["tags"] = "[]"
-	}
-	if out["currency"] == "" {
-		out["currency"] = "CNY"
-	}
-	out["currency"] = strings.ToUpper(out["currency"])
-	out["cloud_account_id"] = strings.TrimSpace(out["cloud_account_id"])
-	out["cost_amount"] = strings.TrimSpace(out["cost_amount"])
-	out["purchased_on"] = strings.TrimSpace(out["purchased_on"])
-	out["expires_on"] = strings.TrimSpace(out["expires_on"])
-	out["released_at"] = strings.TrimSpace(out["released_at"])
-	return out
-}
-
-func validate(data map[string]string) []string {
-	var errors []string
-	for _, field := range Required {
-		if data[field] == "" {
-			errors = append(errors, "缺少必填字段: "+field)
-		}
-	}
-	if t := data["type"]; t != "" && !contains(Types, t) {
-		errors = append(errors, "类型无效: "+t)
-	}
-	if s := data["status"]; s != "" && !contains(Statuses, s) {
-		errors = append(errors, "状态无效: "+s)
-	}
-	if b := data["billing_cycle"]; b != "" && !contains(BillingCycles, b) {
-		errors = append(errors, "计费周期无效: "+b)
-	}
-	for _, f := range []string{"purchased_on", "expires_on"} {
-		if v := data[f]; v != "" && !isValidDate(v) {
-			errors = append(errors, "日期格式无效: "+f)
-		}
-	}
-	if v := data["released_at"]; v != "" && !isValidDateTime(v) {
-		errors = append(errors, "日期格式无效: released_at")
-	}
-	if v := data["cost_amount"]; v != "" && !isValidAmount(v) {
-		errors = append(errors, "金额格式无效: cost_amount")
-	}
-	if v := data["cloud_account_id"]; v != "" {
-		if _, err := strconv.ParseInt(v, 10, 64); err != nil {
-			errors = append(errors, "cloud_account_id 格式无效")
-		}
-	}
-	return errors
-}
-
-func isValidDate(v string) bool {
-	_, err := time.Parse("2006-01-02", v)
-	return err == nil
-}
-
-func isValidDateTime(v string) bool {
-	if _, err := time.Parse(time.RFC3339, v); err == nil {
-		return true
-	}
-	_, err := time.Parse("2006-01-02", v)
-	return err == nil
-}
-
-func isValidAmount(v string) bool {
-	if v == "" {
-		return true
-	}
-	// allow plain decimal like 123 or 123.45
-	dot := false
-	for i, r := range v {
-		if r == '.' {
-			if dot || i == 0 || i == len(v)-1 {
-				return false
-			}
-			dot = true
-			continue
-		}
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return v != "."
-}
-
-const resourceSelect = `SELECT id, name, type, provider, external_id, cloud_account_id, spec, ip, private_ip,
+const ResourceSelect = `SELECT id, name, type, provider, external_id, cloud_account_id, spec, ip, private_ip,
 	region, status, owner, department, business_system, cost_center, purchased_on, expires_on, billing_cycle, cost_amount, currency, released_at, tags, notes,
 	created_at, updated_at FROM resource`
 
@@ -673,8 +405,8 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanResource(s rowScanner) (Resource, error) {
-	var r Resource
+func ScanResource(s rowScanner) (domain.Resource, error) {
+	var r domain.Resource
 	err := s.Scan(
 		&r.ID, &r.Name, &r.Type, &r.Provider, &r.ExternalID, &r.CloudAccountID, &r.Spec, &r.IP,
 		&r.PrivateIP, &r.Region, &r.Status, &r.Owner, &r.Department,
@@ -684,7 +416,7 @@ func scanResource(s rowScanner) (Resource, error) {
 	return r, err
 }
 
-func addLog(tx *sql.Tx, resourceID int64, actor, action string, changes map[string]any) error {
+func AddLog(tx *sql.Tx, resourceID int64, actor, action string, changes map[string]any) error {
 	if actor == "" {
 		actor = "system"
 	}
@@ -695,12 +427,12 @@ func addLog(tx *sql.Tx, resourceID int64, actor, action string, changes map[stri
 	_, err = tx.Exec(
 		"INSERT INTO resource_log (resource_id, actor, action, changes, created_at)"+
 			" VALUES (?, ?, ?, ?, ?)",
-		resourceID, actor, action, string(encoded), now(),
+		resourceID, actor, action, string(encoded), domain.Now(),
 	)
 	return err
 }
 
-func resourceValue(col string, data map[string]string) any {
+func ResourceValue(col string, data map[string]string) any {
 	v := data[col]
 	if col == "cloud_account_id" {
 		if v == "" {
@@ -715,18 +447,18 @@ func resourceValue(col string, data map[string]string) any {
 	return v
 }
 
-func resourceValues(data map[string]string) []any {
-	values := make([]any, 0, len(Columns))
-	for _, col := range Columns {
-		values = append(values, resourceValue(col, data))
+func ResourceValues(data map[string]string) []any {
+	values := make([]any, 0, len(domain.Columns))
+	for _, col := range domain.Columns {
+		values = append(values, ResourceValue(col, data))
 	}
 	return values
 }
 
-func insertResource(tx *sql.Tx, data map[string]string, actor string) (int64, error) {
-	cols := append(append([]string{}, Columns...), "created_at", "updated_at")
-	timestamp := now()
-	values := resourceValues(data)
+func InsertResource(tx *sql.Tx, data map[string]string, actor string) (int64, error) {
+	cols := append(append([]string{}, domain.Columns...), "created_at", "updated_at")
+	timestamp := domain.Now()
+	values := ResourceValues(data)
 	values = append(values, timestamp, timestamp)
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",")
 	result, err := tx.Exec(
@@ -734,42 +466,42 @@ func insertResource(tx *sql.Tx, data map[string]string, actor string) (int64, er
 		values...,
 	)
 	if err != nil {
-		return 0, mapResourceWriteError(err, data)
+		return 0, MapResourceWriteError(err, data)
 	}
 	id, err := result.LastInsertId()
 	if err != nil {
 		return 0, err
 	}
 	changes := map[string]any{}
-	for _, col := range Columns {
+	for _, col := range domain.Columns {
 		if data[col] != "" {
 			changes[col] = data[col]
 		}
 	}
-	if err := addLog(tx, id, actor, "create", changes); err != nil {
+	if err := AddLog(tx, id, actor, "create", changes); err != nil {
 		return 0, err
 	}
 	return id, nil
 }
 
-func isResourceIdentityConflict(err error, data map[string]string) bool {
+func IsResourceIdentityConflict(err error, data map[string]string) bool {
 	if err == nil || !strings.Contains(err.Error(), "UNIQUE") {
 		return false
 	}
 	return strings.TrimSpace(data["external_id"]) != ""
 }
 
-func mapResourceWriteError(err error, data map[string]string) error {
-	if isResourceIdentityConflict(err, data) {
-		return validationError("云资源已存在: " + data["external_id"])
+func MapResourceWriteError(err error, data map[string]string) error {
+	if IsResourceIdentityConflict(err, data) {
+		return domain.NewValidationError("云资源已存在: " + data["external_id"])
 	}
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
-		return validationError("名称已存在: " + data["name"])
+		return domain.NewValidationError("名称已存在: " + data["name"])
 	}
 	return err
 }
 
-func nameWarningsTx(tx *sql.Tx, name string, excludeID int64) ([]string, error) {
+func NameWarningsTx(tx *sql.Tx, name string, excludeID int64) ([]string, error) {
 	var count int
 	err := tx.QueryRow("SELECT COUNT(1) FROM resource WHERE name = ? AND id <> ?", name, excludeID).Scan(&count)
 	if err != nil {
@@ -781,12 +513,12 @@ func nameWarningsTx(tx *sql.Tx, name string, excludeID int64) ([]string, error) 
 	return nil, nil
 }
 
-func createResource(data map[string]string, actor string) (int64, []string, error) {
-	cleaned := clean(data)
-	if messages := validate(cleaned); len(messages) > 0 {
-		return 0, nil, &ValidationError{Messages: messages}
+func CreateResource(data map[string]string, actor string) (int64, []string, error) {
+	cleaned := domain.Clean(data)
+	if messages := domain.Validate(cleaned); len(messages) > 0 {
+		return 0, nil, &domain.ValidationError{Messages: messages}
 	}
-	db, err := open()
+	db, err := Open()
 	if err != nil {
 		return 0, nil, err
 	}
@@ -795,12 +527,12 @@ func createResource(data map[string]string, actor string) (int64, []string, erro
 	if err != nil {
 		return 0, nil, err
 	}
-	warnings, err := nameWarningsTx(tx, cleaned["name"], 0)
+	warnings, err := NameWarningsTx(tx, cleaned["name"], 0)
 	if err != nil {
 		tx.Rollback()
 		return 0, nil, err
 	}
-	id, err := insertResource(tx, cleaned, actor)
+	id, err := InsertResource(tx, cleaned, actor)
 	if err != nil {
 		tx.Rollback()
 		return 0, nil, err
@@ -808,12 +540,12 @@ func createResource(data map[string]string, actor string) (int64, []string, erro
 	return id, warnings, tx.Commit()
 }
 
-func updateResource(resourceID int64, data map[string]string, actor string) (map[string]any, []string, error) {
-	cleaned := clean(data)
-	if messages := validate(cleaned); len(messages) > 0 {
-		return nil, nil, &ValidationError{Messages: messages}
+func UpdateResource(resourceID int64, data map[string]string, actor string) (map[string]any, []string, error) {
+	cleaned := domain.Clean(data)
+	if messages := domain.Validate(cleaned); len(messages) > 0 {
+		return nil, nil, &domain.ValidationError{Messages: messages}
 	}
-	db, err := open()
+	db, err := Open()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -822,7 +554,7 @@ func updateResource(resourceID int64, data map[string]string, actor string) (map
 	if err != nil {
 		return nil, nil, err
 	}
-	old, err := scanResource(tx.QueryRow(resourceSelect+" WHERE id = ?", resourceID))
+	old, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = ?", resourceID))
 	if errors.Is(err, sql.ErrNoRows) {
 		tx.Rollback()
 		return nil, nil, nil
@@ -831,33 +563,33 @@ func updateResource(resourceID int64, data map[string]string, actor string) (map
 		tx.Rollback()
 		return nil, nil, err
 	}
-	warnings, err := nameWarningsTx(tx, cleaned["name"], resourceID)
+	warnings, err := NameWarningsTx(tx, cleaned["name"], resourceID)
 	if err != nil {
 		tx.Rollback()
 		return nil, nil, err
 	}
 	changes := map[string]any{}
-	for _, col := range Columns {
-		if oldValue := resourceColumn(old, col); oldValue != cleaned[col] {
+	for _, col := range domain.Columns {
+		if oldValue := ResourceColumn(old, col); oldValue != cleaned[col] {
 			changes[col] = map[string]any{"from": oldValue, "to": cleaned[col]}
 		}
 	}
-	assignments := make([]string, 0, len(Columns))
-	values := make([]any, 0, len(Columns)+2)
-	for _, col := range Columns {
+	assignments := make([]string, 0, len(domain.Columns))
+	values := make([]any, 0, len(domain.Columns)+2)
+	for _, col := range domain.Columns {
 		assignments = append(assignments, col+" = ?")
-		values = append(values, resourceValue(col, cleaned))
+		values = append(values, ResourceValue(col, cleaned))
 	}
-	values = append(values, now(), resourceID)
+	values = append(values, domain.Now(), resourceID)
 	if _, err := tx.Exec(
 		"UPDATE resource SET "+strings.Join(assignments, ", ")+", updated_at = ? WHERE id = ?",
 		values...,
 	); err != nil {
 		tx.Rollback()
-		return nil, nil, mapResourceWriteError(err, cleaned)
+		return nil, nil, MapResourceWriteError(err, cleaned)
 	}
 	if len(changes) > 0 {
-		if err := addLog(tx, resourceID, actor, "update", changes); err != nil {
+		if err := AddLog(tx, resourceID, actor, "update", changes); err != nil {
 			tx.Rollback()
 			return nil, nil, err
 		}
@@ -865,7 +597,7 @@ func updateResource(resourceID int64, data map[string]string, actor string) (map
 	return changes, warnings, tx.Commit()
 }
 
-func resourceColumn(r Resource, col string) string {
+func ResourceColumn(r domain.Resource, col string) string {
 	switch col {
 	case "name":
 		return r.Name
@@ -915,8 +647,8 @@ func resourceColumn(r Resource, col string) string {
 	return ""
 }
 
-func deleteResource(resourceID int64, actor string) (bool, error) {
-	db, err := open()
+func DeleteResource(resourceID int64, actor string) (bool, error) {
+	db, err := Open()
 	if err != nil {
 		return false, err
 	}
@@ -925,7 +657,7 @@ func deleteResource(resourceID int64, actor string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	old, err := scanResource(tx.QueryRow(resourceSelect+" WHERE id = ?", resourceID))
+	old, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = ?", resourceID))
 	if errors.Is(err, sql.ErrNoRows) {
 		tx.Rollback()
 		return false, nil
@@ -935,12 +667,12 @@ func deleteResource(resourceID int64, actor string) (bool, error) {
 		return false, err
 	}
 	changes := map[string]any{}
-	for _, col := range Columns {
-		if v := resourceColumn(old, col); v != "" {
+	for _, col := range domain.Columns {
+		if v := ResourceColumn(old, col); v != "" {
 			changes[col] = v
 		}
 	}
-	if err := addLog(tx, resourceID, actor, "delete", changes); err != nil {
+	if err := AddLog(tx, resourceID, actor, "delete", changes); err != nil {
 		tx.Rollback()
 		return false, err
 	}
@@ -951,13 +683,13 @@ func deleteResource(resourceID int64, actor string) (bool, error) {
 	return true, tx.Commit()
 }
 
-func getResource(resourceID int64) (*Resource, error) {
-	db, err := open()
+func GetResource(resourceID int64) (*domain.Resource, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	r, err := scanResource(db.QueryRow(resourceSelect+" WHERE id = ?", resourceID))
+	r, err := ScanResource(db.QueryRow(ResourceSelect+" WHERE id = ?", resourceID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -967,13 +699,13 @@ func getResource(resourceID int64) (*Resource, error) {
 	return &r, nil
 }
 
-func findResourceByProviderExternal(provider, externalID string) (*Resource, error) {
-	db, err := open()
+func FindResourceByProviderExternal(provider, externalID string) (*domain.Resource, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	r, err := scanResource(db.QueryRow(resourceSelect+" WHERE provider = ? AND external_id = ?", provider, externalID))
+	r, err := ScanResource(db.QueryRow(ResourceSelect+" WHERE provider = ? AND external_id = ?", provider, externalID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -983,14 +715,14 @@ func findResourceByProviderExternal(provider, externalID string) (*Resource, err
 	return &r, nil
 }
 
-func findResourceByAccountExternal(accountID int64, externalID string) (*Resource, error) {
-	db, err := open()
+func FindResourceByAccountExternal(accountID int64, externalID string) (*domain.Resource, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	row := db.QueryRow(resourceSelect+" WHERE IFNULL(cloud_account_id,0)=? AND external_id=?", accountID, externalID)
-	r, err := scanResource(row)
+	row := db.QueryRow(ResourceSelect+" WHERE IFNULL(cloud_account_id,0)=? AND external_id=?", accountID, externalID)
+	r, err := ScanResource(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1002,7 +734,7 @@ func findResourceByAccountExternal(accountID int64, externalID string) (*Resourc
 
 var cloudSyncFields = []string{"name", "type", "provider", "external_id", "spec", "ip", "private_ip", "region", "status", "cloud_account_id"}
 
-func providerDisplayName(code string) string {
+func ProviderDisplayName(code string) string {
 	switch strings.TrimSpace(code) {
 	case "aliyun", "阿里云":
 		return "阿里云"
@@ -1015,17 +747,17 @@ func providerDisplayName(code string) string {
 	}
 }
 
-func upsertSyncedResource(data map[string]string, actor string) (string, error) {
-	return upsertSyncedResourceForAccount(0, data, actor)
+func UpsertSyncedResource(data map[string]string, actor string) (string, error) {
+	return UpsertSyncedResourceForAccount(0, data, actor)
 }
 
-func upsertSyncedResourceForAccount(cloudAccountID int64, data map[string]string, actor string) (string, error) {
-	cleaned := clean(data)
+func UpsertSyncedResourceForAccount(cloudAccountID int64, data map[string]string, actor string) (string, error) {
+	cleaned := domain.Clean(data)
 	if cloudAccountID > 0 {
 		cleaned["cloud_account_id"] = fmt.Sprintf("%d", cloudAccountID)
 	}
 	if strings.TrimSpace(cleaned["provider"]) == "" || strings.TrimSpace(cleaned["external_id"]) == "" {
-		return "", validationError("缺少 provider 或 external_id")
+		return "", domain.NewValidationError("缺少 provider 或 external_id")
 	}
 	if cleaned["owner"] == "" {
 		cleaned["owner"] = "待分配"
@@ -1033,10 +765,10 @@ func upsertSyncedResourceForAccount(cloudAccountID int64, data map[string]string
 	if cleaned["department"] == "" {
 		cleaned["department"] = "未分配"
 	}
-	if messages := validate(cleaned); len(messages) > 0 {
-		return "", &ValidationError{Messages: messages}
+	if messages := domain.Validate(cleaned); len(messages) > 0 {
+		return "", &domain.ValidationError{Messages: messages}
 	}
-	db, err := open()
+	db, err := Open()
 	if err != nil {
 		return "", err
 	}
@@ -1045,9 +777,9 @@ func upsertSyncedResourceForAccount(cloudAccountID int64, data map[string]string
 	if err != nil {
 		return "", err
 	}
-	old, err := scanResource(tx.QueryRow(resourceSelect+" WHERE IFNULL(cloud_account_id,0)=? AND external_id=?", cloudAccountID, cleaned["external_id"]))
+	old, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE IFNULL(cloud_account_id,0)=? AND external_id=?", cloudAccountID, cleaned["external_id"]))
 	if errors.Is(err, sql.ErrNoRows) {
-		id, err := insertResource(tx, cleaned, actor)
+		id, err := InsertResource(tx, cleaned, actor)
 		if err != nil {
 			tx.Rollback()
 			return "", err
@@ -1061,7 +793,7 @@ func upsertSyncedResourceForAccount(cloudAccountID int64, data map[string]string
 	}
 	changes := map[string]any{}
 	for _, col := range cloudSyncFields {
-		if ov := resourceColumn(old, col); ov != cleaned[col] {
+		if ov := ResourceColumn(old, col); ov != cleaned[col] {
 			changes[col] = map[string]any{"from": ov, "to": cleaned[col]}
 		}
 	}
@@ -1075,23 +807,23 @@ func upsertSyncedResourceForAccount(cloudAccountID int64, data map[string]string
 		assignments = append(assignments, col+" = ?")
 		values = append(values, cleaned[col])
 	}
-	values = append(values, now(), old.ID)
+	values = append(values, domain.Now(), old.ID)
 	if _, err := tx.Exec("UPDATE resource SET "+strings.Join(assignments, ", ")+", updated_at = ? WHERE id = ?", values...); err != nil {
 		tx.Rollback()
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return "", validationError("云资源已存在: " + cleaned["external_id"])
+			return "", domain.NewValidationError("云资源已存在: " + cleaned["external_id"])
 		}
 		return "", err
 	}
-	if err := addLog(tx, old.ID, actor, "update", changes); err != nil {
+	if err := AddLog(tx, old.ID, actor, "update", changes); err != nil {
 		tx.Rollback()
 		return "", err
 	}
 	return "updated", tx.Commit()
 }
 
-func listResources(q, rtype, status, department, holding, expiring string) ([]Resource, error) {
-	sqlText := resourceSelect + " WHERE 1 = 1"
+func ListResources(q, rtype, status, department, holding, expiring string) ([]domain.Resource, error) {
+	sqlText := ResourceSelect + " WHERE 1 = 1"
 	var params []any
 	if q != "" {
 		like := "%" + q + "%"
@@ -1123,7 +855,7 @@ func listResources(q, rtype, status, department, holding, expiring string) ([]Re
 		sqlText += " AND released_at = '' AND expires_on <> '' AND expires_on >= date('now') AND expires_on <= date('now', '+30 day')"
 	}
 	sqlText += " ORDER BY updated_at DESC, id DESC"
-	db, err := open()
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
@@ -1133,9 +865,9 @@ func listResources(q, rtype, status, department, holding, expiring string) ([]Re
 		return nil, err
 	}
 	defer rows.Close()
-	var resources []Resource
+	var resources []domain.Resource
 	for rows.Next() {
-		r, err := scanResource(rows)
+		r, err := ScanResource(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -1144,8 +876,8 @@ func listResources(q, rtype, status, department, holding, expiring string) ([]Re
 	return resources, rows.Err()
 }
 
-func listDepartments() ([]string, error) {
-	db, err := open()
+func ListDepartments() ([]string, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
@@ -1168,8 +900,8 @@ func listDepartments() ([]string, error) {
 	return departments, rows.Err()
 }
 
-func listLogs(resourceID int64) ([]Log, error) {
-	db, err := open()
+func ListLogs(resourceID int64) ([]domain.Log, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
@@ -1182,9 +914,9 @@ func listLogs(resourceID int64) ([]Log, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var logs []Log
+	var logs []domain.Log
 	for rows.Next() {
-		var l Log
+		var l domain.Log
 		var changes string
 		if err := rows.Scan(&l.ID, &l.Actor, &l.Action, &changes, &l.CreatedAt); err != nil {
 			return nil, err
@@ -1223,8 +955,8 @@ func identityKey(data map[string]string) string {
 	return fmt.Sprintf("%d\x00%s", cloudAccountKey(data), eid)
 }
 
-func importCSV(rows []map[string]string, actor string) (int, []string, error) {
-	db, err := open()
+func ImportCSV(rows []map[string]string, actor string) (int, []string, error) {
+	db, err := Open()
 	if err != nil {
 		return 0, nil, err
 	}
@@ -1247,11 +979,11 @@ func importCSV(rows []map[string]string, actor string) (int, []string, error) {
 
 	prepared := make([]map[string]string, 0, len(rows))
 	seenIDs := map[string]bool{}
-	var rowErrors []ImportRowError
+	var rowErrors []domain.ImportRowError
 	var warnings []string
 	for i, raw := range rows {
-		data := clean(raw)
-		messages := validate(data)
+		data := domain.Clean(raw)
+		messages := domain.Validate(data)
 		key := identityKey(data)
 		if key != "" {
 			if existingIDs[key] {
@@ -1262,7 +994,7 @@ func importCSV(rows []map[string]string, actor string) (int, []string, error) {
 			}
 		}
 		if len(messages) > 0 {
-			rowErrors = append(rowErrors, ImportRowError{Line: i + 2, Name: data["name"], Errors: messages})
+			rowErrors = append(rowErrors, domain.ImportRowError{Line: i + 2, Name: data["name"], Errors: messages})
 		}
 		if key != "" {
 			seenIDs[key] = true
@@ -1270,7 +1002,7 @@ func importCSV(rows []map[string]string, actor string) (int, []string, error) {
 		prepared = append(prepared, data)
 	}
 	if len(rowErrors) > 0 {
-		return 0, nil, &ImportValidationError{Rows: rowErrors}
+		return 0, nil, &domain.ImportValidationError{Rows: rowErrors}
 	}
 	tx, err := db.Begin()
 	if err != nil {
@@ -1302,7 +1034,7 @@ func importCSV(rows []map[string]string, actor string) (int, []string, error) {
 		}
 	}
 	for _, data := range prepared {
-		if _, err := insertResource(tx, data, actor); err != nil {
+		if _, err := InsertResource(tx, data, actor); err != nil {
 			tx.Rollback()
 			return 0, nil, err
 		}
@@ -1328,8 +1060,8 @@ const ticketSelect = `SELECT id, type, title, requester, department, resource_ty
 	quantity, purpose, due_date, status, reject_reason, assignee, resource_id,
 	created_at, updated_at FROM ticket`
 
-func scanTicket(s rowScanner) (Ticket, error) {
-	var t Ticket
+func ScanTicket(s rowScanner) (domain.Ticket, error) {
+	var t domain.Ticket
 	err := s.Scan(
 		&t.ID, &t.Type, &t.Title, &t.Requester, &t.Department, &t.ResourceType,
 		&t.Spec, &t.Quantity, &t.Purpose, &t.DueDate, &t.Status, &t.RejectReason,
@@ -1338,17 +1070,17 @@ func scanTicket(s rowScanner) (Ticket, error) {
 	return t, err
 }
 
-func checkTransition(t Ticket, target string) error {
+func checkTransition(t domain.Ticket, target string) error {
 	allowed := transitions[t.Type][t.Status]
-	if !contains(allowed, target) {
-		return validationError(fmt.Sprintf(
+	if !domain.Contains(allowed, target) {
+		return domain.NewValidationError(fmt.Sprintf(
 			"工单当前状态为「%s」，不能变更为「%s」", t.Status, target,
 		))
 	}
 	return nil
 }
 
-func addTicketLog(tx *sql.Tx, ticketID int64, actor, action string, changes map[string]any) error {
+func AddTicketLog(tx *sql.Tx, ticketID int64, actor, action string, changes map[string]any) error {
 	if actor == "" {
 		actor = "system"
 	}
@@ -1359,18 +1091,18 @@ func addTicketLog(tx *sql.Tx, ticketID int64, actor, action string, changes map[
 	_, err = tx.Exec(
 		"INSERT INTO ticket_log (ticket_id, actor, action, changes, created_at)"+
 			" VALUES (?, ?, ?, ?, ?)",
-		ticketID, actor, action, string(encoded), now(),
+		ticketID, actor, action, string(encoded), domain.Now(),
 	)
 	return err
 }
 
-func getTicket(ticketID int64) (*Ticket, error) {
-	db, err := open()
+func GetTicket(ticketID int64) (*domain.Ticket, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	t, err := scanTicket(db.QueryRow(ticketSelect+" WHERE id = ?", ticketID))
+	t, err := ScanTicket(db.QueryRow(ticketSelect+" WHERE id = ?", ticketID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1381,7 +1113,7 @@ func getTicket(ticketID int64) (*Ticket, error) {
 }
 
 // listTickets requester 为空表示不限申请人。
-func listTickets(requester, status, ttype string) ([]Ticket, error) {
+func ListTickets(requester, status, ttype string) ([]domain.Ticket, error) {
 	sqlText := ticketSelect + " WHERE 1 = 1"
 	var params []any
 	if requester != "" {
@@ -1397,7 +1129,7 @@ func listTickets(requester, status, ttype string) ([]Ticket, error) {
 		params = append(params, ttype)
 	}
 	sqlText += " ORDER BY id DESC"
-	db, err := open()
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
@@ -1407,9 +1139,9 @@ func listTickets(requester, status, ttype string) ([]Ticket, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var tickets []Ticket
+	var tickets []domain.Ticket
 	for rows.Next() {
-		t, err := scanTicket(rows)
+		t, err := ScanTicket(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -1418,8 +1150,8 @@ func listTickets(requester, status, ttype string) ([]Ticket, error) {
 	return tickets, rows.Err()
 }
 
-func listTicketLogs(ticketID int64) ([]Log, error) {
-	db, err := open()
+func ListTicketLogs(ticketID int64) ([]domain.Log, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
@@ -1432,9 +1164,9 @@ func listTicketLogs(ticketID int64) ([]Log, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var logs []Log
+	var logs []domain.Log
 	for rows.Next() {
-		var l Log
+		var l domain.Log
 		var changes string
 		if err := rows.Scan(&l.ID, &l.Actor, &l.Action, &changes, &l.CreatedAt); err != nil {
 			return nil, err
@@ -1445,7 +1177,7 @@ func listTicketLogs(ticketID int64) ([]Log, error) {
 	return logs, rows.Err()
 }
 
-func createApplication(data map[string]string, requester string) (int64, error) {
+func CreateApplication(data map[string]string, requester string) (int64, error) {
 	resourceType := strings.TrimSpace(data["resource_type"])
 	purpose := strings.TrimSpace(data["purpose"])
 	var messages []string
@@ -1459,7 +1191,7 @@ func createApplication(data map[string]string, requester string) (int64, error) 
 	if raw := strings.TrimSpace(data["quantity"]); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil {
-			return 0, validationError("数量必须是整数")
+			return 0, domain.NewValidationError("数量必须是整数")
 		}
 		quantity = parsed
 	}
@@ -1467,12 +1199,12 @@ func createApplication(data map[string]string, requester string) (int64, error) 
 		messages = append(messages, "数量至少为 1")
 	}
 	if len(messages) > 0 {
-		return 0, &ValidationError{Messages: messages}
+		return 0, &domain.ValidationError{Messages: messages}
 	}
 	spec := strings.TrimSpace(data["spec"])
 	title := strings.TrimSpace(fmt.Sprintf("%s %s x%d", resourceType, spec, quantity))
-	timestamp := now()
-	db, err := open()
+	timestamp := domain.Now()
+	db, err := Open()
 	if err != nil {
 		return 0, err
 	}
@@ -1497,7 +1229,7 @@ func createApplication(data map[string]string, requester string) (int64, error) 
 		tx.Rollback()
 		return 0, err
 	}
-	if err := addTicketLog(tx, ticketID, requester, "create", map[string]any{
+	if err := AddTicketLog(tx, ticketID, requester, "create", map[string]any{
 		"type": "申请", "title": title, "purpose": purpose,
 	}); err != nil {
 		tx.Rollback()
@@ -1506,8 +1238,8 @@ func createApplication(data map[string]string, requester string) (int64, error) 
 	return ticketID, tx.Commit()
 }
 
-func createRelease(resourceID int64, requester string) (int64, error) {
-	db, err := open()
+func CreateRelease(resourceID int64, requester string) (int64, error) {
+	db, err := Open()
 	if err != nil {
 		return 0, err
 	}
@@ -1516,10 +1248,10 @@ func createRelease(resourceID int64, requester string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	resource, err := scanResource(tx.QueryRow(resourceSelect+" WHERE id = ?", resourceID))
+	resource, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = ?", resourceID))
 	if errors.Is(err, sql.ErrNoRows) {
 		tx.Rollback()
-		return 0, validationError("资源不存在")
+		return 0, domain.NewValidationError("资源不存在")
 	}
 	if err != nil {
 		tx.Rollback()
@@ -1527,7 +1259,7 @@ func createRelease(resourceID int64, requester string) (int64, error) {
 	}
 	if resource.Status != "在用" {
 		tx.Rollback()
-		return 0, validationError("只有在用资源可回收")
+		return 0, domain.NewValidationError("只有在用资源可回收")
 	}
 	var pendingID int64
 	err = tx.QueryRow(
@@ -1536,13 +1268,13 @@ func createRelease(resourceID int64, requester string) (int64, error) {
 	).Scan(&pendingID)
 	if err == nil {
 		tx.Rollback()
-		return 0, validationError("该资源已有未完成的回收工单")
+		return 0, domain.NewValidationError("该资源已有未完成的回收工单")
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		tx.Rollback()
 		return 0, err
 	}
-	timestamp := now()
+	timestamp := domain.Now()
 	title := "回收 " + resource.Name
 	result, err := tx.Exec(
 		`INSERT INTO ticket (type, title, requester, department, resource_type,
@@ -1560,7 +1292,7 @@ func createRelease(resourceID int64, requester string) (int64, error) {
 		tx.Rollback()
 		return 0, err
 	}
-	if err := addTicketLog(tx, ticketID, requester, "create", map[string]any{
+	if err := AddTicketLog(tx, ticketID, requester, "create", map[string]any{
 		"type": "回收", "resource": resource.Name,
 	}); err != nil {
 		tx.Rollback()
@@ -1569,148 +1301,148 @@ func createRelease(resourceID int64, requester string) (int64, error) {
 	return ticketID, tx.Commit()
 }
 
-func approveTicket(ticketID int64, actor string) error {
-	return mutateTicket(ticketID, actor, "approve", func(tx *sql.Tx, t Ticket) error {
+func ApproveTicket(ticketID int64, actor string) error {
+	return mutateTicket(ticketID, actor, "approve", func(tx *sql.Tx, t domain.Ticket) error {
 		if err := checkTransition(t, "待处理"); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(
 			"UPDATE ticket SET status = '待处理', updated_at = ? WHERE id = ?",
-			now(), ticketID,
+			domain.Now(), ticketID,
 		); err != nil {
 			return err
 		}
-		return addTicketLog(tx, ticketID, actor, "approve", map[string]any{
+		return AddTicketLog(tx, ticketID, actor, "approve", map[string]any{
 			"status": map[string]any{"from": t.Status, "to": "待处理"},
 		})
 	})
 }
 
-func rejectTicket(ticketID int64, actor, reason string) error {
+func RejectTicket(ticketID int64, actor, reason string) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
-		return validationError("请填写驳回原因")
+		return domain.NewValidationError("请填写驳回原因")
 	}
-	return mutateTicket(ticketID, actor, "reject", func(tx *sql.Tx, t Ticket) error {
+	return mutateTicket(ticketID, actor, "reject", func(tx *sql.Tx, t domain.Ticket) error {
 		if err := checkTransition(t, "已驳回"); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(
 			"UPDATE ticket SET status = '已驳回', reject_reason = ?, updated_at = ? WHERE id = ?",
-			reason, now(), ticketID,
+			reason, domain.Now(), ticketID,
 		); err != nil {
 			return err
 		}
-		return addTicketLog(tx, ticketID, actor, "reject", map[string]any{
+		return AddTicketLog(tx, ticketID, actor, "reject", map[string]any{
 			"status": map[string]any{"from": t.Status, "to": "已驳回"},
 			"reason": reason,
 		})
 	})
 }
 
-func startTicket(ticketID int64, actor string) error {
-	return mutateTicket(ticketID, actor, "start", func(tx *sql.Tx, t Ticket) error {
+func StartTicket(ticketID int64, actor string) error {
+	return mutateTicket(ticketID, actor, "start", func(tx *sql.Tx, t domain.Ticket) error {
 		if err := checkTransition(t, "处理中"); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(
 			"UPDATE ticket SET status = '处理中', assignee = ?, updated_at = ? WHERE id = ?",
-			actor, now(), ticketID,
+			actor, domain.Now(), ticketID,
 		); err != nil {
 			return err
 		}
-		return addTicketLog(tx, ticketID, actor, "start", map[string]any{
+		return AddTicketLog(tx, ticketID, actor, "start", map[string]any{
 			"status":   map[string]any{"from": t.Status, "to": "处理中"},
 			"assignee": actor,
 		})
 	})
 }
 
-func fulfillTicket(ticketID int64, actor string, resourceID *int64) error {
-	return mutateTicket(ticketID, actor, "fulfill", func(tx *sql.Tx, t Ticket) error {
+func FulfillTicket(ticketID int64, actor string, resourceID *int64) error {
+	return mutateTicket(ticketID, actor, "fulfill", func(tx *sql.Tx, t domain.Ticket) error {
 		if err := checkTransition(t, "已完成"); err != nil {
 			return err
 		}
 		if t.Type == "申请" {
 			if resourceID == nil {
-				return validationError("请选择要分配的资源")
+				return domain.NewValidationError("请选择要分配的资源")
 			}
-			resource, err := scanResource(tx.QueryRow(resourceSelect+" WHERE id = ?", *resourceID))
+			resource, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = ?", *resourceID))
 			if errors.Is(err, sql.ErrNoRows) {
-				return validationError("资源不存在")
+				return domain.NewValidationError("资源不存在")
 			}
 			if err != nil {
 				return err
 			}
 			if resource.Status != "空闲" {
-				return validationError("只能分配空闲资源")
+				return domain.NewValidationError("只能分配空闲资源")
 			}
 			if _, err := tx.Exec(
 				"UPDATE resource SET status = '在用', updated_at = ? WHERE id = ?",
-				now(), *resourceID,
+				domain.Now(), *resourceID,
 			); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(
 				"UPDATE ticket SET status = '已完成', resource_id = ?, updated_at = ? WHERE id = ?",
-				*resourceID, now(), ticketID,
+				*resourceID, domain.Now(), ticketID,
 			); err != nil {
 				return err
 			}
-			return addTicketLog(tx, ticketID, actor, "fulfill", map[string]any{
+			return AddTicketLog(tx, ticketID, actor, "fulfill", map[string]any{
 				"resource":        resource.Name,
 				"resource_status": map[string]any{"from": "空闲", "to": "在用"},
 			})
 		}
 
 		if !t.ResourceID.Valid {
-			return validationError("关联资源不存在")
+			return domain.NewValidationError("关联资源不存在")
 		}
-		resource, err := scanResource(tx.QueryRow(resourceSelect+" WHERE id = ?", t.ResourceID.Int64))
+		resource, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = ?", t.ResourceID.Int64))
 		if errors.Is(err, sql.ErrNoRows) {
-			return validationError("关联资源不存在")
+			return domain.NewValidationError("关联资源不存在")
 		}
 		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(
 			"UPDATE resource SET status = '空闲', updated_at = ? WHERE id = ?",
-			now(), t.ResourceID.Int64,
+			domain.Now(), t.ResourceID.Int64,
 		); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(
 			"UPDATE ticket SET status = '已完成', updated_at = ? WHERE id = ?",
-			now(), ticketID,
+			domain.Now(), ticketID,
 		); err != nil {
 			return err
 		}
-		return addTicketLog(tx, ticketID, actor, "fulfill", map[string]any{
+		return AddTicketLog(tx, ticketID, actor, "fulfill", map[string]any{
 			"resource":        resource.Name,
 			"resource_status": map[string]any{"from": resource.Status, "to": "空闲"},
 		})
 	})
 }
 
-func cancelTicket(ticketID int64, actor string) error {
-	return mutateTicket(ticketID, actor, "cancel", func(tx *sql.Tx, t Ticket) error {
+func CancelTicket(ticketID int64, actor string) error {
+	return mutateTicket(ticketID, actor, "cancel", func(tx *sql.Tx, t domain.Ticket) error {
 		if err := checkTransition(t, "已取消"); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(
 			"UPDATE ticket SET status = '已取消', updated_at = ? WHERE id = ?",
-			now(), ticketID,
+			domain.Now(), ticketID,
 		); err != nil {
 			return err
 		}
-		return addTicketLog(tx, ticketID, actor, "cancel", map[string]any{
+		return AddTicketLog(tx, ticketID, actor, "cancel", map[string]any{
 			"status": map[string]any{"from": t.Status, "to": "已取消"},
 		})
 	})
 }
 
-func mutateTicket(ticketID int64, actor, action string, fn func(*sql.Tx, Ticket) error) error {
-	db, err := open()
+func mutateTicket(ticketID int64, actor, action string, fn func(*sql.Tx, domain.Ticket) error) error {
+	db, err := Open()
 	if err != nil {
 		return err
 	}
@@ -1719,10 +1451,10 @@ func mutateTicket(ticketID int64, actor, action string, fn func(*sql.Tx, Ticket)
 	if err != nil {
 		return err
 	}
-	ticket, err := scanTicket(tx.QueryRow(ticketSelect+" WHERE id = ?", ticketID))
+	ticket, err := ScanTicket(tx.QueryRow(ticketSelect+" WHERE id = ?", ticketID))
 	if errors.Is(err, sql.ErrNoRows) {
 		tx.Rollback()
-		return validationError("工单不存在")
+		return domain.NewValidationError("工单不存在")
 	}
 	if err != nil {
 		tx.Rollback()
@@ -1735,32 +1467,7 @@ func mutateTicket(ticketID int64, actor, action string, fn func(*sql.Tx, Ticket)
 	return tx.Commit()
 }
 
-func contains(list []string, target string) bool {
-	for _, item := range list {
-		if item == target {
-			return true
-		}
-	}
-	return false
-}
-
-type ActionLog struct {
-	ID            int64
-	ResourceID    int64
-	Actor         string
-	ActionID      string
-	ActionName    string
-	Provider      string
-	Connector     string
-	TargetURL     string
-	Status        string
-	Reason        string
-	CallbackToken string
-	CreatedAt     string
-	UpdatedAt     string
-}
-
-func randomToken() (string, error) {
+func RandomToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
@@ -1768,13 +1475,13 @@ func randomToken() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-func addActionLog(resourceID int64, actor, actionID, actionName, provider, connector, targetURL, status, reason string) error {
-	_, _, err := insertActionLog(resourceID, actor, actionID, actionName, provider, connector, targetURL, status, reason, "")
+func AddActionLog(resourceID int64, actor, actionID, actionName, provider, connector, targetURL, status, reason string) error {
+	_, _, err := InsertActionLog(resourceID, actor, actionID, actionName, provider, connector, targetURL, status, reason, "")
 	return err
 }
 
-func insertActionLog(resourceID int64, actor, actionID, actionName, provider, connector, targetURL, status, reason, callbackToken string) (int64, string, error) {
-	db, err := open()
+func InsertActionLog(resourceID int64, actor, actionID, actionName, provider, connector, targetURL, status, reason, callbackToken string) (int64, string, error) {
+	db, err := Open()
 	if err != nil {
 		return 0, "", err
 	}
@@ -1783,7 +1490,7 @@ func insertActionLog(resourceID int64, actor, actionID, actionName, provider, co
 		`INSERT INTO action_log
 		(resource_id, actor, action_id, action_name, provider, connector, target_url, status, reason, callback_token, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		resourceID, actor, actionID, actionName, provider, connector, targetURL, status, reason, callbackToken, now(), "",
+		resourceID, actor, actionID, actionName, provider, connector, targetURL, status, reason, callbackToken, domain.Now(), "",
 	)
 	if err != nil {
 		return 0, "", err
@@ -1795,23 +1502,23 @@ func insertActionLog(resourceID int64, actor, actionID, actionName, provider, co
 	return id, callbackToken, nil
 }
 
-func updateActionLogStatus(id int64, status, reason string) error {
-	db, err := open()
+func UpdateActionLogStatus(id int64, status, reason string) error {
+	db, err := Open()
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	_, err = db.Exec("UPDATE action_log SET status = ?, reason = ?, updated_at = ? WHERE id = ?", status, reason, now(), id)
+	_, err = db.Exec("UPDATE action_log SET status = ?, reason = ?, updated_at = ? WHERE id = ?", status, reason, domain.Now(), id)
 	return err
 }
 
-func getActionLog(id int64) (*ActionLog, error) {
-	db, err := open()
+func GetActionLog(id int64) (*domain.ActionLog, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	var l ActionLog
+	var l domain.ActionLog
 	err = db.QueryRow(
 		`SELECT id, resource_id, actor, action_id, action_name, provider, connector, target_url, status, reason, callback_token, created_at, updated_at
 		FROM action_log WHERE id = ?`, id,
@@ -1825,8 +1532,8 @@ func getActionLog(id int64) (*ActionLog, error) {
 	return &l, nil
 }
 
-func listActionLogs(resourceID int64) ([]ActionLog, error) {
-	db, err := open()
+func ListActionLogs(resourceID int64) ([]domain.ActionLog, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
@@ -1839,9 +1546,9 @@ func listActionLogs(resourceID int64) ([]ActionLog, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []ActionLog
+	var out []domain.ActionLog
 	for rows.Next() {
-		var l ActionLog
+		var l domain.ActionLog
 		if err := rows.Scan(&l.ID, &l.ResourceID, &l.Actor, &l.ActionID, &l.ActionName,
 			&l.Provider, &l.Connector, &l.TargetURL, &l.Status, &l.Reason, &l.CallbackToken, &l.CreatedAt, &l.UpdatedAt); err != nil {
 			return nil, err

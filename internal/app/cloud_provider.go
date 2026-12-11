@@ -99,6 +99,5 @@ func discoverAccountInstances(ctx context.Context, reg *providerRegistry, accoun
 }
 
 // helper for future sync (change 4)
-func (a CloudAccount) RegionsValue() []string { return normalizeRegions(a.Regions) }
 
 func cloudAccountNow() string { return time.Now().UTC().Format(time.RFC3339) }

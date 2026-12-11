@@ -1,34 +1,25 @@
-package app
+package notify
 
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
 	"net/smtp"
+	"omnix/internal/domain"
+	"omnix/internal/store"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 )
 
-func migrateNotificationSent(db *sql.DB) error {
-	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS notification_sent (
-		day TEXT NOT NULL,
-		kind TEXT NOT NULL,
-		sent_at TEXT NOT NULL,
-		PRIMARY KEY(day, kind)
-	);`)
-	return err
-}
-
 type ExpiryBucket struct {
 	Days  int
 	Label string
-	Items []Resource
+	Items []domain.Resource
 }
 
 type NotifyResult struct {
@@ -38,12 +29,12 @@ type NotifyResult struct {
 	Message string `json:"message"`
 }
 
-func notificationEnabled() bool {
+func Enabled() bool {
 	v := strings.TrimSpace(strings.ToLower(os.Getenv("OMNIX_NOTIFY_ENABLED")))
 	return v == "1" || v == "true" || v == "yes"
 }
 
-func notificationHour() int {
+func Hour() int {
 	v := strings.TrimSpace(os.Getenv("OMNIX_NOTIFY_HOUR"))
 	if v == "" {
 		return 9
@@ -55,29 +46,29 @@ func notificationHour() int {
 	return n
 }
 
-func notifyToday() string {
+func Today() string {
 	return time.Now().Format("2006-01-02")
 }
 
-func notifyDatePlus(days int) string {
+func DatePlus(days int) string {
 	return time.Now().AddDate(0, 0, days).Format("2006-01-02")
 }
 
-func listExpiryBuckets() ([]ExpiryBucket, error) {
-	db, err := open()
+func ListExpiryBuckets() ([]ExpiryBucket, error) {
+	db, err := store.Open()
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 	buckets := []ExpiryBucket{{Days: 30, Label: "30天后到期"}, {Days: 7, Label: "7天后到期"}, {Days: 1, Label: "1天后到期"}}
 	for i := range buckets {
-		date := notifyDatePlus(buckets[i].Days)
-		rows, err := db.Query(resourceSelect+" WHERE released_at='' AND expires_on=? ORDER BY department, name, id", date)
+		date := DatePlus(buckets[i].Days)
+		rows, err := db.Query(store.ResourceSelect+" WHERE released_at='' AND expires_on=? ORDER BY department, name, id", date)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
-			r, err := scanResource(rows)
+			r, err := store.ScanResource(rows)
 			if err != nil {
 				rows.Close()
 				return nil, err
@@ -93,9 +84,9 @@ func listExpiryBuckets() ([]ExpiryBucket, error) {
 	return buckets, nil
 }
 
-func expirySummaryText(buckets []ExpiryBucket) string {
+func ExpirySummaryText(buckets []ExpiryBucket) string {
 	var b strings.Builder
-	b.WriteString("Omnix 资源到期提醒（" + notifyToday() + "）\n")
+	b.WriteString("Omnix 资源到期提醒（" + Today() + "）\n")
 	total := 0
 	for _, bucket := range buckets {
 		if len(bucket.Items) == 0 {
@@ -114,8 +105,8 @@ func expirySummaryText(buckets []ExpiryBucket) string {
 	return b.String()
 }
 
-func hasNotificationSent(day, kind string) (bool, error) {
-	db, err := open()
+func HasNotificationSent(day, kind string) (bool, error) {
+	db, err := store.Open()
 	if err != nil {
 		return false, err
 	}
@@ -125,17 +116,17 @@ func hasNotificationSent(day, kind string) (bool, error) {
 	return n > 0, err
 }
 
-func markNotificationSent(day, kind string) error {
-	db, err := open()
+func MarkNotificationSent(day, kind string) error {
+	db, err := store.Open()
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	_, err = db.Exec(`INSERT OR IGNORE INTO notification_sent(day, kind, sent_at) VALUES(?,?,?)`, day, kind, now())
+	_, err = db.Exec(`INSERT OR IGNORE INTO notification_sent(day, kind, sent_at) VALUES(?,?,?)`, day, kind, domain.Now())
 	return err
 }
 
-func sendWebhook(ctx context.Context, name, url, body string) NotifyResult {
+func SendWebhook(ctx context.Context, name, url, body string) NotifyResult {
 	url = strings.TrimSpace(url)
 	if url == "" {
 		return NotifyResult{Channel: name, Skipped: true, Message: "未配置"}
@@ -156,20 +147,20 @@ func sendWebhook(ctx context.Context, name, url, body string) NotifyResult {
 	return NotifyResult{Channel: name, OK: true, Message: "已发送"}
 }
 
-func sendDingtalk(ctx context.Context, content string) NotifyResult {
+func SendDingtalk(ctx context.Context, content string) NotifyResult {
 	payload, _ := json.Marshal(map[string]any{"msgtype": "text", "text": map[string]any{"content": content}})
-	return sendWebhook(ctx, "dingtalk", os.Getenv("OMNIX_DINGTALK_WEBHOOK"), string(payload))
+	return SendWebhook(ctx, "dingtalk", os.Getenv("OMNIX_DINGTALK_WEBHOOK"), string(payload))
 }
-func sendFeishu(ctx context.Context, content string) NotifyResult {
+func SendFeishu(ctx context.Context, content string) NotifyResult {
 	payload, _ := json.Marshal(map[string]any{"msg_type": "text", "content": map[string]any{"text": content}})
-	return sendWebhook(ctx, "feishu", os.Getenv("OMNIX_FEISHU_WEBHOOK"), string(payload))
+	return SendWebhook(ctx, "feishu", os.Getenv("OMNIX_FEISHU_WEBHOOK"), string(payload))
 }
-func sendWecom(ctx context.Context, content string) NotifyResult {
+func SendWecom(ctx context.Context, content string) NotifyResult {
 	payload, _ := json.Marshal(map[string]any{"msgtype": "text", "text": map[string]any{"content": content}})
-	return sendWebhook(ctx, "wecom", os.Getenv("OMNIX_WECOM_WEBHOOK"), string(payload))
+	return SendWebhook(ctx, "wecom", os.Getenv("OMNIX_WECOM_WEBHOOK"), string(payload))
 }
 
-func sendEmail(_ context.Context, content string) NotifyResult {
+func SendEmail(_ context.Context, content string) NotifyResult {
 	host := strings.TrimSpace(os.Getenv("OMNIX_SMTP_HOST"))
 	port := strings.TrimSpace(os.Getenv("OMNIX_SMTP_PORT"))
 	from := strings.TrimSpace(os.Getenv("OMNIX_SMTP_FROM"))
@@ -189,7 +180,7 @@ func sendEmail(_ context.Context, content string) NotifyResult {
 	if len(to) == 0 {
 		return NotifyResult{Channel: "email", Skipped: true, Message: "未配置收件人"}
 	}
-	subject := "Omnix 资源到期提醒 " + notifyToday()
+	subject := "Omnix 资源到期提醒 " + Today()
 	msg := []byte("From: " + from + "\r\nTo: " + strings.Join(to, ",") + "\r\nSubject: " + subject + "\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + content)
 	addr := host + ":" + port
 	var auth smtp.Auth
@@ -202,11 +193,11 @@ func sendEmail(_ context.Context, content string) NotifyResult {
 	return NotifyResult{Channel: "email", OK: true, Message: "已发送"}
 }
 
-func runExpiryNotification(force bool) ([]NotifyResult, string, error) {
-	day := notifyToday()
+func RunExpiryNotification(force bool) ([]NotifyResult, string, error) {
+	day := Today()
 	kind := "expiry_daily"
 	if !force {
-		sent, err := hasNotificationSent(day, kind)
+		sent, err := HasNotificationSent(day, kind)
 		if err != nil {
 			return nil, "", err
 		}
@@ -214,33 +205,33 @@ func runExpiryNotification(force bool) ([]NotifyResult, string, error) {
 			return nil, "今日已发送，跳过", nil
 		}
 	}
-	buckets, err := listExpiryBuckets()
+	buckets, err := ListExpiryBuckets()
 	if err != nil {
 		return nil, "", err
 	}
-	text := expirySummaryText(buckets)
+	text := ExpirySummaryText(buckets)
 	if text == "" {
 		return nil, "无到期资源，未发送", nil
 	}
 	ctx := context.Background()
 	results := []NotifyResult{
-		sendEmail(ctx, text),
-		sendDingtalk(ctx, text),
-		sendFeishu(ctx, text),
-		sendWecom(ctx, text),
+		SendEmail(ctx, text),
+		SendDingtalk(ctx, text),
+		SendFeishu(ctx, text),
+		SendWecom(ctx, text),
 	}
 	// mark sent if at least one channel attempted successfully or all were skipped/failed? mark when we produced a summary to avoid spam on partial success; manual/cron dedupe.
-	if err := markNotificationSent(day, kind); err != nil {
+	if err := MarkNotificationSent(day, kind); err != nil {
 		return results, "", err
 	}
 	return results, "已发送到期汇总", nil
 }
 
-func startExpiryNotificationScheduler() {
-	if !notificationEnabled() {
+func StartScheduler() {
+	if !Enabled() {
 		return
 	}
-	hour := notificationHour()
+	hour := Hour()
 	go func() {
 		ticker := time.NewTicker(1 * time.Minute)
 		defer ticker.Stop()
@@ -249,7 +240,7 @@ func startExpiryNotificationScheduler() {
 			if now.Hour() != hour || now.Minute() != 0 {
 				continue
 			}
-			results, msg, err := runExpiryNotification(false)
+			results, msg, err := RunExpiryNotification(false)
 			if err != nil {
 				log.Printf("expiry notify failed: %v", err)
 				continue
