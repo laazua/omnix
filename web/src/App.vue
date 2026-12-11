@@ -14,23 +14,23 @@ function isOpen(name: string) { return openGroups.value[name] !== false }
 async function doLogout(){ await auth.logout(); router.push('/login') }
 
 type Item = { label: string; to: string; icon: string; roles?: string[] }
-type Group = { name: string; items: Item[] }
+type Group = { name: string; icon: string; items: Item[] }
 const groups = computed<Group[]>(() => {
   const role = auth.user?.role || ''
   const isAdmin = role === 'admin'
   const g: Group[] = [
-    { name: '系统管理', items: [
+    { name: '系统管理', icon: 'setting', items: [
       ...(isAdmin ? [{ label: '用户管理', to: '/users', icon: 'users' }] : []),
       ...(isAdmin ? [{ label: '角色管理', to: '/roles', icon: 'role' }] : []),
       ...(isAdmin ? [{ label: '权限管理', to: '/permissions', icon: 'lock' }] : []),
     ] },
-    { name: '资源管理', items: [
+    { name: '资源管理', icon: 'resource', items: [
       { label: '资源列表', to: '/resources', icon: 'resource' },
       { label: '工单', to: '/tickets', icon: 'ticket' },
       ...(isAdmin ? [{ label: '云账号', to: '/cloud-accounts', icon: 'cloud' }] : []),
     ] },
-    { name: '流水线管理', items: [{ label: '发布任务', to: '/pipelines', icon: 'pipeline' }] },
-    { name: 'AI助手', items: [{ label: 'AI助手', to: '/assistant', icon: 'ai' }] },
+    { name: '流水线管理', icon: 'pipeline', items: [{ label: '发布任务', to: '/pipelines', icon: 'pipeline' }] },
+    { name: 'AI助手', icon: 'ai', items: [{ label: 'AI助手', to: '/assistant', icon: 'ai' }] },
   ]
   return g.filter(x => x.items.length > 0)
 })
@@ -54,7 +54,7 @@ const roleText = computed(() => auth.user?.role === 'admin' ? '管理员' : auth
       <nav class="sidebar-nav">
         <div v-for="g in groups" :key="g.name" class="nav-group">
           <div class="nav-group-title" :title="g.name" @click="toggleGroup(g.name)">
-            <span>{{ collapsed ? g.name.slice(0,2) : g.name }}</span>
+            <span class="nav-group-left"><Icon :name="g.icon" /><span class="nav-group-name">{{ collapsed ? g.name.slice(0,2) : g.name }}</span></span>
             <span v-if="!collapsed" class="nav-arrow">{{ isOpen(g.name) ? '▾' : '▸' }}</span>
           </div>
           <template v-if="isOpen(g.name) || collapsed">
