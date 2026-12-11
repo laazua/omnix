@@ -1,8 +1,10 @@
-package app
+package cloud
 
 import (
 	"context"
 	"fmt"
+	"omnix/internal/domain"
+	"omnix/internal/store"
 	"strings"
 
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
@@ -16,8 +18,8 @@ type TencentProvider struct {
 
 func (TencentProvider) Provider() string { return "tencent" }
 
-func (p TencentProvider) ListInstances(_ context.Context, account CloudAccount, region string) ([]CloudInstance, error) {
-	secret, err := getCloudAccountSecret(account.ID)
+func (p TencentProvider) ListInstances(_ context.Context, account domain.CloudAccount, region string) ([]CloudInstance, error) {
+	secret, err := store.GetCloudAccountSecret(account.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +59,7 @@ func describeTencentCVMInstances(secretID, secretKey, region string) ([]CloudIns
 			break
 		}
 		for _, inst := range resp.Response.InstanceSet {
-			out = append(out, normalizeTencentInstance(inst, region))
+			out = append(out, NormalizeTencentInstance(inst, region))
 		}
 		total := int64(0)
 		if resp.Response.TotalCount != nil {
@@ -71,9 +73,9 @@ func describeTencentCVMInstances(secretID, secretKey, region string) ([]CloudIns
 	return out, nil
 }
 
-func normalizeTencentInstance(inst *cvm.Instance, region string) CloudInstance {
+func NormalizeTencentInstance(inst *cvm.Instance, region string) CloudInstance {
 	if inst == nil {
-		return CloudInstance{Region: region, Status: mapTencentStatus("")}
+		return CloudInstance{Region: region, Status: MapTencentStatus("")}
 	}
 	name := derefString(inst.InstanceName)
 	if name == "" {
@@ -94,12 +96,12 @@ func normalizeTencentInstance(inst *cvm.Instance, region string) CloudInstance {
 		PublicIP:   publicIP,
 		PrivateIP:  privateIP,
 		Region:     region,
-		Status:     mapTencentStatus(derefString(inst.InstanceState)),
+		Status:     MapTencentStatus(derefString(inst.InstanceState)),
 		CreatedAt:  derefString(inst.CreatedTime),
 	}
 }
 
-func mapTencentStatus(s string) string {
+func MapTencentStatus(s string) string {
 	switch strings.ToUpper(strings.TrimSpace(s)) {
 	case "RUNNING":
 		return "在用"

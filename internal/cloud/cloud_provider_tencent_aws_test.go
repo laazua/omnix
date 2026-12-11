@@ -1,16 +1,18 @@
-package app
+package cloud
 
 import (
 	"context"
 	"os"
 	"testing"
 
+	"omnix/internal/store"
+
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
 	cvm "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm/v20170312"
 )
 
 func TestTencentStatusMapping(t *testing.T) {
-	if mapTencentStatus("RUNNING") != "在用" || mapTencentStatus("STOPPED") != "空闲" || mapTencentStatus("PENDING") != "维护中" {
+	if MapTencentStatus("RUNNING") != "在用" || MapTencentStatus("STOPPED") != "空闲" || MapTencentStatus("PENDING") != "维护中" {
 		t.Fatal("bad mapping")
 	}
 }
@@ -32,17 +34,25 @@ func TestNormalizeTencentInstance(t *testing.T) {
 		InstanceState:      &st,
 		CreatedTime:        &created,
 	}
-	got := normalizeTencentInstance(inst, "ap-guangzhou")
+	got := NormalizeTencentInstance(inst, "ap-guangzhou")
 	if got.ExternalID != "ins-1" || got.Name != "vm1" || got.PublicIP != "1.2.3.4" || got.PrivateIP != "10.0.0.1" || got.Status != "在用" || got.Region != "ap-guangzhou" {
 		t.Fatalf("%+v", got)
 	}
 	// nil-safe
-	_ = normalizeTencentInstance(nil, "r")
+	_ = NormalizeTencentInstance(nil, "r")
 	// empty name fallback
 	inst2 := &cvm.Instance{InstanceId: common.StringPtr("ins-2")}
-	got2 := normalizeTencentInstance(inst2, "r")
+	got2 := NormalizeTencentInstance(inst2, "r")
 	if got2.Name != "ins-2" {
 		t.Fatalf("%+v", got2)
+	}
+}
+
+func setupSyncTestDB(t *testing.T) {
+	t.Helper()
+	store.DBPath = t.TempDir() + "/test.db"
+	if err := store.InitDB(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -50,11 +60,11 @@ func TestTencentProviderUsesInjectedDescribe(t *testing.T) {
 	setupSyncTestDB(t)
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	id, err := createCloudAccount("t1", "tencent", "sid", "skey", []string{"ap-guangzhou"}, true)
+	id, err := store.CreateCloudAccount("t1", "tencent", "sid", "skey", []string{"ap-guangzhou"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	acc, _ := getCloudAccount(id)
+	acc, _ := store.GetCloudAccount(id)
 	p := TencentProvider{describe: func(secretID, secretKey, region string) ([]CloudInstance, error) {
 		if secretID != "sid" || secretKey != "skey" || region != "ap-guangzhou" {
 			t.Fatalf("bad args %s %s %s", secretID, secretKey, region)
@@ -68,7 +78,7 @@ func TestTencentProviderUsesInjectedDescribe(t *testing.T) {
 }
 
 func TestAWSStatusMapping(t *testing.T) {
-	if mapAWSStatus("running") != "在用" || mapAWSStatus("stopped") != "空闲" || mapAWSStatus("pending") != "维护中" {
+	if MapAWSStatus("running") != "在用" || MapAWSStatus("stopped") != "空闲" || MapAWSStatus("pending") != "维护中" {
 		t.Fatal("bad mapping")
 	}
 }
@@ -77,11 +87,11 @@ func TestAWSProviderUsesInjectedDescribe(t *testing.T) {
 	setupSyncTestDB(t)
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	id, err := createCloudAccount("a1", "aws", "akid", "secret", []string{"us-east-1"}, true)
+	id, err := store.CreateCloudAccount("a1", "aws", "akid", "secret", []string{"us-east-1"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	acc, _ := getCloudAccount(id)
+	acc, _ := store.GetCloudAccount(id)
 	p := AWSProvider{describe: func(ctx context.Context, accessKeyID, secret, region string) ([]CloudInstance, error) {
 		if accessKeyID != "akid" || secret != "secret" || region != "us-east-1" {
 			t.Fatalf("bad args")
@@ -95,7 +105,7 @@ func TestAWSProviderUsesInjectedDescribe(t *testing.T) {
 }
 
 func TestDefaultRegistryHasAllProviders(t *testing.T) {
-	reg := defaultProviderRegistry()
+	reg := DefaultProviderRegistry()
 	for _, name := range []string{"aliyun", "tencent", "aws"} {
 		if _, err := reg.Get(name); err != nil {
 			t.Fatalf("missing %s: %v", name, err)

@@ -3,6 +3,7 @@ package app
 import (
 	"log"
 	"net/http"
+	"omnix/internal/cloud"
 	"omnix/internal/notify"
 )
 
@@ -23,8 +24,8 @@ func Run() error {
 	if err != nil {
 		return err
 	}
-	syncer := NewSyncerFromEnv()
-	startCloudSyncScheduler(syncer, cloudSyncInterval())
+	syncer := cloud.NewSyncer()
+	cloud.StartCloudSyncScheduler(syncer, cloud.CloudSyncInterval())
 	notify.StartScheduler()
 	return http.ListenAndServe(addr, newApp(actions, syncer))
 }

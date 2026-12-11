@@ -1,8 +1,10 @@
-package app
+package cloud
 
 import (
 	"context"
 	"fmt"
+	"omnix/internal/domain"
+	"omnix/internal/store"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -18,8 +20,8 @@ type AWSProvider struct {
 
 func (AWSProvider) Provider() string { return "aws" }
 
-func (p AWSProvider) ListInstances(ctx context.Context, account CloudAccount, region string) ([]CloudInstance, error) {
-	secret, err := getCloudAccountSecret(account.ID)
+func (p AWSProvider) ListInstances(ctx context.Context, account domain.CloudAccount, region string) ([]CloudInstance, error) {
+	secret, err := store.GetCloudAccountSecret(account.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -55,14 +57,14 @@ func describeAWSEC2Instances(ctx context.Context, accessKeyID, secret, region st
 		}
 		for _, res := range page.Reservations {
 			for _, inst := range res.Instances {
-				out = append(out, normalizeAWSInstance(inst, region))
+				out = append(out, NormalizeAWSInstance(inst, region))
 			}
 		}
 	}
 	return out, nil
 }
 
-func normalizeAWSInstance(inst ec2types.Instance, region string) CloudInstance {
+func NormalizeAWSInstance(inst ec2types.Instance, region string) CloudInstance {
 	name := aws.ToString(inst.InstanceId)
 	for _, tag := range inst.Tags {
 		if aws.ToString(tag.Key) == "Name" && strings.TrimSpace(aws.ToString(tag.Value)) != "" {
@@ -81,12 +83,12 @@ func normalizeAWSInstance(inst ec2types.Instance, region string) CloudInstance {
 		PublicIP:   aws.ToString(inst.PublicIpAddress),
 		PrivateIP:  aws.ToString(inst.PrivateIpAddress),
 		Region:     region,
-		Status:     mapAWSStatus(status),
+		Status:     MapAWSStatus(status),
 		CreatedAt:  "",
 	}
 }
 
-func mapAWSStatus(s string) string {
+func MapAWSStatus(s string) string {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "running":
 		return "在用"

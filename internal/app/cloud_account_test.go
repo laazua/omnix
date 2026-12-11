@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"omnix/internal/cloud"
 	"os"
 	"testing"
 )
@@ -83,7 +84,7 @@ func TestCloudAccountCRUDAndMask(t *testing.T) {
 }
 
 func TestProviderRegistry(t *testing.T) {
-	reg := defaultProviderRegistry()
+	reg := cloud.DefaultProviderRegistry()
 	for _, name := range []string{"aliyun", "tencent", "aws"} {
 		p, err := reg.Get(name)
 		if err != nil || p.Provider() != name {
@@ -97,8 +98,8 @@ func TestProviderRegistry(t *testing.T) {
 }
 
 func TestDiscoverUnknownProvider(t *testing.T) {
-	reg := defaultProviderRegistry()
-	_, errs := discoverAccountInstances(context.Background(), reg, CloudAccount{Provider: "gcp", Regions: []string{"r1"}})
+	reg := cloud.DefaultProviderRegistry()
+	_, errs := cloud.DiscoverAccountInstances(context.Background(), reg, CloudAccount{Provider: "gcp", Regions: []string{"r1"}})
 	if len(errs) == 0 {
 		t.Fatal("expected errs")
 	}

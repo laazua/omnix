@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"omnix/internal/cloud"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,35 +13,26 @@ import (
 
 type fakeProvider struct {
 	name  string
-	items []CloudInstance
+	items []cloud.CloudInstance
 	err   error
 }
 
 func (f fakeProvider) Provider() string { return f.name }
-func (f fakeProvider) ListInstances(_ context.Context, _ CloudAccount, _ string) ([]CloudInstance, error) {
+func (f fakeProvider) ListInstances(_ context.Context, _ CloudAccount, _ string) ([]cloud.CloudInstance, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
 	return f.items, nil
 }
 
-func setupSyncTestDB(t *testing.T) {
-	t.Helper()
-	dbPath = filepath.Join(t.TempDir(), "test.db")
-	sessionSecret = "test-secret"
-	if err := initDB(); err != nil {
-		t.Fatalf("initDB: %v", err)
-	}
-}
-
 func TestMapECSStatusAndConfig(t *testing.T) {
-	if got := mapECSStatus("Running"); got != "在用" {
+	if got := cloud.MapECSStatus("Running"); got != "在用" {
 		t.Fatalf("running=%s", got)
 	}
-	if got := mapECSStatus("Stopped"); got != "空闲" {
+	if got := cloud.MapECSStatus("Stopped"); got != "空闲" {
 		t.Fatalf("stopped=%s", got)
 	}
-	if got := mapECSStatus("Starting"); got != "维护中" {
+	if got := cloud.MapECSStatus("Starting"); got != "维护中" {
 		t.Fatalf("starting=%s", got)
 	}
 }
@@ -107,12 +99,12 @@ func TestSyncCloudResourcesSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := newProviderRegistry(fakeProvider{name: "aliyun", items: []CloudInstance{
+	reg := cloud.NewProviderRegistry(fakeProvider{name: "aliyun", items: []cloud.CloudInstance{
 		{ExternalID: "i-10", Name: "a", Spec: "ecs.g7", PublicIP: "1.1.1.1", PrivateIP: "10.0.0.1", Region: "cn-hangzhou", Status: "在用"},
 		{ExternalID: "i-11", Name: "", Spec: "ecs.g6", Region: "cn-hangzhou", Status: "空闲"},
 		{ExternalID: "", Name: "bad", Status: "在用"},
 	}})
-	syncer := &Syncer{registry: reg}
+	syncer := cloud.NewSyncerWithRegistry(reg)
 	sum, err := syncer.Sync("manual")
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +118,7 @@ func TestSyncCloudResourcesSummary(t *testing.T) {
 	}
 }
 
-func newSyncTestEnv(t *testing.T, syncer *Syncer) *testEnv {
+func newSyncTestEnv(t *testing.T, syncer *cloud.Syncer) *testEnv {
 	t.Helper()
 	dbPath = filepath.Join(t.TempDir(), "test.db")
 	sessionSecret = "test-secret"
@@ -144,7 +136,7 @@ func newSyncTestEnv(t *testing.T, syncer *Syncer) *testEnv {
 }
 
 func TestSyncCloudHandler(t *testing.T) {
-	env := newSyncTestEnv(t, &Syncer{registry: newProviderRegistry()})
+	env := newSyncTestEnv(t, cloud.NewSyncerWithRegistry(cloud.NewProviderRegistry()))
 	env.mustLogin("admin", "adminpw")
 	resp, body := env.postJSON("/api/sync/aliyun-ecs", map[string]any{})
 	if resp.StatusCode != http.StatusOK {
@@ -156,7 +148,7 @@ func TestSyncCloudHandler(t *testing.T) {
 
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	okSyncer := &Syncer{registry: newProviderRegistry(fakeProvider{name: "aliyun", items: []CloudInstance{{ExternalID: "i-20", Name: "ok", Region: "cn", Status: "在用"}}})}
+	okSyncer := cloud.NewSyncerWithRegistry(cloud.NewProviderRegistry(fakeProvider{name: "aliyun", items: []cloud.CloudInstance{{ExternalID: "i-20", Name: "ok", Region: "cn", Status: "在用"}}}))
 	env2 := newSyncTestEnv(t, okSyncer)
 	env2.mustLogin("admin", "adminpw")
 	_, _ = createCloudAccount("a1", "aliyun", "AK", "SK", []string{"cn-hz"}, true)

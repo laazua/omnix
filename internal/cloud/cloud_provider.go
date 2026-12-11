@@ -1,8 +1,10 @@
-package app
+package cloud
 
 import (
 	"context"
 	"fmt"
+	"omnix/internal/domain"
+	"omnix/internal/store"
 	"strings"
 	"time"
 )
@@ -20,22 +22,22 @@ type CloudInstance struct {
 
 type CloudProvider interface {
 	Provider() string
-	ListInstances(ctx context.Context, account CloudAccount, region string) ([]CloudInstance, error)
+	ListInstances(ctx context.Context, account domain.CloudAccount, region string) ([]CloudInstance, error)
 }
 
-type providerRegistry struct {
+type ProviderRegistry struct {
 	items map[string]CloudProvider
 }
 
-func newProviderRegistry(providers ...CloudProvider) *providerRegistry {
-	r := &providerRegistry{items: map[string]CloudProvider{}}
+func NewProviderRegistry(providers ...CloudProvider) *ProviderRegistry {
+	r := &ProviderRegistry{items: map[string]CloudProvider{}}
 	for _, p := range providers {
 		r.items[p.Provider()] = p
 	}
 	return r
 }
 
-func (r *providerRegistry) Get(name string) (CloudProvider, error) {
+func (r *ProviderRegistry) Get(name string) (CloudProvider, error) {
 	p, ok := r.items[name]
 	if !ok {
 		return nil, fmt.Errorf("未实现的云厂商适配器: %s", name)
@@ -43,16 +45,16 @@ func (r *providerRegistry) Get(name string) (CloudProvider, error) {
 	return p, nil
 }
 
-func defaultProviderRegistry() *providerRegistry {
-	return newProviderRegistry(AliyunProvider{}, TencentProvider{}, AWSProvider{})
+func DefaultProviderRegistry() *ProviderRegistry {
+	return NewProviderRegistry(AliyunProvider{}, TencentProvider{}, AWSProvider{})
 }
 
 type AliyunProvider struct{}
 
 func (AliyunProvider) Provider() string { return "aliyun" }
 
-func (AliyunProvider) ListInstances(_ context.Context, account CloudAccount, region string) ([]CloudInstance, error) {
-	secret, err := getCloudAccountSecret(account.ID)
+func (AliyunProvider) ListInstances(_ context.Context, account domain.CloudAccount, region string) ([]CloudInstance, error) {
+	secret, err := store.GetCloudAccountSecret(account.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -73,21 +75,21 @@ func (AliyunProvider) ListInstances(_ context.Context, account CloudAccount, reg
 			PublicIP:   it.PublicIP,
 			PrivateIP:  it.PrivateIP,
 			Region:     it.Region,
-			Status:     mapECSStatus(it.Status),
+			Status:     MapECSStatus(it.Status),
 			CreatedAt:  "",
 		})
 	}
 	return out, nil
 }
 
-func discoverAccountInstances(ctx context.Context, reg *providerRegistry, account CloudAccount) ([]CloudInstance, []string) {
+func DiscoverAccountInstances(ctx context.Context, reg *ProviderRegistry, account domain.CloudAccount) ([]CloudInstance, []string) {
 	var errs []string
 	provider, err := reg.Get(account.Provider)
 	if err != nil {
 		return nil, []string{err.Error()}
 	}
 	var all []CloudInstance
-	for _, region := range normalizeRegions(account.Regions) {
+	for _, region := range store.NormalizeRegions(account.Regions) {
 		items, err := provider.ListInstances(ctx, account, region)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", region, err))
