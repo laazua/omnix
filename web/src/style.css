@@ -90,3 +90,27 @@ tbody tr:last-child td { border-bottom: none; }
   .login-panel { max-width: none; justify-self: stretch; }
   .login-intro h1 { font-size: 30px; }
 }
+
+/* hamster */
+.hamster-wrap { margin: 8px 0 18px; }
+.hamster { width: min(280px, 100%); height: auto; display: block; }
+.hamster-body { transform-origin: 110px 140px; animation: hamster-bob 2.8s ease-in-out infinite; }
+.hamster-eyes { transform-origin: 110px 92px; animation: hamster-blink 4.5s ease-in-out infinite; }
+.pupil { transition: transform .25s ease; }
+.hamster-wrap.looking .pupil-l { transform: translate(4px, 1px); }
+.hamster-wrap.looking .pupil-r { transform: translate(4px, 1px); }
+.hamster-tip { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.spark { transform-origin: center; animation: sparkle 2.2s ease-in-out infinite; }
+.spark.s2 { animation-delay: .8s; }
+@keyframes hamster-bob {
+  0%,100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-4px) rotate(-1deg); }
+}
+@keyframes hamster-blink {
+  0%,46%,50%,96%,100% { transform: scaleY(1); }
+  48%,98% { transform: scaleY(0.1); }
+}
+@keyframes sparkle {
+  0%,100% { transform: scale(.8); opacity: .4; }
+  50% { transform: scale(1.15); opacity: 1; }
+}
