@@ -1,6 +1,8 @@
-package app
+package httpapi
 
 import (
+	"omnix/internal/domain"
+	"omnix/internal/store"
 	"testing"
 )
 
@@ -14,17 +16,17 @@ func FuzzCleanValidate(f *testing.F) {
 		f.Add(s["name"], s["type"], s["status"], s["owner"], s["department"], s["billing_cycle"], s["purchased_on"], s["expires_on"], s["cost_amount"], s["cloud_account_id"], s["tags"], s["currency"], s["released_at"])
 	}
 	f.Fuzz(func(t *testing.T, name, typ, status, owner, dept, cycle, purchased, expires, amount, accountID, tags, currency, released string) {
-		data := clean(map[string]string{
+		data := domain.Clean(map[string]string{
 			"name": name, "type": typ, "status": status, "owner": owner, "department": dept,
 			"billing_cycle": cycle, "purchased_on": purchased, "expires_on": expires,
 			"cost_amount": amount, "cloud_account_id": accountID, "tags": tags,
 			"currency": currency, "released_at": released,
 		})
-		_ = validate(data)
-		_ = isValidDate(purchased)
-		_ = isValidDate(expires)
-		_ = isValidDateTime(released)
-		_ = isValidAmount(amount)
+		_ = domain.Validate(data)
+		_ = domain.IsValidDate(purchased)
+		_ = domain.IsValidDate(expires)
+		_ = domain.IsValidDateTime(released)
+		_ = domain.IsValidAmount(amount)
 	})
 }
 
@@ -33,8 +35,8 @@ func FuzzParseRegionsJSON(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		_ = parseRegionsJSON(s)
-		_ = normalizeRegions([]string{s, " cn-hz ", s})
+		_ = store.ParseRegionsJSON(s)
+		_ = store.NormalizeRegions([]string{s, " cn-hz ", s})
 	})
 }
 
@@ -43,6 +45,6 @@ func FuzzIsValidAmount(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		_ = isValidAmount(s)
+		_ = domain.IsValidAmount(s)
 	})
 }

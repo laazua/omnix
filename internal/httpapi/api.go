@@ -1,4 +1,4 @@
-package app
+package httpapi
 
 import (
 	"bytes"
@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"omnix/internal/domain"
 	"omnix/internal/notify"
+	"omnix/internal/store"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -50,12 +52,12 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	user, err := getUser(in.Username)
+	user, err := store.GetUser(in.Username)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
 	}
-	if user == nil || !verifyPassword(in.Password, user.PasswordHash) {
+	if user == nil || !store.VerifyPassword(in.Password, user.PasswordHash) {
 		writeAPIError(w, http.StatusUnauthorized, "用户名或密码错误")
 		return
 	}
@@ -72,7 +74,7 @@ func (a *App) internalAPIError(w http.ResponseWriter, err error) {
 	writeAPIError(w, http.StatusInternalServerError, err.Error())
 }
 
-func apiRequireLogin(w http.ResponseWriter, r *http.Request) *User {
+func apiRequireLogin(w http.ResponseWriter, r *http.Request) *domain.User {
 	u := currentUser(r)
 	if u == nil {
 		writeAPIError(w, http.StatusUnauthorized, "未登录")
@@ -81,7 +83,7 @@ func apiRequireLogin(w http.ResponseWriter, r *http.Request) *User {
 	return u
 }
 
-func apiRequireStaff(w http.ResponseWriter, r *http.Request) *User {
+func apiRequireStaff(w http.ResponseWriter, r *http.Request) *domain.User {
 	u := apiRequireLogin(w, r)
 	if u == nil {
 		return nil
@@ -93,7 +95,7 @@ func apiRequireStaff(w http.ResponseWriter, r *http.Request) *User {
 	return u
 }
 
-func apiRequireAdmin(w http.ResponseWriter, r *http.Request) *User {
+func apiRequireAdmin(w http.ResponseWriter, r *http.Request) *domain.User {
 	u := apiRequireLogin(w, r)
 	if u == nil {
 		return nil
@@ -114,7 +116,7 @@ func parseIDParam(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-func resourceToMap(r Resource) map[string]any {
+func resourceToMap(r domain.Resource) map[string]any {
 	return map[string]any{
 		"id": r.ID, "name": r.Name, "type": r.Type, "provider": r.Provider,
 		"external_id": r.ExternalID, "cloud_account_id": r.CloudAccountIDValue(),
@@ -140,15 +142,15 @@ func (a *App) apiResources(w http.ResponseWriter, r *http.Request) {
 		holding = "current"
 	}
 	expiring := r.URL.Query().Get("expiring")
-	resources, err := listResources(q, rtype, status, department, holding, expiring)
+	resources, err := store.ListResources(q, rtype, status, department, holding, expiring)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
 	}
 	if resources == nil {
-		resources = []Resource{}
+		resources = []domain.Resource{}
 	}
-	departments, err := listDepartments()
+	departments, err := store.ListDepartments()
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -170,7 +172,7 @@ func (a *App) apiResources(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items": out, "resources": out, "departments": departments,
-		"types": Types, "statuses": Statuses, "billing_cycles": BillingCycles,
+		"types": domain.Types, "statuses": domain.Statuses, "billing_cycles": domain.BillingCycles,
 		"q": q, "type": rtype, "status": status, "department": department,
 		"holding": holding, "expiring": expiring,
 		"syncStatus": syncStatus, "hasSyncStatus": hasSync,
@@ -209,9 +211,9 @@ func (a *App) apiResourceCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := stringMapFromAny(raw)
-	id, warnings, err := createResource(in, u.Username)
+	id, warnings, err := store.CreateResource(in, u.Username)
 	if err != nil {
-		var ve *ValidationError
+		var ve *domain.ValidationError
 		if errors.As(err, &ve) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
 			return
@@ -230,7 +232,7 @@ func (a *App) apiResourceDetail(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := getResource(id)
+	res, err := store.GetResource(id)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -239,7 +241,7 @@ func (a *App) apiResourceDetail(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "资源不存在")
 		return
 	}
-	logs, err := listLogs(id)
+	logs, err := store.ListLogs(id)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -248,7 +250,7 @@ func (a *App) apiResourceDetail(w http.ResponseWriter, r *http.Request) {
 	for _, l := range logs {
 		logItems = append(logItems, map[string]any{"id": l.ID, "actor": l.Actor, "action": l.Action, "changes": l.Changes, "created_at": l.CreatedAt, "rows": l.Rows()})
 	}
-	actionLogs, err := listActionLogs(id)
+	actionLogs, err := store.ListActionLogs(id)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -263,7 +265,7 @@ func (a *App) apiResourceDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"resource": resourceToMap(*res), "logs": logItems, "actionLogs": actionLogs, "actions": acts,
-		"types": Types, "statuses": Statuses,
+		"types": domain.Types, "statuses": domain.Statuses,
 	})
 }
 
@@ -282,9 +284,9 @@ func (a *App) apiResourceUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := stringMapFromAny(raw)
-	changes, warnings, err := updateResource(id, in, u.Username)
+	changes, warnings, err := store.UpdateResource(id, in, u.Username)
 	if err != nil {
-		var ve *ValidationError
+		var ve *domain.ValidationError
 		if errors.As(err, &ve) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
 			return
@@ -308,7 +310,7 @@ func (a *App) apiResourceDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	okDel, err := deleteResource(id, u.Username)
+	okDel, err := store.DeleteResource(id, u.Username)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -329,9 +331,9 @@ func (a *App) apiResourceRelease(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ticketID, err := createRelease(id, u.Username)
+	ticketID, err := store.CreateRelease(id, u.Username)
 	if err != nil {
-		var ve *ValidationError
+		var ve *domain.ValidationError
 		if errors.As(err, &ve) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
 			return
@@ -352,7 +354,7 @@ func (a *App) apiResourceAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actionID := r.PathValue("actionID")
-	res, err := getResource(id)
+	res, err := store.GetResource(id)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -389,11 +391,11 @@ func (a *App) apiResourceAction(w http.ResponseWriter, r *http.Request) {
 	case "deeplink":
 		target, err := renderActionURL(*action, *res)
 		if err != nil {
-			_ = addActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, "", "failed", err.Error())
+			_ = store.AddActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, "", "failed", err.Error())
 			writeAPIError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := addActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, target, "success", ""); err != nil {
+		if err := store.AddActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, target, "success", ""); err != nil {
 			a.internalAPIError(w, err)
 			return
 		}
@@ -401,16 +403,16 @@ func (a *App) apiResourceAction(w http.ResponseWriter, r *http.Request) {
 	case "webhook":
 		target, _, _, _, err := renderWebhook(*action, *res)
 		if err != nil {
-			_ = addActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, target, "failed", err.Error())
+			_ = store.AddActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, target, "failed", err.Error())
 			writeAPIError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		token, err := randomToken()
+		token, err := store.RandomToken()
 		if err != nil {
 			a.internalAPIError(w, err)
 			return
 		}
-		logID, _, err := insertActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, target, "running", "执行中", token)
+		logID, _, err := store.InsertActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, target, "running", "执行中", token)
 		if err != nil {
 			a.internalAPIError(w, err)
 			return
@@ -452,7 +454,7 @@ func (a *App) apiRunExpiryNotification(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": msg, "results": results})
 }
 
-func ticketToMap(t Ticket) map[string]any {
+func ticketToMap(t domain.Ticket) map[string]any {
 	m := map[string]any{
 		"id": t.ID, "type": t.Type, "title": t.Title, "requester": t.Requester,
 		"department": t.Department, "resource_type": t.ResourceType, "spec": t.Spec,
@@ -477,7 +479,7 @@ func (a *App) apiTickets(w http.ResponseWriter, r *http.Request) {
 	if u.Role == "requester" {
 		requester = u.Username
 	}
-	items, err := listTickets(requester, r.URL.Query().Get("status"), r.URL.Query().Get("type"))
+	items, err := store.ListTickets(requester, r.URL.Query().Get("status"), r.URL.Query().Get("type"))
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -486,7 +488,7 @@ func (a *App) apiTickets(w http.ResponseWriter, r *http.Request) {
 	for _, t := range items {
 		out = append(out, ticketToMap(t))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out, "statuses": TicketStatuses, "types": TicketTypes})
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "statuses": domain.TicketStatuses, "types": domain.TicketTypes})
 }
 
 func (a *App) apiTicketCreate(w http.ResponseWriter, r *http.Request) {
@@ -511,16 +513,16 @@ func (a *App) apiTicketCreate(w http.ResponseWriter, r *http.Request) {
 	var id int64
 	var err error
 	if in.Type == "回收" {
-		id, err = createRelease(in.ResourceID, u.Username)
+		id, err = store.CreateRelease(in.ResourceID, u.Username)
 	} else {
 		data := map[string]string{
 			"department": in.Department, "resource_type": in.ResourceType, "spec": in.Spec,
 			"quantity": strconv.Itoa(in.Quantity), "purpose": in.Purpose, "due_date": in.DueDate,
 		}
-		id, err = createApplication(data, u.Username)
+		id, err = store.CreateApplication(data, u.Username)
 	}
 	if err != nil {
-		var ve *ValidationError
+		var ve *domain.ValidationError
 		if errors.As(err, &ve) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
 			return
@@ -540,7 +542,7 @@ func (a *App) apiTicketDetail(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	t, err := getTicket(id)
+	t, err := store.GetTicket(id)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -553,7 +555,7 @@ func (a *App) apiTicketDetail(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, "无权限")
 		return
 	}
-	logs, err := listTicketLogs(id)
+	logs, err := store.ListTicketLogs(id)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -564,7 +566,7 @@ func (a *App) apiTicketDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	var resource *map[string]any
 	if t.ResourceID.Valid {
-		res, _ := getResource(t.ResourceID.Int64)
+		res, _ := store.GetResource(t.ResourceID.Int64)
 		if res != nil {
 			m := resourceToMap(*res)
 			resource = &m
@@ -572,7 +574,7 @@ func (a *App) apiTicketDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	cand := []map[string]any{}
 	if t.Type == "申请" && t.Status == "处理中" && u.Role != "requester" {
-		candidates, _ := listResources("", "", "空闲", "", "current", "")
+		candidates, _ := store.ListResources("", "", "空闲", "", "current", "")
 		for _, c := range candidates {
 			cand = append(cand, resourceToMap(c))
 		}
@@ -593,7 +595,7 @@ func (a *App) apiTicketApprove(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := approveTicket(id, u.Username); err != nil {
+	if err := store.ApproveTicket(id, u.Username); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -616,7 +618,7 @@ func (a *App) apiTicketReject(w http.ResponseWriter, r *http.Request) {
 		Reason string `json:"reason"`
 	}
 	_ = readJSON(r, &in)
-	if err := rejectTicket(id, u.Username, in.Reason); err != nil {
+	if err := store.RejectTicket(id, u.Username, in.Reason); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -631,7 +633,7 @@ func (a *App) apiTicketStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := startTicket(id, u.Username); err != nil {
+	if err := store.StartTicket(id, u.Username); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -646,7 +648,7 @@ func (a *App) apiTicketCancel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	t, err := getTicket(id)
+	t, err := store.GetTicket(id)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -659,7 +661,7 @@ func (a *App) apiTicketCancel(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, "无权限")
 		return
 	}
-	if err := cancelTicket(id, u.Username); err != nil {
+	if err := store.CancelTicket(id, u.Username); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -678,7 +680,7 @@ func (a *App) apiTicketFulfill(w http.ResponseWriter, r *http.Request) {
 		ResourceID *int64 `json:"resource_id"`
 	}
 	_ = readJSON(r, &in)
-	if err := fulfillTicket(id, u.Username, in.ResourceID); err != nil {
+	if err := store.FulfillTicket(id, u.Username, in.ResourceID); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -717,15 +719,15 @@ func (a *App) apiCloudAccounts(w http.ResponseWriter, r *http.Request) {
 	if apiRequireAdmin(w, r) == nil {
 		return
 	}
-	items, err := listCloudAccounts()
+	items, err := store.ListCloudAccounts()
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
 	}
 	if items == nil {
-		items = []CloudAccount{}
+		items = []domain.CloudAccount{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "providers": CloudProviders})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "providers": domain.CloudProviders})
 }
 
 func (a *App) apiCloudAccountCreate(w http.ResponseWriter, r *http.Request) {
@@ -737,9 +739,9 @@ func (a *App) apiCloudAccountCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	id, err := createCloudAccount(name, provider, accessKeyID, secret, regions, enabled)
+	id, err := store.CreateCloudAccount(name, provider, accessKeyID, secret, regions, enabled)
 	if err != nil {
-		var ve *ValidationError
+		var ve *domain.ValidationError
 		if errors.As(err, &ve) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
 			return
@@ -758,7 +760,7 @@ func (a *App) apiCloudAccountDetail(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	item, err := getCloudAccount(id)
+	item, err := store.GetCloudAccount(id)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -767,7 +769,7 @@ func (a *App) apiCloudAccountDetail(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "不存在")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"account": item, "providers": CloudProviders})
+	writeJSON(w, http.StatusOK, map[string]any{"account": item, "providers": domain.CloudProviders})
 }
 
 func (a *App) apiCloudAccountUpdate(w http.ResponseWriter, r *http.Request) {
@@ -783,9 +785,9 @@ func (a *App) apiCloudAccountUpdate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	item, err := updateCloudAccount(id, name, provider, accessKeyID, secret, regions, enabled)
+	item, err := store.UpdateCloudAccount(id, name, provider, accessKeyID, secret, regions, enabled)
 	if err != nil {
-		var ve *ValidationError
+		var ve *domain.ValidationError
 		if errors.As(err, &ve) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
 			return
@@ -808,7 +810,7 @@ func (a *App) apiCloudAccountDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := deleteCloudAccount(id); err != nil {
+	if err := store.DeleteCloudAccount(id); err != nil {
 		a.internalAPIError(w, err)
 		return
 	}
@@ -819,7 +821,7 @@ func (a *App) apiUsers(w http.ResponseWriter, r *http.Request) {
 	if apiRequireAdmin(w, r) == nil {
 		return
 	}
-	users, err := listUsers()
+	users, err := store.ListUsers()
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -828,7 +830,7 @@ func (a *App) apiUsers(w http.ResponseWriter, r *http.Request) {
 	for _, u := range users {
 		items = append(items, map[string]any{"username": u.Username, "role": u.Role})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "roles": Roles})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "roles": domain.Roles})
 }
 
 func (a *App) apiUserCreate(w http.ResponseWriter, r *http.Request) {
@@ -840,7 +842,7 @@ func (a *App) apiUserCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	if err := createUser(in.Username, in.Password, in.Role); err != nil {
+	if err := store.CreateUser(in.Username, in.Password, in.Role); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -890,9 +892,9 @@ func (a *App) apiImport(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row)
 	}
-	count, warnings, err := importCSV(rows, u.Username)
+	count, warnings, err := store.ImportCSV(rows, u.Username)
 	if err != nil {
-		var validation *ImportValidationError
+		var validation *domain.ImportValidationError
 		if errors.As(err, &validation) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": validation.Rows})
 			return

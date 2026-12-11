@@ -1,4 +1,4 @@
-package app
+package httpapi
 
 import (
 	"bytes"
@@ -11,6 +11,8 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"omnix/internal/domain"
+	"omnix/internal/store"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -34,9 +36,9 @@ type testEnv struct {
 
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
-	dbPath = filepath.Join(t.TempDir(), "test.db")
+	store.DBPath = filepath.Join(t.TempDir(), "test.db")
 	sessionSecret = "test-secret"
-	if err := initDB(); err != nil {
+	if err := store.InitDB(); err != nil {
 		t.Fatalf("initDB: %v", err)
 	}
 	for _, u := range [][3]string{
@@ -45,11 +47,11 @@ func newTestEnv(t *testing.T) *testEnv {
 		{"req", "reqpw", "requester"},
 		{"req2", "req2pw", "requester"},
 	} {
-		if err := createUser(u[0], u[1], u[2]); err != nil {
+		if err := store.CreateUser(u[0], u[1], u[2]); err != nil {
 			t.Fatalf("createUser %s: %v", u[0], err)
 		}
 	}
-	server := httptest.NewServer(newApp(nil, nil))
+	server := httptest.NewServer(NewApp(nil, nil))
 	t.Cleanup(server.Close)
 	return &testEnv{t: t, server: server, client: newClient(t)}
 }
@@ -194,7 +196,7 @@ func (e *testEnv) makeResource(name, status string) int64 {
 
 func onlyTicketID(t *testing.T) int64 {
 	t.Helper()
-	tickets, err := listTickets("", "", "")
+	tickets, err := store.ListTickets("", "", "")
 	if err != nil || len(tickets) != 1 {
 		t.Fatalf("tickets: %v %+v", err, tickets)
 	}
@@ -290,7 +292,7 @@ func TestCreateAndDuplicateName(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated || !strings.Contains(body, "名称与已有资源重复") {
 		t.Fatalf("duplicate name should warn but save: %d %s", resp.StatusCode, body)
 	}
-	rows, _ := listResources("", "", "", "", "all", "")
+	rows, _ := store.ListResources("", "", "", "", "all", "")
 	if len(rows) != 2 {
 		t.Fatalf("expected 2 resources, got %d", len(rows))
 	}
@@ -303,7 +305,7 @@ func TestMissingRequiredField(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "缺少必填字段") {
 		t.Fatalf("validation failed: %d %s", resp.StatusCode, body)
 	}
-	rows, _ := listResources("", "", "", "", "all", "")
+	rows, _ := store.ListResources("", "", "", "", "all", "")
 	if len(rows) != 0 {
 		t.Fatalf("expected no resources, got %d", len(rows))
 	}
@@ -345,7 +347,7 @@ func TestTemplateColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(records[0], ",") != strings.Join(Columns, ",") {
+	if strings.Join(records[0], ",") != strings.Join(domain.Columns, ",") {
 		t.Fatalf("header = %v", records[0])
 	}
 }
@@ -365,7 +367,7 @@ func TestImportValidAndAtomic(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "名称与已有资源重复") {
 		t.Fatalf("name dup should warn not fail: %d %s", resp.StatusCode, body)
 	}
-	rows, _ := listResources("", "", "", "", "all", "")
+	rows, _ := store.ListResources("", "", "", "", "all", "")
 	if len(rows) != 3 {
 		t.Fatalf("unexpected resources: %+v", rows)
 	}
@@ -375,7 +377,7 @@ func TestImportValidAndAtomic(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "云资源已存在") {
 		t.Fatalf("identity conflict not rejected: %d %s", resp.StatusCode, body)
 	}
-	rows, _ = listResources("", "", "", "", "all", "")
+	rows, _ = store.ListResources("", "", "", "", "all", "")
 	if len(rows) != 3 {
 		t.Fatalf("atomicity broken: %+v", rows)
 	}
@@ -403,12 +405,12 @@ func TestLogsRecordedAndSurviveDelete(t *testing.T) {
 	env := newTestEnv(t)
 	env.mustLogin("admin", "adminpw")
 	env.postJSON("/api/resources", resourcePayload("srv1", nil))
-	rows, _ := listResources("", "", "", "", "all", "")
+	rows, _ := store.ListResources("", "", "", "", "all", "")
 	id := rows[0].ID
 
 	env.putJSON("/api/resources/"+itoa(id), resourcePayload("srv1", map[string]any{"owner": "李四"}))
-	logs, _ := listLogs(id)
-	var update *Log
+	logs, _ := store.ListLogs(id)
+	var update *domain.Log
 	for i := range logs {
 		if logs[i].Action == "update" {
 			update = &logs[i]
@@ -423,10 +425,10 @@ func TestLogsRecordedAndSurviveDelete(t *testing.T) {
 	}
 
 	env.del("/api/resources/" + itoa(id))
-	if resource, _ := getResource(id); resource != nil {
+	if resource, _ := store.GetResource(id); resource != nil {
 		t.Fatal("resource not deleted")
 	}
-	logs, _ = listLogs(id)
+	logs, _ = store.ListLogs(id)
 	count := 0
 	for _, log := range logs {
 		if log.Action == "delete" {
@@ -458,7 +460,7 @@ func TestAdminCanCreateUser(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create user status = %d", resp.StatusCode)
 	}
-	user, err := getUser("alice")
+	user, err := store.GetUser("alice")
 	if err != nil || user == nil || user.Role != "ops" {
 		t.Fatalf("user not created: %+v %v", user, err)
 	}
@@ -483,7 +485,7 @@ func TestApplicationSubmitAndValidation(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("submit failed: %d %s", resp.StatusCode, body)
 	}
-	tickets, _ := listTickets("", "", "")
+	tickets, _ := store.ListTickets("", "", "")
 	if len(tickets) != 1 || tickets[0].Requester != "req" || tickets[0].Status != "待审批" {
 		t.Fatalf("unexpected ticket: %+v", tickets)
 	}
@@ -492,7 +494,7 @@ func TestApplicationSubmitAndValidation(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "缺少用途") {
 		t.Fatalf("validation failed: %d %s", resp.StatusCode, body)
 	}
-	if tickets, _ := listTickets("", "", ""); len(tickets) != 1 {
+	if tickets, _ := store.ListTickets("", "", ""); len(tickets) != 1 {
 		t.Fatalf("unexpected tickets: %d", len(tickets))
 	}
 }
@@ -534,7 +536,7 @@ func TestApproveStartFulfillFlow(t *testing.T) {
 	if resp, _ := env.postJSON("/api/tickets/"+itoa(id)+"/approve", map[string]any{}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("approve status = %d", resp.StatusCode)
 	}
-	if ticket, _ := getTicket(id); ticket.Status != "待处理" {
+	if ticket, _ := store.GetTicket(id); ticket.Status != "待处理" {
 		t.Fatalf("status = %s", ticket.Status)
 	}
 
@@ -542,20 +544,20 @@ func TestApproveStartFulfillFlow(t *testing.T) {
 	if resp, _ := env.postJSON("/api/tickets/"+itoa(id)+"/start", map[string]any{}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("start status = %d", resp.StatusCode)
 	}
-	if ticket, _ := getTicket(id); ticket.Status != "处理中" {
+	if ticket, _ := store.GetTicket(id); ticket.Status != "处理中" {
 		t.Fatalf("status = %s", ticket.Status)
 	}
 	if resp, _ := env.postJSON("/api/tickets/"+itoa(id)+"/fulfill", map[string]any{"resource_id": resourceID}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("fulfill status = %d", resp.StatusCode)
 	}
-	ticket, _ := getTicket(id)
+	ticket, _ := store.GetTicket(id)
 	if ticket.Status != "已完成" || !ticket.ResourceID.Valid || ticket.ResourceID.Int64 != resourceID {
 		t.Fatalf("unexpected ticket: %+v", ticket)
 	}
-	if resource, _ := getResource(resourceID); resource.Status != "在用" {
+	if resource, _ := store.GetResource(resourceID); resource.Status != "在用" {
 		t.Fatalf("resource status = %s", resource.Status)
 	}
-	logs, _ := listTicketLogs(id)
+	logs, _ := store.ListTicketLogs(id)
 	actions := map[string]bool{}
 	for _, log := range logs {
 		actions[log.Action] = true
@@ -583,10 +585,10 @@ func TestFulfillRejectsNonIdleResource(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "只能分配空闲资源") {
 		t.Fatalf("expected rejection: %d %s", resp.StatusCode, body)
 	}
-	if ticket, _ := getTicket(id); ticket.Status != "处理中" {
+	if ticket, _ := store.GetTicket(id); ticket.Status != "处理中" {
 		t.Fatalf("status = %s", ticket.Status)
 	}
-	if resource, _ := getResource(resourceID); resource.Status != "在用" {
+	if resource, _ := store.GetResource(resourceID); resource.Status != "在用" {
 		t.Fatalf("resource status = %s", resource.Status)
 	}
 }
@@ -605,7 +607,7 @@ func TestFulfillRejectsInvalidResourceID(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || (!strings.Contains(body, "无效资源ID") && !strings.Contains(body, "请求格式错误") && !strings.Contains(body, "资源不存在") && !strings.Contains(body, "请选择空闲资源")) {
 		t.Fatalf("expected invalid id error: %d %s", resp.StatusCode, body)
 	}
-	if ticket, _ := getTicket(id); ticket.Status != "处理中" {
+	if ticket, _ := store.GetTicket(id); ticket.Status != "处理中" {
 		t.Fatalf("status = %s", ticket.Status)
 	}
 }
@@ -620,7 +622,7 @@ func TestReleaseTicketFlow(t *testing.T) {
 		t.Fatalf("release status = %d %s", resp.StatusCode, body)
 	}
 	id := onlyTicketID(t)
-	ticket, _ := getTicket(id)
+	ticket, _ := store.GetTicket(id)
 	if ticket.Type != "回收" || ticket.Status != "待处理" {
 		t.Fatalf("unexpected ticket: %+v", ticket)
 	}
@@ -628,10 +630,10 @@ func TestReleaseTicketFlow(t *testing.T) {
 	env.mustLogin("ops", "opspw")
 	env.postJSON("/api/tickets/"+itoa(id)+"/start", map[string]any{})
 	env.postJSON("/api/tickets/"+itoa(id)+"/fulfill", map[string]any{})
-	if ticket, _ := getTicket(id); ticket.Status != "已完成" {
+	if ticket, _ := store.GetTicket(id); ticket.Status != "已完成" {
 		t.Fatalf("status = %s", ticket.Status)
 	}
-	if resource, _ := getResource(resourceID); resource.Status != "空闲" {
+	if resource, _ := store.GetResource(resourceID); resource.Status != "空闲" {
 		t.Fatalf("resource status = %s", resource.Status)
 	}
 }
@@ -644,7 +646,7 @@ func TestReleaseRejectsIdleResource(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "只有在用资源可回收") {
 		t.Fatalf("expected rejection: %d %s", resp.StatusCode, body)
 	}
-	if tickets, _ := listTickets("", "", ""); len(tickets) != 0 {
+	if tickets, _ := store.ListTickets("", "", ""); len(tickets) != 0 {
 		t.Fatalf("unexpected tickets: %d", len(tickets))
 	}
 }
@@ -669,10 +671,10 @@ func TestRequesterCanCancelOwn(t *testing.T) {
 	if resp, _ := env.postJSON("/api/tickets/"+itoa(id)+"/cancel", map[string]any{}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("cancel status = %d", resp.StatusCode)
 	}
-	if ticket, _ := getTicket(id); ticket.Status != "已取消" {
+	if ticket, _ := store.GetTicket(id); ticket.Status != "已取消" {
 		t.Fatalf("status = %s", ticket.Status)
 	}
-	logs, _ := listTicketLogs(id)
+	logs, _ := store.ListTicketLogs(id)
 	found := false
 	for _, log := range logs {
 		if log.Action == "cancel" {
@@ -703,17 +705,17 @@ func TestUserRoleMigration(t *testing.T) {
 	}
 	conn.Close()
 
-	dbPath = path
-	if err := initDB(); err != nil {
+	store.DBPath = path
+	if err := store.InitDB(); err != nil {
 		t.Fatal(err)
 	}
-	if err := createUser("r", "secret", "requester"); err != nil {
+	if err := store.CreateUser("r", "secret", "requester"); err != nil {
 		t.Fatalf("create requester after migration: %v", err)
 	}
-	if user, _ := getUser("r"); user == nil || user.Role != "requester" {
+	if user, _ := store.GetUser("r"); user == nil || user.Role != "requester" {
 		t.Fatalf("unexpected user: %+v", user)
 	}
-	if user, _ := getUser("a"); user == nil || user.Role != "admin" {
+	if user, _ := store.GetUser("a"); user == nil || user.Role != "admin" {
 		t.Fatalf("unexpected user: %+v", user)
 	}
 }
@@ -733,7 +735,7 @@ func TestCSRFMissingTokenRejected(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", resp.StatusCode)
 	}
-	rows, _ := listResources("", "", "", "", "all", "")
+	rows, _ := store.ListResources("", "", "", "", "all", "")
 	if len(rows) != 0 {
 		t.Fatalf("resource created despite CSRF rejection: %d", len(rows))
 	}
@@ -754,7 +756,7 @@ func TestCSRFWrongTokenRejected(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", resp.StatusCode)
 	}
-	if rows, _ := listResources("", "", "", "", "all", ""); len(rows) != 0 {
+	if rows, _ := store.ListResources("", "", "", "", "all", ""); len(rows) != 0 {
 		t.Fatal("resource created despite invalid CSRF token")
 	}
 }

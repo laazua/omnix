@@ -1,4 +1,4 @@
-package app
+package httpapi
 
 import (
 	"bytes"
@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"omnix/internal/cloud"
+	"omnix/internal/domain"
+	"omnix/internal/store"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,7 +23,7 @@ type App struct {
 	syncer  *cloud.Syncer
 }
 
-func newApp(actions []Action, syncer *cloud.Syncer) http.Handler {
+func NewApp(actions []Action, syncer *cloud.Syncer) http.Handler {
 	app := &App{actions: actions, syncer: syncer}
 	mux := http.NewServeMux()
 	// JSON API
@@ -66,7 +68,7 @@ func newApp(actions []Action, syncer *cloud.Syncer) http.Handler {
 }
 
 func (a *App) spaHandler() http.HandlerFunc {
-	dist := envOr("OMNIX_WEB_DIST", "web/dist")
+	dist := store.EnvOr("OMNIX_WEB_DIST", "web/dist")
 	return func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/action-callbacks/") {
 			http.NotFound(w, r)
@@ -106,19 +108,19 @@ func (a *App) authGuard(next http.Handler) http.Handler {
 	})
 }
 
-func currentUser(r *http.Request) *User {
+func currentUser(r *http.Request) *domain.User {
 	username, ok := parseSession(r)
 	if !ok {
 		return nil
 	}
-	user, err := getUser(username)
+	user, err := store.GetUser(username)
 	if err != nil {
 		return nil
 	}
 	return user
 }
 
-func isStaff(user *User) bool {
+func isStaff(user *domain.User) bool {
 	return user != nil && (user.Role == "admin" || user.Role == "ops")
 }
 
@@ -139,7 +141,7 @@ func (a *App) actionCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "无效状态", http.StatusBadRequest)
 		return
 	}
-	logRow, err := getActionLog(id)
+	logRow, err := store.GetActionLog(id)
 	if err != nil {
 		a.internalError(w, err)
 		return
@@ -148,7 +150,7 @@ func (a *App) actionCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "回调校验失败", http.StatusForbidden)
 		return
 	}
-	if err := updateActionLogStatus(id, status, reason); err != nil {
+	if err := store.UpdateActionLogStatus(id, status, reason); err != nil {
 		a.internalError(w, err)
 		return
 	}
@@ -164,7 +166,7 @@ func (a *App) importTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	var buf bytes.Buffer
 	writer := csv.NewWriter(&buf)
-	writer.Write(Columns)
+	writer.Write(domain.Columns)
 	writer.Write([]string{
 		"srv-example", "物理服务器", "IDC", "", "", "2C4G", "10.0.0.1", "",
 		"北京", "在用", "张三", "基础设施", "订单系统", "CC-01",
@@ -219,9 +221,9 @@ func (a *App) importUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row)
 	}
-	count, warnings, err := importCSV(rows, user.Username)
+	count, warnings, err := store.ImportCSV(rows, user.Username)
 	if err != nil {
-		var validation *ImportValidationError
+		var validation *domain.ImportValidationError
 		if errors.As(err, &validation) {
 			var msgs []string
 			for _, row := range validation.Rows {
@@ -244,7 +246,7 @@ func (a *App) exportCSV(w http.ResponseWriter, r *http.Request) {
 	if holding == "" {
 		holding = "current"
 	}
-	rows, err := listResources(
+	rows, err := store.ListResources(
 		query.Get("q"), query.Get("type"), query.Get("status"), query.Get("department"),
 		holding, query.Get("expiring"),
 	)
@@ -254,11 +256,11 @@ func (a *App) exportCSV(w http.ResponseWriter, r *http.Request) {
 	}
 	var buf bytes.Buffer
 	writer := csv.NewWriter(&buf)
-	writer.Write(Columns)
+	writer.Write(domain.Columns)
 	for _, row := range rows {
-		record := make([]string, 0, len(Columns))
-		for _, col := range Columns {
-			record = append(record, resourceColumn(row, col))
+		record := make([]string, 0, len(domain.Columns))
+		for _, col := range domain.Columns {
+			record = append(record, store.ResourceColumn(row, col))
 		}
 		writer.Write(record)
 	}

@@ -1,4 +1,4 @@
-package app
+package httpapi
 
 import (
 	"io"
@@ -6,6 +6,8 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"omnix/internal/domain"
+	"omnix/internal/store"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,7 +22,7 @@ func TestLoadActionsValid(t *testing.T) {
 	os.WriteFile(path, []byte(`{"actions":[
 		{"id":"a1","name":"打开控制台","resource_type":"云主机","provider":"阿里云","connector":"deeplink","url_template":"https://ecs.console.aliyun.com/{external_id}?region={region}"}
 	]}`), 0o600)
-	actions, err := loadActions(path)
+	actions, err := LoadActions(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +32,7 @@ func TestLoadActionsValid(t *testing.T) {
 }
 
 func TestLoadActionsMissingFile(t *testing.T) {
-	actions, err := loadActions("/tmp/no-such-actions.json")
+	actions, err := LoadActions("/tmp/no-such-actions.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +58,7 @@ func TestLoadActionsInvalid(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "actions.json")
 			os.WriteFile(path, []byte(tc.json), 0o600)
-			_, err := loadActions(path)
+			_, err := LoadActions(path)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err=%v want contains %q", err, tc.want)
 			}
@@ -70,12 +72,12 @@ func TestMatchActions(t *testing.T) {
 		{ID: "a2", Name: "通用", ResourceType: "云主机", Provider: "", Connector: "deeplink", URLTemplate: "https://b/{external_id}"},
 		{ID: "a3", Name: "DNS", ResourceType: "域名", Provider: "阿里云", Connector: "deeplink", URLTemplate: "https://c/{external_id}"},
 	}
-	r := Resource{Type: "云主机", Provider: "阿里云", ExternalID: "i-1"}
+	r := domain.Resource{Type: "云主机", Provider: "阿里云", ExternalID: "i-1"}
 	got := matchActions(actions, r)
 	if len(got) != 2 || got[0].ID != "a1" || got[1].ID != "a2" {
 		t.Fatalf("unexpected: %+v", got)
 	}
-	none := matchActions(actions, Resource{Type: "云主机", Provider: "腾讯云", ExternalID: "i-2"})
+	none := matchActions(actions, domain.Resource{Type: "云主机", Provider: "腾讯云", ExternalID: "i-2"})
 	if len(none) != 1 || none[0].ID != "a2" {
 		t.Fatalf("unexpected: %+v", none)
 	}
@@ -83,7 +85,7 @@ func TestMatchActions(t *testing.T) {
 
 func TestRenderActionURL(t *testing.T) {
 	a := Action{ID: "a1", Name: "n", ResourceType: "云主机", Connector: "deeplink", URLTemplate: "https://ecs.example.com/{external_id}?region={region}"}
-	url, err := renderActionURL(a, Resource{ExternalID: "i-123", Region: "cn-hangzhou"})
+	url, err := renderActionURL(a, domain.Resource{ExternalID: "i-123", Region: "cn-hangzhou"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +94,7 @@ func TestRenderActionURL(t *testing.T) {
 		t.Fatalf("got %q want %q", url, want)
 	}
 
-	_, err = renderActionURL(a, Resource{ExternalID: "", Region: "cn-hangzhou"})
+	_, err = renderActionURL(a, domain.Resource{ExternalID: "", Region: "cn-hangzhou"})
 	if err == nil || !strings.Contains(err.Error(), "external_id") {
 		t.Fatalf("err=%v", err)
 	}
@@ -101,13 +103,13 @@ func TestRenderActionURL(t *testing.T) {
 func TestActionLogWriteAndList(t *testing.T) {
 	_ = newTestEnv(t)
 	id := makeResourceDirect(t, "r1")
-	if err := addActionLog(id, "alice", "a1", "打开控制台", "阿里云", "deeplink", "https://x/1", "success", ""); err != nil {
+	if err := store.AddActionLog(id, "alice", "a1", "打开控制台", "阿里云", "deeplink", "https://x/1", "success", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := addActionLog(id, "alice", "a1", "打开控制台", "阿里云", "deeplink", "", "failed", "缺少字段: external_id"); err != nil {
+	if err := store.AddActionLog(id, "alice", "a1", "打开控制台", "阿里云", "deeplink", "", "failed", "缺少字段: external_id"); err != nil {
 		t.Fatal(err)
 	}
-	logs, err := listActionLogs(id)
+	logs, err := store.ListActionLogs(id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +126,7 @@ func TestActionLogWriteAndList(t *testing.T) {
 
 func makeResourceDirect(t *testing.T, name string) int64 {
 	t.Helper()
-	id, _, err := createResource(map[string]string{
+	id, _, err := store.CreateResource(map[string]string{
 		"name": name, "type": "云主机", "status": "在用", "owner": "o", "department": "d",
 		"provider": "阿里云", "external_id": "i-1", "region": "cn-hangzhou",
 	}, "admin")
@@ -149,7 +151,7 @@ func TestResourceActionSuccess(t *testing.T) {
 	if !strings.Contains(body, "https://ecs.example.com/i-123?region=cn-hz") {
 		t.Fatalf("body=%s", body)
 	}
-	logs, err := listActionLogs(rid)
+	logs, err := store.ListActionLogs(rid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +175,7 @@ func TestResourceActionMissingField(t *testing.T) {
 	if !strings.Contains(body, "external_id") {
 		t.Fatalf("body=%s", body)
 	}
-	logs, _ := listActionLogs(rid)
+	logs, _ := store.ListActionLogs(rid)
 	if len(logs) != 1 || logs[0].Status != "failed" || !strings.Contains(logs[0].Reason, "external_id") {
 		t.Fatalf("logs=%+v", logs)
 	}
@@ -195,7 +197,7 @@ func TestResourceActionIllegalTarget(t *testing.T) {
 	if strings.Contains(body, "javascript:") || !strings.Contains(body, "协议") {
 		t.Fatalf("body=%s", body)
 	}
-	logs, _ := listActionLogs(rid)
+	logs, _ := store.ListActionLogs(rid)
 	if len(logs) != 1 || logs[0].Status != "failed" || !strings.Contains(logs[0].Reason, "协议") {
 		t.Fatalf("logs=%+v", logs)
 	}
@@ -219,7 +221,7 @@ func TestResourceActionUnauthenticated(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("status=%d", resp.StatusCode)
 	}
-	logs, _ := listActionLogs(rid)
+	logs, _ := store.ListActionLogs(rid)
 	if len(logs) != 0 {
 		t.Fatalf("expected no audit, got %+v", logs)
 	}
@@ -227,9 +229,9 @@ func TestResourceActionUnauthenticated(t *testing.T) {
 
 func newTestEnvWithActions(t *testing.T, actions []Action) *testEnv {
 	t.Helper()
-	dbPath = filepath.Join(t.TempDir(), "test.db")
+	store.DBPath = filepath.Join(t.TempDir(), "test.db")
 	sessionSecret = "test-secret"
-	if err := initDB(); err != nil {
+	if err := store.InitDB(); err != nil {
 		t.Fatalf("initDB: %v", err)
 	}
 	for _, u := range [][3]string{
@@ -237,18 +239,18 @@ func newTestEnvWithActions(t *testing.T, actions []Action) *testEnv {
 		{"ops", "opspw", "ops"},
 		{"req", "reqpw", "requester"},
 	} {
-		if err := createUser(u[0], u[1], u[2]); err != nil {
+		if err := store.CreateUser(u[0], u[1], u[2]); err != nil {
 			t.Fatalf("createUser %s: %v", u[0], err)
 		}
 	}
-	server := httptest.NewServer(newApp(actions, nil))
+	server := httptest.NewServer(NewApp(actions, nil))
 	t.Cleanup(server.Close)
 	return &testEnv{t: t, server: server, client: newClient(t)}
 }
 
 func (e *testEnv) makeResourceWithProvider(name, status, provider, externalID, region string) int64 {
 	e.t.Helper()
-	id, _, err := createResource(map[string]string{
+	id, _, err := store.CreateResource(map[string]string{
 		"name": name, "type": "云主机", "status": status, "owner": "张三",
 		"department": "基础设施", "provider": provider, "external_id": externalID, "region": region,
 	}, "admin")
@@ -317,10 +319,10 @@ func TestResourceDetailShowsActionLogs(t *testing.T) {
 	}
 
 	// 有记录（成功 + 失败）
-	if err := addActionLog(rid, "admin", "ecs", "打开ECS", "阿里云", "deeplink", "https://ecs.example.com/i-1", "success", ""); err != nil {
+	if err := store.AddActionLog(rid, "admin", "ecs", "打开ECS", "阿里云", "deeplink", "https://ecs.example.com/i-1", "success", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := addActionLog(rid, "admin", "ecs", "打开ECS", "阿里云", "deeplink", "", "failed", "缺少字段: external_id"); err != nil {
+	if err := store.AddActionLog(rid, "admin", "ecs", "打开ECS", "阿里云", "deeplink", "", "failed", "缺少字段: external_id"); err != nil {
 		t.Fatal(err)
 	}
 	_, body = env.get("/api/resources/" + itoa(rid))
@@ -338,7 +340,7 @@ func TestLoadActionsWebhook(t *testing.T) {
 		{"id":"w1","name":"触发部署","resource_type":"云主机","provider":"","connector":"webhook","method":"POST","url_template":"https://ci.example.com/hook","headers":{"X-Token":"t"},"body_template":"{\"name\":\"{name}\"}"},
 		{"id":"d1","name":"打开控制台","resource_type":"云主机","provider":"","connector":"deeplink","url_template":"https://ecs.example.com/{external_id}"}
 	]}`), 0o600)
-	actions, err := loadActions(path)
+	actions, err := LoadActions(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +360,7 @@ func TestLoadActionsWebhookInvalid(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "actions.json")
 			os.WriteFile(path, []byte(tc.json), 0o600)
-			_, err := loadActions(path)
+			_, err := LoadActions(path)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err=%v want %q", err, tc.want)
 			}
@@ -368,7 +370,7 @@ func TestLoadActionsWebhookInvalid(t *testing.T) {
 
 func TestRenderWebhook(t *testing.T) {
 	a := Action{ID: "w1", Name: "n", ResourceType: "云主机", Connector: "webhook", Method: "post", URLTemplate: "https://ci.example.com/hook/{id}", Headers: map[string]string{"X-Name": "{name}"}, BodyTemplate: "{\"res\":\"{name}\"}"}
-	method, target, headers, body, err := renderWebhook(a, Resource{ID: 7, Name: "vm1"})
+	method, target, headers, body, err := renderWebhook(a, domain.Resource{ID: 7, Name: "vm1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +378,7 @@ func TestRenderWebhook(t *testing.T) {
 		t.Fatalf("got method=%s target=%s headers=%v body=%s", method, target, headers, body)
 	}
 
-	_, _, _, _, err = renderWebhook(Action{ID: "w2", Name: "n", ResourceType: "云主机", Connector: "webhook", URLTemplate: "https://ci.example.com/{external_id}"}, Resource{Name: "vm1"})
+	_, _, _, _, err = renderWebhook(Action{ID: "w2", Name: "n", ResourceType: "云主机", Connector: "webhook", URLTemplate: "https://ci.example.com/{external_id}"}, domain.Resource{Name: "vm1"})
 	if err == nil || !strings.Contains(err.Error(), "external_id") {
 		t.Fatalf("err=%v", err)
 	}
@@ -397,7 +399,7 @@ func TestExecuteWebhook(t *testing.T) {
 	defer srv.Close()
 	a := Action{ID: "w1", Name: "n", ResourceType: "云主机", Connector: "webhook", Method: "POST",
 		URLTemplate: srv.URL + "/hook/{id}", Headers: map[string]string{"X-Token": "sek"}, BodyTemplate: `{"name":"{name}"}`}
-	target, ok, summary := executeWebhook(a, Resource{ID: 9, Name: "vm1"})
+	target, ok, summary := executeWebhook(a, domain.Resource{ID: 9, Name: "vm1"})
 	if !ok || target != srv.URL+"/hook/9" || !strings.Contains(summary, "HTTP 201") || !strings.Contains(summary, "ok") {
 		t.Fatalf("ok=%v target=%q summary=%q", ok, target, summary)
 	}
@@ -408,13 +410,13 @@ func TestExecuteWebhook(t *testing.T) {
 		w.Write([]byte("boom"))
 	}))
 	defer bad.Close()
-	_, ok2, summary2 := executeWebhook(Action{ID: "w2", Name: "n", ResourceType: "云主机", Connector: "webhook", URLTemplate: bad.URL + "/x"}, Resource{})
+	_, ok2, summary2 := executeWebhook(Action{ID: "w2", Name: "n", ResourceType: "云主机", Connector: "webhook", URLTemplate: bad.URL + "/x"}, domain.Resource{})
 	if ok2 || !strings.Contains(summary2, "HTTP 500") || !strings.Contains(summary2, "boom") {
 		t.Fatalf("ok=%v summary=%q", ok2, summary2)
 	}
 
 	// request failure
-	_, ok3, summary3 := executeWebhook(Action{ID: "w3", Name: "n", ResourceType: "云主机", Connector: "webhook", URLTemplate: "http://127.0.0.1:1/x"}, Resource{})
+	_, ok3, summary3 := executeWebhook(Action{ID: "w3", Name: "n", ResourceType: "云主机", Connector: "webhook", URLTemplate: "http://127.0.0.1:1/x"}, domain.Resource{})
 	if ok3 || summary3 == "" {
 		t.Fatalf("ok=%v summary=%q", ok3, summary3)
 	}
@@ -441,9 +443,9 @@ func TestWebhookActionSuccess(t *testing.T) {
 	if !strings.Contains(body, "触发部署") || !strings.Contains(body, "已触发") {
 		t.Fatalf("body=%s", body)
 	}
-	var logs []ActionLog
+	var logs []domain.ActionLog
 	for i := 0; i < 20; i++ {
-		logs, _ = listActionLogs(rid)
+		logs, _ = store.ListActionLogs(rid)
 		if len(logs) == 1 && logs[0].Status != "running" {
 			break
 		}
@@ -478,9 +480,9 @@ func TestWebhookActionFailure(t *testing.T) {
 	if !strings.Contains(body, "已触发") {
 		t.Fatalf("body=%s", body)
 	}
-	var logs []ActionLog
+	var logs []domain.ActionLog
 	for i := 0; i < 20; i++ {
-		logs, _ = listActionLogs(rid)
+		logs, _ = store.ListActionLogs(rid)
 		if len(logs) == 1 && logs[0].Status != "running" {
 			break
 		}
@@ -509,7 +511,7 @@ func TestWebhookActionIllegalTarget(t *testing.T) {
 	if !strings.Contains(body, "协议不允许") {
 		t.Fatalf("body=%s", body)
 	}
-	logs, _ := listActionLogs(rid)
+	logs, _ := store.ListActionLogs(rid)
 	if len(logs) != 1 || logs[0].Status != "failed" {
 		t.Fatalf("logs=%+v", logs)
 	}
@@ -537,7 +539,7 @@ func TestWebhookActionUnauthenticated(t *testing.T) {
 	if resp2.StatusCode != http.StatusUnauthorized && resp2.StatusCode != http.StatusForbidden {
 		t.Fatalf("status=%d", resp2.StatusCode)
 	}
-	logs, _ := listActionLogs(rid)
+	logs, _ := store.ListActionLogs(rid)
 	if len(logs) != 0 {
 		t.Fatalf("logs=%+v", logs)
 	}
@@ -545,12 +547,12 @@ func TestWebhookActionUnauthenticated(t *testing.T) {
 
 func TestWebhookCallback(t *testing.T) {
 	setupSyncTestDB(t)
-	id, token, err := insertActionLog(1, "admin", "deploy", "触发部署", "阿里云", "webhook", "http://example.com", "running", "执行中", "tok123")
+	id, token, err := store.InsertActionLog(1, "admin", "deploy", "触发部署", "阿里云", "webhook", "http://example.com", "running", "执行中", "tok123")
 	if err != nil || id == 0 || token != "tok123" {
 		t.Fatalf("id=%d token=%q err=%v", id, token, err)
 	}
 	// build a server just for routing
-	srv := httptest.NewServer(newApp(nil, nil))
+	srv := httptest.NewServer(NewApp(nil, nil))
 	defer srv.Close()
 
 	// bad token
@@ -582,7 +584,7 @@ func TestWebhookCallback(t *testing.T) {
 	if resp3.StatusCode != http.StatusOK {
 		t.Fatalf("status=%d", resp3.StatusCode)
 	}
-	logRow, err := getActionLog(id)
+	logRow, err := store.GetActionLog(id)
 	if err != nil || logRow == nil {
 		t.Fatalf("row=%v err=%v", logRow, err)
 	}
@@ -595,11 +597,11 @@ func TestActionCallbackVisibleInDetail(t *testing.T) {
 	env := newTestEnvWithActions(t, nil)
 	env.login("admin", "adminpw")
 	rid := env.makeResourceWithProvider("vm-cb", "在用", "阿里云", "i-cb", "cn")
-	id, _, err := insertActionLog(rid, "admin", "w1", "测试动作", "阿里云", "webhook", "", "running", "执行中", "tok999")
+	id, _, err := store.InsertActionLog(rid, "admin", "w1", "测试动作", "阿里云", "webhook", "", "running", "执行中", "tok999")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := updateActionLogStatus(id, "success", "回写完成"); err != nil {
+	if err := store.UpdateActionLogStatus(id, "success", "回写完成"); err != nil {
 		t.Fatal(err)
 	}
 	resp, body := env.get("/api/resources/" + itoa(rid))

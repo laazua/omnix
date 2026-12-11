@@ -1,8 +1,10 @@
-package app
+package httpapi
 
 import (
 	"context"
 	"omnix/internal/cloud"
+	"omnix/internal/domain"
+	"omnix/internal/store"
 	"os"
 	"testing"
 )
@@ -10,14 +12,14 @@ import (
 func TestCloudAccountEncryptRoundTrip(t *testing.T) {
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "test-key")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	ct, nonce, err := encryptSecret("secret-123")
+	ct, nonce, err := store.EncryptSecret("secret-123")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ct == "" || nonce == "" {
 		t.Fatal("empty cipher")
 	}
-	plain, err := decryptSecret(ct, nonce)
+	plain, err := store.DecryptSecret(ct, nonce)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,18 +30,18 @@ func TestCloudAccountEncryptRoundTrip(t *testing.T) {
 
 func TestCloudAccountEncryptNeedsKey(t *testing.T) {
 	os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	_, _, err := encryptSecret("x")
+	_, _, err := store.EncryptSecret("x")
 	if err == nil {
 		t.Fatal("expected error")
 	}
 }
 
 func TestMaskAccessKey(t *testing.T) {
-	if maskAccessKey("AKIA12345678") != "****5678" {
-		t.Fatalf("mask=%s", maskAccessKey("AKIA12345678"))
+	if store.MaskAccessKey("AKIA12345678") != "****5678" {
+		t.Fatalf("mask=%s", store.MaskAccessKey("AKIA12345678"))
 	}
-	if maskAccessKey("short") != "****" {
-		t.Fatalf("mask=%s", maskAccessKey("short"))
+	if store.MaskAccessKey("short") != "****" {
+		t.Fatalf("mask=%s", store.MaskAccessKey("short"))
 	}
 }
 
@@ -47,37 +49,37 @@ func TestCloudAccountCRUDAndMask(t *testing.T) {
 	setupSyncTestDB(t)
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	id, err := createCloudAccount("a1", "aliyun", "AKIA12345678", "secret", []string{"cn-hangzhou"}, true)
+	id, err := store.CreateCloudAccount("a1", "aliyun", "AKIA12345678", "secret", []string{"cn-hangzhou"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	items, _ := listCloudAccounts()
+	items, _ := store.ListCloudAccounts()
 	if len(items) != 1 || items[0].SecretMask != "****5678" || !items[0].HasSecret {
 		t.Fatalf("items=%+v", items)
 	}
-	got, _ := getCloudAccount(id)
+	got, _ := store.GetCloudAccount(id)
 	if got == nil || got.Name != "a1" || got.Provider != "aliyun" {
 		t.Fatalf("got=%+v", got)
 	}
-	if _, err := createCloudAccount("a1", "aliyun", "AK", "s", []string{"r"}, true); err == nil {
+	if _, err := store.CreateCloudAccount("a1", "aliyun", "AK", "s", []string{"r"}, true); err == nil {
 		t.Fatal("expected dup error")
 	}
-	_, err = updateCloudAccount(id, "a2", "aliyun", "AKIA99999999", "", []string{"cn-beijing"}, false)
+	_, err = store.UpdateCloudAccount(id, "a2", "aliyun", "AKIA99999999", "", []string{"cn-beijing"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _ = getCloudAccount(id)
+	got, _ = store.GetCloudAccount(id)
 	if got.Name != "a2" || got.Enabled || got.Regions[0] != "cn-beijing" {
 		t.Fatalf("got=%+v", got)
 	}
-	sec, err := getCloudAccountSecret(id)
+	sec, err := store.GetCloudAccountSecret(id)
 	if err != nil || sec != "secret" {
 		t.Fatalf("sec=%q err=%v", sec, err)
 	}
-	if err := deleteCloudAccount(id); err != nil {
+	if err := store.DeleteCloudAccount(id); err != nil {
 		t.Fatal(err)
 	}
-	items, _ = listCloudAccounts()
+	items, _ = store.ListCloudAccounts()
 	if len(items) != 0 {
 		t.Fatalf("items=%+v", items)
 	}
@@ -99,7 +101,7 @@ func TestProviderRegistry(t *testing.T) {
 
 func TestDiscoverUnknownProvider(t *testing.T) {
 	reg := cloud.DefaultProviderRegistry()
-	_, errs := cloud.DiscoverAccountInstances(context.Background(), reg, CloudAccount{Provider: "gcp", Regions: []string{"r1"}})
+	_, errs := cloud.DiscoverAccountInstances(context.Background(), reg, domain.CloudAccount{Provider: "gcp", Regions: []string{"r1"}})
 	if len(errs) == 0 {
 		t.Fatal("expected errs")
 	}

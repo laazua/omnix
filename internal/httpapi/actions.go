@@ -1,4 +1,4 @@
-package app
+package httpapi
 
 import (
 	"bytes"
@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"omnix/internal/domain"
+	"omnix/internal/store"
 	"os"
 	"regexp"
 	"sort"
@@ -15,15 +17,15 @@ import (
 	"time"
 )
 
-var actionFields = map[string]func(Resource) string{
-	"id":          func(r Resource) string { return strconv.FormatInt(r.ID, 10) },
-	"name":        func(r Resource) string { return r.Name },
-	"type":        func(r Resource) string { return r.Type },
-	"provider":    func(r Resource) string { return r.Provider },
-	"external_id": func(r Resource) string { return r.ExternalID },
-	"region":      func(r Resource) string { return r.Region },
-	"ip":          func(r Resource) string { return r.IP },
-	"private_ip":  func(r Resource) string { return r.PrivateIP },
+var actionFields = map[string]func(domain.Resource) string{
+	"id":          func(r domain.Resource) string { return strconv.FormatInt(r.ID, 10) },
+	"name":        func(r domain.Resource) string { return r.Name },
+	"type":        func(r domain.Resource) string { return r.Type },
+	"provider":    func(r domain.Resource) string { return r.Provider },
+	"external_id": func(r domain.Resource) string { return r.ExternalID },
+	"region":      func(r domain.Resource) string { return r.Region },
+	"ip":          func(r domain.Resource) string { return r.IP },
+	"private_ip":  func(r domain.Resource) string { return r.PrivateIP },
 }
 
 var placeholderRe = regexp.MustCompile(`\{([a-z_]+)\}`)
@@ -45,7 +47,7 @@ type ActionsConfig struct {
 	Actions []Action `json:"actions"`
 }
 
-func loadActions(path string) ([]Action, error) {
+func LoadActions(path string) ([]Action, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -143,7 +145,7 @@ func validateTargetURL(raw string) error {
 	return nil
 }
 
-func matchActions(actions []Action, r Resource) []Action {
+func matchActions(actions []Action, r domain.Resource) []Action {
 	var out []Action
 	for _, a := range actions {
 		if a.ResourceType != r.Type {
@@ -157,7 +159,7 @@ func matchActions(actions []Action, r Resource) []Action {
 	return out
 }
 
-func renderTemplateValue(tmpl string, r Resource) (string, error) {
+func renderTemplateValue(tmpl string, r domain.Resource) (string, error) {
 	var missing []string
 	rendered := renderWith(tmpl, func(name string) string {
 		value := actionFields[name](r)
@@ -174,7 +176,7 @@ func renderTemplateValue(tmpl string, r Resource) (string, error) {
 	return rendered, nil
 }
 
-func renderActionURL(a Action, r Resource) (string, error) {
+func renderActionURL(a Action, r domain.Resource) (string, error) {
 	rendered, err := renderTemplateValue(a.URLTemplate, r)
 	if err != nil {
 		return "", err
@@ -185,7 +187,7 @@ func renderActionURL(a Action, r Resource) (string, error) {
 	return rendered, nil
 }
 
-func renderWebhook(a Action, r Resource) (method, target string, headers map[string]string, body string, err error) {
+func renderWebhook(a Action, r domain.Resource) (method, target string, headers map[string]string, body string, err error) {
 	target, err = renderActionURL(a, r)
 	if err != nil {
 		return "", "", nil, "", err
@@ -209,16 +211,16 @@ func renderWebhook(a Action, r Resource) (method, target string, headers map[str
 	return method, target, headers, body, nil
 }
 
-func runWebhookAction(logID int64, a Action, r Resource) {
+func runWebhookAction(logID int64, a Action, r domain.Resource) {
 	_, ok, summary := executeWebhook(a, r)
 	status := "failed"
 	if ok {
 		status = "success"
 	}
-	_ = updateActionLogStatus(logID, status, summary)
+	_ = store.UpdateActionLogStatus(logID, status, summary)
 }
 
-func executeWebhook(a Action, r Resource) (target string, ok bool, summary string) {
+func executeWebhook(a Action, r domain.Resource) (target string, ok bool, summary string) {
 	method, target, headers, body, err := renderWebhook(a, r)
 	if err != nil {
 		return target, false, err.Error()
