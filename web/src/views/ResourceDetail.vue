@@ -54,6 +54,9 @@ onMounted(async()=>{ await load(); if(route.query.flash) flash.value=String(rout
       <tr><th>IP</th><td>{{r.ip||'—'}}</td><th>内网IP</th><td>{{r.private_ip||'—'}}</td></tr>
       <tr><th>规格</th><td>{{r.spec||'—'}}</td><th>地域</th><td>{{r.region||'—'}}</td></tr>
       <tr><th>云厂商</th><td>{{r.provider||'—'}}</td><th>实例ID</th><td>{{r.external_id||'—'}}</td></tr>
+      <tr><th>云账号ID</th><td>{{r.cloud_account_id ?? '—'}}</td><th>退出持有</th><td>{{r.released_at||'—'}}</td></tr>
+      <tr><th>购买日期</th><td>{{r.purchased_on||'—'}}</td><th>到期日期</th><td>{{r.expires_on||'—'}}</td></tr>
+      <tr><th>计费周期</th><td>{{r.billing_cycle||'—'}}</td><th>成本</th><td>{{r.cost_amount ? (r.cost_amount+' '+(r.currency||'CNY')) : '—'}}</td></tr>
       <tr><th>标签</th><td colspan="3"><span v-for="t in tags()" :key="t" class="tag">{{t}}</span></td></tr>
       <tr><th>备注</th><td colspan="3">{{r.notes||'—'}}</td></tr>
     </tbody>

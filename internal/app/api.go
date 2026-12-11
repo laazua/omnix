@@ -115,10 +115,13 @@ func parseIDParam(w http.ResponseWriter, r *http.Request) (int64, bool) {
 func resourceToMap(r Resource) map[string]any {
 	return map[string]any{
 		"id": r.ID, "name": r.Name, "type": r.Type, "provider": r.Provider,
-		"external_id": r.ExternalID, "spec": r.Spec, "ip": r.IP, "private_ip": r.PrivateIP,
+		"external_id": r.ExternalID, "cloud_account_id": r.CloudAccountIDValue(),
+		"spec": r.Spec, "ip": r.IP, "private_ip": r.PrivateIP,
 		"region": r.Region, "status": r.Status, "owner": r.Owner, "department": r.Department,
-		"business_system": r.BusinessSystem, "cost_center": r.CostCenter, "tags": r.Tags,
-		"notes": r.Notes, "created_at": r.CreatedAt, "updated_at": r.UpdatedAt,
+		"business_system": r.BusinessSystem, "cost_center": r.CostCenter,
+		"purchased_on": r.PurchasedOn, "expires_on": r.ExpiresOn, "billing_cycle": r.BillingCycle,
+		"cost_amount": r.CostAmount, "currency": r.Currency, "released_at": r.ReleasedAt,
+		"tags": r.Tags, "notes": r.Notes, "created_at": r.CreatedAt, "updated_at": r.UpdatedAt,
 	}
 }
 
@@ -126,20 +129,34 @@ func (a *App) apiResources(w http.ResponseWriter, r *http.Request) {
 	if apiRequireLogin(w, r) == nil {
 		return
 	}
-	q := r.URL.Query()
-	rows, err := listResources(q.Get("q"), q.Get("type"), q.Get("status"), q.Get("department"))
+	q := r.URL.Query().Get("q")
+	rtype := r.URL.Query().Get("type")
+	status := r.URL.Query().Get("status")
+	department := r.URL.Query().Get("department")
+	holding := r.URL.Query().Get("holding")
+	if holding == "" {
+		holding = "current"
+	}
+	expiring := r.URL.Query().Get("expiring")
+	resources, err := listResources(q, rtype, status, department, holding, expiring)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
 	}
-	deps, err := listDepartments()
+	if resources == nil {
+		resources = []Resource{}
+	}
+	departments, err := listDepartments()
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
 	}
-	items := make([]map[string]any, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, resourceToMap(row))
+	if departments == nil {
+		departments = []string{}
+	}
+	out := make([]map[string]any, 0, len(resources))
+	for _, rr := range resources {
+		out = append(out, resourceToMap(rr))
 	}
 	var syncStatus any
 	var hasSync bool
@@ -150,7 +167,10 @@ func (a *App) apiResources(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"items": items, "types": Types, "statuses": Statuses, "departments": deps,
+		"items": out, "resources": out, "departments": departments,
+		"types": Types, "statuses": Statuses, "billing_cycles": BillingCycles,
+		"q": q, "type": rtype, "status": status, "department": department,
+		"holding": holding, "expiring": expiring,
 		"syncStatus": syncStatus, "hasSyncStatus": hasSync,
 	})
 }
@@ -187,7 +207,7 @@ func (a *App) apiResourceCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := stringMapFromAny(raw)
-	id, err := createResource(in, u.Username)
+	id, warnings, err := createResource(in, u.Username)
 	if err != nil {
 		var ve *ValidationError
 		if errors.As(err, &ve) {
@@ -197,7 +217,7 @@ func (a *App) apiResourceCreate(w http.ResponseWriter, r *http.Request) {
 		a.internalAPIError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "warnings": warnings})
 }
 
 func (a *App) apiResourceDetail(w http.ResponseWriter, r *http.Request) {
@@ -260,7 +280,7 @@ func (a *App) apiResourceUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := stringMapFromAny(raw)
-	changes, err := updateResource(id, in, u.Username)
+	changes, warnings, err := updateResource(id, in, u.Username)
 	if err != nil {
 		var ve *ValidationError
 		if errors.As(err, &ve) {
@@ -270,15 +290,11 @@ func (a *App) apiResourceUpdate(w http.ResponseWriter, r *http.Request) {
 		a.internalAPIError(w, err)
 		return
 	}
-	if changes == nil {
-		// could be not found
-		res, _ := getResource(id)
-		if res == nil {
-			writeAPIError(w, http.StatusNotFound, "资源不存在")
-			return
-		}
+	if changes == nil && warnings == nil {
+		writeAPIError(w, http.StatusNotFound, "不存在")
+		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "warnings": warnings})
 }
 
 func (a *App) apiResourceDelete(w http.ResponseWriter, r *http.Request) {
@@ -541,7 +557,7 @@ func (a *App) apiTicketDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	cand := []map[string]any{}
 	if t.Type == "申请" && t.Status == "处理中" && u.Role != "requester" {
-		candidates, _ := listResources("", "", "空闲", "")
+		candidates, _ := listResources("", "", "空闲", "", "current", "")
 		for _, c := range candidates {
 			cand = append(cand, resourceToMap(c))
 		}
@@ -729,7 +745,7 @@ func (a *App) apiImport(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row)
 	}
-	count, err := importCSV(rows, u.Username)
+	count, warnings, err := importCSV(rows, u.Username)
 	if err != nil {
 		var validation *ImportValidationError
 		if errors.As(err, &validation) {
@@ -739,5 +755,5 @@ func (a *App) apiImport(w http.ResponseWriter, r *http.Request) {
 		a.internalAPIError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": count})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": count, "warnings": warnings})
 }

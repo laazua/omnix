@@ -25,11 +25,12 @@ var (
 	Roles          = []string{"admin", "ops", "requester"}
 	TicketTypes    = []string{"申请", "回收"}
 	TicketStatuses = []string{"待审批", "已驳回", "待处理", "处理中", "已完成", "已取消"}
+	BillingCycles  = []string{"", "月付", "年付", "按量", "一次性"}
 	Required       = []string{"name", "type", "status", "owner", "department"}
 	Columns        = []string{
-		"name", "type", "provider", "external_id", "spec", "ip", "private_ip",
+		"name", "type", "provider", "external_id", "cloud_account_id", "spec", "ip", "private_ip",
 		"region", "status", "owner", "department", "business_system",
-		"cost_center", "tags", "notes",
+		"cost_center", "purchased_on", "expires_on", "billing_cycle", "cost_amount", "currency", "released_at", "tags", "notes",
 	}
 )
 
@@ -51,10 +52,11 @@ CREATE TABLE IF NOT EXISTS user (
 );
 CREATE TABLE IF NOT EXISTS resource (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
   type TEXT NOT NULL,
   provider TEXT NOT NULL DEFAULT '',
   external_id TEXT NOT NULL DEFAULT '',
+  cloud_account_id INTEGER,
   spec TEXT NOT NULL DEFAULT '',
   ip TEXT NOT NULL DEFAULT '',
   private_ip TEXT NOT NULL DEFAULT '',
@@ -64,11 +66,20 @@ CREATE TABLE IF NOT EXISTS resource (
   department TEXT NOT NULL,
   business_system TEXT NOT NULL DEFAULT '',
   cost_center TEXT NOT NULL DEFAULT '',
+  purchased_on TEXT NOT NULL DEFAULT '',
+  expires_on TEXT NOT NULL DEFAULT '',
+  billing_cycle TEXT NOT NULL DEFAULT '',
+  cost_amount TEXT NOT NULL DEFAULT '',
+  currency TEXT NOT NULL DEFAULT 'CNY',
+  released_at TEXT NOT NULL DEFAULT '',
   tags TEXT NOT NULL DEFAULT '[]',
   notes TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_resource_cloud_identity
+  ON resource(IFNULL(cloud_account_id, 0), external_id)
+  WHERE external_id <> '';
 CREATE TABLE IF NOT EXISTS resource_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   resource_id INTEGER NOT NULL,
@@ -153,6 +164,7 @@ type Resource struct {
 	Type           string
 	Provider       string
 	ExternalID     string
+	CloudAccountID sql.NullInt64
 	Spec           string
 	IP             string
 	PrivateIP      string
@@ -162,10 +174,30 @@ type Resource struct {
 	Department     string
 	BusinessSystem string
 	CostCenter     string
+	PurchasedOn    string
+	ExpiresOn      string
+	BillingCycle   string
+	CostAmount     string
+	Currency       string
+	ReleasedAt     string
 	Tags           string
 	Notes          string
 	CreatedAt      string
 	UpdatedAt      string
+}
+
+func (r Resource) CloudAccountIDValue() any {
+	if r.CloudAccountID.Valid {
+		return r.CloudAccountID.Int64
+	}
+	return nil
+}
+
+func (r Resource) CloudAccountIDString() string {
+	if r.CloudAccountID.Valid {
+		return strconv.FormatInt(r.CloudAccountID.Int64, 10)
+	}
+	return ""
 }
 
 func (r Resource) TagsList() []string {
@@ -279,7 +311,71 @@ func initDB() error {
 	if err := migrateUserRole(db); err != nil {
 		return err
 	}
-	return migrateActionLog(db)
+	if err := migrateActionLog(db); err != nil {
+		return err
+	}
+	return migrateResourceTable(db)
+}
+
+func migrateResourceTable(db *sql.DB) error {
+	var ddl string
+	err := db.QueryRow("SELECT sql FROM sqlite_master WHERE type='table' AND name='resource'").Scan(&ddl)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// 已是新结构（无 name UNIQUE 且含 released_at）则只确保索引存在。
+	if !strings.Contains(strings.ToUpper(ddl), "NAME TEXT NOT NULL UNIQUE") && strings.Contains(ddl, "released_at") {
+		_, err = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_resource_cloud_identity ON resource(IFNULL(cloud_account_id, 0), external_id) WHERE external_id <> ''`)
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	stmts := []string{
+		`ALTER TABLE resource RENAME TO resource_old`,
+		`CREATE TABLE resource (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT '',
+  external_id TEXT NOT NULL DEFAULT '',
+  cloud_account_id INTEGER,
+  spec TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '',
+  private_ip TEXT NOT NULL DEFAULT '',
+  region TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  department TEXT NOT NULL,
+  business_system TEXT NOT NULL DEFAULT '',
+  cost_center TEXT NOT NULL DEFAULT '',
+  purchased_on TEXT NOT NULL DEFAULT '',
+  expires_on TEXT NOT NULL DEFAULT '',
+  billing_cycle TEXT NOT NULL DEFAULT '',
+  cost_amount TEXT NOT NULL DEFAULT '',
+  currency TEXT NOT NULL DEFAULT 'CNY',
+  released_at TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '[]',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)`,
+		`INSERT INTO resource (id, name, type, provider, external_id, cloud_account_id, spec, ip, private_ip, region, status, owner, department, business_system, cost_center, purchased_on, expires_on, billing_cycle, cost_amount, currency, released_at, tags, notes, created_at, updated_at)
+SELECT id, name, type, provider, external_id, NULL, spec, ip, private_ip, region, status, owner, department, business_system, cost_center, '', '', '', '', 'CNY', '', COALESCE(tags,'[]'), COALESCE(notes,''), created_at, updated_at FROM resource_old`,
+		`DROP TABLE resource_old`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_resource_cloud_identity ON resource(IFNULL(cloud_account_id, 0), external_id) WHERE external_id <> ''`,
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func migrateActionLog(db *sql.DB) error {
@@ -485,6 +581,15 @@ func clean(data map[string]string) map[string]string {
 	} else if tags == "" {
 		out["tags"] = "[]"
 	}
+	if out["currency"] == "" {
+		out["currency"] = "CNY"
+	}
+	out["currency"] = strings.ToUpper(out["currency"])
+	out["cloud_account_id"] = strings.TrimSpace(out["cloud_account_id"])
+	out["cost_amount"] = strings.TrimSpace(out["cost_amount"])
+	out["purchased_on"] = strings.TrimSpace(out["purchased_on"])
+	out["expires_on"] = strings.TrimSpace(out["expires_on"])
+	out["released_at"] = strings.TrimSpace(out["released_at"])
 	return out
 }
 
@@ -501,11 +606,64 @@ func validate(data map[string]string) []string {
 	if s := data["status"]; s != "" && !contains(Statuses, s) {
 		errors = append(errors, "状态无效: "+s)
 	}
+	if b := data["billing_cycle"]; b != "" && !contains(BillingCycles, b) {
+		errors = append(errors, "计费周期无效: "+b)
+	}
+	for _, f := range []string{"purchased_on", "expires_on"} {
+		if v := data[f]; v != "" && !isValidDate(v) {
+			errors = append(errors, "日期格式无效: "+f)
+		}
+	}
+	if v := data["released_at"]; v != "" && !isValidDateTime(v) {
+		errors = append(errors, "日期格式无效: released_at")
+	}
+	if v := data["cost_amount"]; v != "" && !isValidAmount(v) {
+		errors = append(errors, "金额格式无效: cost_amount")
+	}
+	if v := data["cloud_account_id"]; v != "" {
+		if _, err := strconv.ParseInt(v, 10, 64); err != nil {
+			errors = append(errors, "cloud_account_id 格式无效")
+		}
+	}
 	return errors
 }
 
-const resourceSelect = `SELECT id, name, type, provider, external_id, spec, ip, private_ip,
-	region, status, owner, department, business_system, cost_center, tags, notes,
+func isValidDate(v string) bool {
+	_, err := time.Parse("2006-01-02", v)
+	return err == nil
+}
+
+func isValidDateTime(v string) bool {
+	if _, err := time.Parse(time.RFC3339, v); err == nil {
+		return true
+	}
+	_, err := time.Parse("2006-01-02", v)
+	return err == nil
+}
+
+func isValidAmount(v string) bool {
+	if v == "" {
+		return true
+	}
+	// allow plain decimal like 123 or 123.45
+	dot := false
+	for i, r := range v {
+		if r == '.' {
+			if dot || i == 0 || i == len(v)-1 {
+				return false
+			}
+			dot = true
+			continue
+		}
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return v != "."
+}
+
+const resourceSelect = `SELECT id, name, type, provider, external_id, cloud_account_id, spec, ip, private_ip,
+	region, status, owner, department, business_system, cost_center, purchased_on, expires_on, billing_cycle, cost_amount, currency, released_at, tags, notes,
 	created_at, updated_at FROM resource`
 
 type rowScanner interface {
@@ -515,9 +673,9 @@ type rowScanner interface {
 func scanResource(s rowScanner) (Resource, error) {
 	var r Resource
 	err := s.Scan(
-		&r.ID, &r.Name, &r.Type, &r.Provider, &r.ExternalID, &r.Spec, &r.IP,
+		&r.ID, &r.Name, &r.Type, &r.Provider, &r.ExternalID, &r.CloudAccountID, &r.Spec, &r.IP,
 		&r.PrivateIP, &r.Region, &r.Status, &r.Owner, &r.Department,
-		&r.BusinessSystem, &r.CostCenter, &r.Tags, &r.Notes,
+		&r.BusinessSystem, &r.CostCenter, &r.PurchasedOn, &r.ExpiresOn, &r.BillingCycle, &r.CostAmount, &r.Currency, &r.ReleasedAt, &r.Tags, &r.Notes,
 		&r.CreatedAt, &r.UpdatedAt,
 	)
 	return r, err
@@ -539,13 +697,33 @@ func addLog(tx *sql.Tx, resourceID int64, actor, action string, changes map[stri
 	return err
 }
 
+func resourceValue(col string, data map[string]string) any {
+	v := data[col]
+	if col == "cloud_account_id" {
+		if v == "" {
+			return nil
+		}
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return nil
+		}
+		return n
+	}
+	return v
+}
+
+func resourceValues(data map[string]string) []any {
+	values := make([]any, 0, len(Columns))
+	for _, col := range Columns {
+		values = append(values, resourceValue(col, data))
+	}
+	return values
+}
+
 func insertResource(tx *sql.Tx, data map[string]string, actor string) (int64, error) {
 	cols := append(append([]string{}, Columns...), "created_at", "updated_at")
 	timestamp := now()
-	values := make([]any, 0, len(cols))
-	for _, col := range Columns {
-		values = append(values, data[col])
-	}
+	values := resourceValues(data)
 	values = append(values, timestamp, timestamp)
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",")
 	result, err := tx.Exec(
@@ -553,10 +731,7 @@ func insertResource(tx *sql.Tx, data map[string]string, actor string) (int64, er
 		values...,
 	)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
-			return 0, validationError("名称已存在: " + data["name"])
-		}
-		return 0, err
+		return 0, mapResourceWriteError(err, data)
 	}
 	id, err := result.LastInsertId()
 	if err != nil {
@@ -574,50 +749,89 @@ func insertResource(tx *sql.Tx, data map[string]string, actor string) (int64, er
 	return id, nil
 }
 
-func createResource(data map[string]string, actor string) (int64, error) {
+func isResourceIdentityConflict(err error, data map[string]string) bool {
+	if err == nil || !strings.Contains(err.Error(), "UNIQUE") {
+		return false
+	}
+	return strings.TrimSpace(data["external_id"]) != ""
+}
+
+func mapResourceWriteError(err error, data map[string]string) error {
+	if isResourceIdentityConflict(err, data) {
+		return validationError("云资源已存在: " + data["external_id"])
+	}
+	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+		return validationError("名称已存在: " + data["name"])
+	}
+	return err
+}
+
+func nameWarningsTx(tx *sql.Tx, name string, excludeID int64) ([]string, error) {
+	var count int
+	err := tx.QueryRow("SELECT COUNT(1) FROM resource WHERE name = ? AND id <> ?", name, excludeID).Scan(&count)
+	if err != nil {
+		return nil, err
+	}
+	if count > 0 {
+		return []string{"名称与已有资源重复: " + name}, nil
+	}
+	return nil, nil
+}
+
+func createResource(data map[string]string, actor string) (int64, []string, error) {
 	cleaned := clean(data)
 	if messages := validate(cleaned); len(messages) > 0 {
-		return 0, &ValidationError{Messages: messages}
+		return 0, nil, &ValidationError{Messages: messages}
 	}
 	db, err := open()
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer db.Close()
 	tx, err := db.Begin()
 	if err != nil {
-		return 0, err
+		return 0, nil, err
+	}
+	warnings, err := nameWarningsTx(tx, cleaned["name"], 0)
+	if err != nil {
+		tx.Rollback()
+		return 0, nil, err
 	}
 	id, err := insertResource(tx, cleaned, actor)
 	if err != nil {
 		tx.Rollback()
-		return 0, err
+		return 0, nil, err
 	}
-	return id, tx.Commit()
+	return id, warnings, tx.Commit()
 }
 
-func updateResource(resourceID int64, data map[string]string, actor string) (map[string]any, error) {
+func updateResource(resourceID int64, data map[string]string, actor string) (map[string]any, []string, error) {
 	cleaned := clean(data)
 	if messages := validate(cleaned); len(messages) > 0 {
-		return nil, &ValidationError{Messages: messages}
+		return nil, nil, &ValidationError{Messages: messages}
 	}
 	db, err := open()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer db.Close()
 	tx, err := db.Begin()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	old, err := scanResource(tx.QueryRow(resourceSelect+" WHERE id = ?", resourceID))
 	if errors.Is(err, sql.ErrNoRows) {
 		tx.Rollback()
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
 		tx.Rollback()
-		return nil, err
+		return nil, nil, err
+	}
+	warnings, err := nameWarningsTx(tx, cleaned["name"], resourceID)
+	if err != nil {
+		tx.Rollback()
+		return nil, nil, err
 	}
 	changes := map[string]any{}
 	for _, col := range Columns {
@@ -629,7 +843,7 @@ func updateResource(resourceID int64, data map[string]string, actor string) (map
 	values := make([]any, 0, len(Columns)+2)
 	for _, col := range Columns {
 		assignments = append(assignments, col+" = ?")
-		values = append(values, cleaned[col])
+		values = append(values, resourceValue(col, cleaned))
 	}
 	values = append(values, now(), resourceID)
 	if _, err := tx.Exec(
@@ -637,18 +851,15 @@ func updateResource(resourceID int64, data map[string]string, actor string) (map
 		values...,
 	); err != nil {
 		tx.Rollback()
-		if strings.Contains(err.Error(), "UNIQUE") {
-			return nil, validationError("名称已存在: " + cleaned["name"])
-		}
-		return nil, err
+		return nil, nil, mapResourceWriteError(err, cleaned)
 	}
 	if len(changes) > 0 {
 		if err := addLog(tx, resourceID, actor, "update", changes); err != nil {
 			tx.Rollback()
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return changes, tx.Commit()
+	return changes, warnings, tx.Commit()
 }
 
 func resourceColumn(r Resource, col string) string {
@@ -661,6 +872,8 @@ func resourceColumn(r Resource, col string) string {
 		return r.Provider
 	case "external_id":
 		return r.ExternalID
+	case "cloud_account_id":
+		return r.CloudAccountIDString()
 	case "spec":
 		return r.Spec
 	case "ip":
@@ -679,6 +892,18 @@ func resourceColumn(r Resource, col string) string {
 		return r.BusinessSystem
 	case "cost_center":
 		return r.CostCenter
+	case "purchased_on":
+		return r.PurchasedOn
+	case "expires_on":
+		return r.ExpiresOn
+	case "billing_cycle":
+		return r.BillingCycle
+	case "cost_amount":
+		return r.CostAmount
+	case "currency":
+		return r.Currency
+	case "released_at":
+		return r.ReleasedAt
 	case "tags":
 		return r.Tags
 	case "notes":
@@ -826,14 +1051,14 @@ func upsertSyncedResource(data map[string]string, actor string) (string, error) 
 	return "updated", tx.Commit()
 }
 
-func listResources(q, rtype, status, department string) ([]Resource, error) {
+func listResources(q, rtype, status, department, holding, expiring string) ([]Resource, error) {
 	sqlText := resourceSelect + " WHERE 1 = 1"
 	var params []any
 	if q != "" {
 		like := "%" + q + "%"
 		sqlText += " AND (name LIKE ? OR ip LIKE ? OR private_ip LIKE ?" +
-			" OR owner LIKE ? OR tags LIKE ?)"
-		params = append(params, like, like, like, like, like)
+			" OR owner LIKE ? OR tags LIKE ? OR external_id LIKE ?)"
+		params = append(params, like, like, like, like, like, like)
 	}
 	if rtype != "" {
 		sqlText += " AND type = ?"
@@ -846,6 +1071,17 @@ func listResources(q, rtype, status, department string) ([]Resource, error) {
 	if department != "" {
 		sqlText += " AND department = ?"
 		params = append(params, department)
+	}
+	switch holding {
+	case "", "current":
+		sqlText += " AND released_at = ''"
+	case "released":
+		sqlText += " AND released_at <> ''"
+	case "all":
+		// no filter
+	}
+	if expiring == "30" || expiring == "30d" {
+		sqlText += " AND released_at = '' AND expires_on <> '' AND expires_on >= date('now') AND expires_on <= date('now', '+30 day')"
 	}
 	sqlText += " ORDER BY updated_at DESC, id DESC"
 	db, err := open()
@@ -928,61 +1164,111 @@ func decodeChanges(raw string) map[string]any {
 	return changes
 }
 
-func importCSV(rows []map[string]string, actor string) (int, error) {
+func cloudAccountKey(data map[string]string) int64 {
+	v := strings.TrimSpace(data["cloud_account_id"])
+	if v == "" {
+		return 0
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+func identityKey(data map[string]string) string {
+	eid := strings.TrimSpace(data["external_id"])
+	if eid == "" {
+		return ""
+	}
+	return fmt.Sprintf("%d\x00%s", cloudAccountKey(data), eid)
+}
+
+func importCSV(rows []map[string]string, actor string) (int, []string, error) {
 	db, err := open()
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer db.Close()
-	existing := map[string]bool{}
-	nameRows, err := db.Query("SELECT name FROM resource")
+	existingIDs := map[string]bool{}
+	idRows, err := db.Query("SELECT COALESCE(cloud_account_id,0), external_id FROM resource WHERE external_id <> ''")
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	for nameRows.Next() {
-		var name string
-		if err := nameRows.Scan(&name); err != nil {
-			nameRows.Close()
-			return 0, err
+	for idRows.Next() {
+		var acc int64
+		var eid string
+		if err := idRows.Scan(&acc, &eid); err != nil {
+			idRows.Close()
+			return 0, nil, err
 		}
-		existing[name] = true
+		existingIDs[fmt.Sprintf("%d\x00%s", acc, eid)] = true
 	}
-	nameRows.Close()
+	idRows.Close()
 
 	prepared := make([]map[string]string, 0, len(rows))
-	seen := map[string]bool{}
+	seenIDs := map[string]bool{}
 	var rowErrors []ImportRowError
+	var warnings []string
 	for i, raw := range rows {
 		data := clean(raw)
 		messages := validate(data)
-		if existing[data["name"]] {
-			messages = append(messages, "名称已存在: "+data["name"])
-		}
-		if seen[data["name"]] {
-			messages = append(messages, "文件内名称重复: "+data["name"])
+		key := identityKey(data)
+		if key != "" {
+			if existingIDs[key] {
+				messages = append(messages, "云资源已存在: "+data["external_id"])
+			}
+			if seenIDs[key] {
+				messages = append(messages, "文件内云资源重复: "+data["external_id"])
+			}
 		}
 		if len(messages) > 0 {
-			rowErrors = append(rowErrors, ImportRowError{
-				Line: i + 2, Name: data["name"], Errors: messages,
-			})
+			rowErrors = append(rowErrors, ImportRowError{Line: i + 2, Name: data["name"], Errors: messages})
 		}
-		seen[data["name"]] = true
+		if key != "" {
+			seenIDs[key] = true
+		}
 		prepared = append(prepared, data)
 	}
 	if len(rowErrors) > 0 {
-		return 0, &ImportValidationError{Rows: rowErrors}
+		return 0, nil, &ImportValidationError{Rows: rowErrors}
 	}
 	tx, err := db.Begin()
 	if err != nil {
-		return 0, err
+		return 0, nil, err
+	}
+	// name duplicates are soft warnings (not blocking)
+	seenNames := map[string]bool{}
+	for _, data := range prepared {
+		if data["name"] != "" && !seenNames[data["name"]] {
+			seenNames[data["name"]] = true
+			var count int
+			if err := tx.QueryRow("SELECT COUNT(1) FROM resource WHERE name = ?", data["name"]).Scan(&count); err != nil {
+				tx.Rollback()
+				return 0, nil, err
+			}
+			if count > 0 {
+				warnings = append(warnings, "名称与已有资源重复: "+data["name"])
+			}
+		}
+	}
+	// also warn for names duplicated inside file
+	nameCounts := map[string]int{}
+	for _, data := range prepared {
+		nameCounts[data["name"]]++
+	}
+	for name, c := range nameCounts {
+		if name != "" && c > 1 {
+			warnings = append(warnings, fmt.Sprintf("文件内名称重复: %s (%d条)", name, c))
+		}
 	}
 	for _, data := range prepared {
 		if _, err := insertResource(tx, data, actor); err != nil {
 			tx.Rollback()
-			return 0, err
+			return 0, nil, err
 		}
 	}
-	return len(prepared), tx.Commit()
+	return len(prepared), warnings, tx.Commit()
 }
 
 // ---- 工单 ----

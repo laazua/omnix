@@ -124,7 +124,7 @@ func TestActionLogWriteAndList(t *testing.T) {
 
 func makeResourceDirect(t *testing.T, name string) int64 {
 	t.Helper()
-	id, err := createResource(map[string]string{
+	id, _, err := createResource(map[string]string{
 		"name": name, "type": "云主机", "status": "在用", "owner": "o", "department": "d",
 		"provider": "阿里云", "external_id": "i-1", "region": "cn-hangzhou",
 	}, "admin")
@@ -248,7 +248,7 @@ func newTestEnvWithActions(t *testing.T, actions []Action) *testEnv {
 
 func (e *testEnv) makeResourceWithProvider(name, status, provider, externalID, region string) int64 {
 	e.t.Helper()
-	id, err := createResource(map[string]string{
+	id, _, err := createResource(map[string]string{
 		"name": name, "type": "云主机", "status": status, "owner": "张三",
 		"department": "基础设施", "provider": provider, "external_id": externalID, "region": region,
 	}, "admin")
