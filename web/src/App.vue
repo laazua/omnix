@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { auth } from './store/auth'
+import Icon from './components/Icon.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -12,24 +13,24 @@ function toggleGroup(name: string) { openGroups.value[name] = !openGroups.value[
 function isOpen(name: string) { return openGroups.value[name] !== false }
 async function doLogout(){ await auth.logout(); router.push('/login') }
 
-type Item = { label: string; to: string; roles?: string[] }
+type Item = { label: string; to: string; icon: string; roles?: string[] }
 type Group = { name: string; items: Item[] }
 const groups = computed<Group[]>(() => {
   const role = auth.user?.role || ''
   const isAdmin = role === 'admin'
   const g: Group[] = [
     { name: '系统管理', items: [
-      ...(isAdmin ? [{ label: '用户管理', to: '/users' }] : []),
-      ...(isAdmin ? [{ label: '角色管理', to: '/roles' }] : []),
-      ...(isAdmin ? [{ label: '权限管理', to: '/permissions' }] : []),
+      ...(isAdmin ? [{ label: '用户管理', to: '/users', icon: 'users' }] : []),
+      ...(isAdmin ? [{ label: '角色管理', to: '/roles', icon: 'role' }] : []),
+      ...(isAdmin ? [{ label: '权限管理', to: '/permissions', icon: 'lock' }] : []),
     ] },
     { name: '资源管理', items: [
-      { label: '资源列表', to: '/resources' },
-      { label: '工单', to: '/tickets' },
-      ...(isAdmin ? [{ label: '云账号', to: '/cloud-accounts' }] : []),
+      { label: '资源列表', to: '/resources', icon: 'resource' },
+      { label: '工单', to: '/tickets', icon: 'ticket' },
+      ...(isAdmin ? [{ label: '云账号', to: '/cloud-accounts', icon: 'cloud' }] : []),
     ] },
-    { name: '流水线管理', items: [{ label: '发布任务', to: '/pipelines' }] },
-    { name: 'AI助手', items: [{ label: 'AI助手', to: '/assistant' }] },
+    { name: '流水线管理', items: [{ label: '发布任务', to: '/pipelines', icon: 'pipeline' }] },
+    { name: 'AI助手', items: [{ label: 'AI助手', to: '/assistant', icon: 'ai' }] },
   ]
   return g.filter(x => x.items.length > 0)
 })
@@ -58,7 +59,7 @@ const roleText = computed(() => auth.user?.role === 'admin' ? '管理员' : auth
           </div>
           <template v-if="isOpen(g.name) || collapsed">
             <a v-for="it in g.items" :key="it.to" class="nav-item" :class="{ active: active(it.to) }" :href="it.to" :title="it.label" @click.prevent="router.push(it.to)">
-              <span class="nav-dot"></span>
+              <Icon :name="it.icon" />
               <span class="nav-label">{{ it.label }}</span>
             </a>
           </template>

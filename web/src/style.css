@@ -169,8 +169,9 @@ tbody tr:last-child td { border-bottom: none; }
 .nav-item { display: flex; align-items: center; gap: 10px; padding: 12px 20px; color: #bfcbd9; text-decoration: none; font-size: 14px; white-space: nowrap; border-left: 3px solid transparent; }
 .nav-item:hover { background: #263445; color: #fff; }
 .nav-item.active { background: #263445; color: #409eff; border-left-color: #409eff; }
-.nav-dot { width: 6px; height: 6px; border-radius: 50%; background: #7a8ea3; flex: 0 0 auto; }
-.nav-item.active .nav-dot, .nav-item:hover .nav-dot { background: #409eff; }
+.icon { width: 18px; height: 18px; flex: 0 0 auto; }
+.nav-item .icon { color: #9fb0c3; }
+.nav-item:hover .icon, .nav-item.active .icon { color: #409eff; }
 .app-shell.collapsed .brand-text { display: none; }
 .app-shell.collapsed .nav-label { display: none; }
 .app-shell.collapsed .nav-group-title { text-align: center; padding: 10px 0 6px; font-size: 11px; }
