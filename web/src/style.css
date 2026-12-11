@@ -167,6 +167,9 @@ tbody tr:last-child td { border-bottom: none; }
 .nav-group { margin-bottom: 4px; position: relative; }
 .nav-group-title { padding: 12px 20px; font-size: 14px; color: #bfcbd9; white-space: nowrap; display:flex; align-items:center; justify-content:space-between; cursor:pointer; user-select:none; }
 .nav-group-title:hover { background:#263445; color:#fff; }
+.nav-single { text-decoration:none; }
+.nav-single.active { color:#409eff; background:#263445; border-left:3px solid #409eff; padding-left:17px; }
+.nav-single.active .icon { color:#409eff; }
 .nav-group-left { display:flex; align-items:center; gap:10px; }
 .nav-group-title .icon { color:#9fb0c3; }
 .nav-group-title:hover .icon { color:#fff; }
