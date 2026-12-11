@@ -1,0 +1,51 @@
+name: PR automation
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  # CI 通过后自动 squash 合并 PR（workflow_run 在本仓库可用；pull_request_target 会 startup_failure）
+  merge:
+    if: >
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Squash-merge pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          pr=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --state open --json number --jq '.[0].number')
+          [ -n "$pr" ] && [ "$pr" != "null" ] || { echo "no open PR"; exit 0; }
+          gh pr merge "$pr" --repo "$REPO" --squash --delete-branch \
+            || echo "merge skipped (already merged or not ready)"
+
+  # main 前进后清理已合并 PR 的分支（覆盖手动合并场景）
+  cleanup:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete branches of merged pull requests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REPO="${GITHUB_REPOSITORY}"
+          gh api --paginate "repos/$REPO/pulls?state=closed&per_page=50" \
+            --jq '.[] | select(.merged_at != null) | [.head.ref, .head.sha] | @tsv' |
+          while IFS=$'\t' read -r ref sha; do
+            [ -n "$ref" ] && [ "$ref" != "main" ] || continue
+            tip=$(gh api "repos/$REPO/git/ref/heads/$ref" --jq '.object.sha' 2>/dev/null) || continue
+            [ "$tip" = "$sha" ] || continue
+            gh api -X DELETE "repos/$REPO/git/refs/heads/$ref" >/dev/null && echo "deleted $ref"
+          done || true
