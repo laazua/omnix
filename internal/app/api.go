@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -665,6 +666,136 @@ func (a *App) apiTicketFulfill(w http.ResponseWriter, r *http.Request) {
 	_ = readJSON(r, &in)
 	if err := fulfillTicket(id, u.Username, in.ResourceID); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func cloudAccountPayload(r *http.Request) (name, provider, accessKeyID, secret string, regions []string, enabled bool, err error) {
+	var in struct {
+		Name        string   `json:"name"`
+		Provider    string   `json:"provider"`
+		AccessKeyID string   `json:"access_key_id"`
+		Secret      string   `json:"secret"`
+		Regions     []string `json:"regions"`
+		RegionsText string   `json:"regions_text"`
+		Enabled     *bool    `json:"enabled"`
+	}
+	if err = readJSON(r, &in); err != nil {
+		return
+	}
+	name = in.Name
+	provider = in.Provider
+	accessKeyID = in.AccessKeyID
+	secret = in.Secret
+	regions = in.Regions
+	if len(regions) == 0 && in.RegionsText != "" {
+		regions = strings.Split(in.RegionsText, ",")
+	}
+	enabled = true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
+	return
+}
+
+func (a *App) apiCloudAccounts(w http.ResponseWriter, r *http.Request) {
+	if apiRequireAdmin(w, r) == nil {
+		return
+	}
+	items, err := listCloudAccounts()
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if items == nil {
+		items = []CloudAccount{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "providers": CloudProviders})
+}
+
+func (a *App) apiCloudAccountCreate(w http.ResponseWriter, r *http.Request) {
+	if apiRequireAdmin(w, r) == nil {
+		return
+	}
+	name, provider, accessKeyID, secret, regions, enabled, err := cloudAccountPayload(r)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	id, err := createCloudAccount(name, provider, accessKeyID, secret, regions, enabled)
+	if err != nil {
+		var ve *ValidationError
+		if errors.As(err, &ve) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
+			return
+		}
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+}
+
+func (a *App) apiCloudAccountDetail(w http.ResponseWriter, r *http.Request) {
+	if apiRequireAdmin(w, r) == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	item, err := getCloudAccount(id)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if item == nil {
+		writeAPIError(w, http.StatusNotFound, "不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"account": item, "providers": CloudProviders})
+}
+
+func (a *App) apiCloudAccountUpdate(w http.ResponseWriter, r *http.Request) {
+	if apiRequireAdmin(w, r) == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	name, provider, accessKeyID, secret, regions, enabled, err := cloudAccountPayload(r)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	item, err := updateCloudAccount(id, name, provider, accessKeyID, secret, regions, enabled)
+	if err != nil {
+		var ve *ValidationError
+		if errors.As(err, &ve) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
+			return
+		}
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if item == nil {
+		writeAPIError(w, http.StatusNotFound, "不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "account": item})
+}
+
+func (a *App) apiCloudAccountDelete(w http.ResponseWriter, r *http.Request) {
+	if apiRequireAdmin(w, r) == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	if err := deleteCloudAccount(id); err != nil {
+		a.internalAPIError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

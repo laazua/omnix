@@ -8,6 +8,7 @@ import Tickets from '../views/Tickets.vue'
 import TicketDetail from '../views/TicketDetail.vue'
 import TicketForm from '../views/TicketForm.vue'
 import Users from '../views/Users.vue'
+import CloudAccounts from '../views/CloudAccounts.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -22,6 +23,7 @@ const router = createRouter({
     { path: '/tickets/new', component: TicketForm },
     { path: '/tickets/:id', component: TicketDetail },
     { path: '/users', component: Users },
+    { path: '/cloud-accounts', component: CloudAccounts },
   ]
 })
 
