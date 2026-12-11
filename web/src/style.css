@@ -69,15 +69,9 @@ tbody tr:last-child td { border-bottom: none; }
 
 /* login */
 .main-login { max-width: 980px; margin: 0 auto; min-height: 100vh; display: flex; align-items: center; padding: 32px 16px; }
-.login-page { width: 100%; display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 40px; align-items: center; }
-.login-kicker { margin: 0 0 8px; color: var(--accent); font-weight: 700; letter-spacing: .04em; }
-.login-intro h1 { font-size: 36px; margin: 0 0 12px; }
-.login-desc { margin: 0 0 24px; color: var(--muted); line-height: 1.7; max-width: 520px; }
-.login-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
-.login-points li { display: flex; flex-direction: column; gap: 4px; padding-left: 14px; border-left: 3px solid #dbeafe; }
-.login-points strong { font-size: 15px; }
-.login-points span { color: var(--muted); font-size: 14px; }
-.login-panel { max-width: 420px; width: 100%; justify-self: end; margin: 0; }
+.login-page { width: 100%; display: grid; grid-template-columns: 1fr 0.9fr; gap: 40px; align-items: stretch; }
+.login-intro { display: flex; }
+.login-panel { max-width: 420px; width: 100%; justify-self: end; margin: 0; align-self: center; }
 .login-panel h2 { margin: 0; font-size: 22px; }
 .login-sub { margin: 6px 0 0; }
 .login-form label { display: block; margin: 14px 0; font-size: 14px; }
@@ -88,18 +82,17 @@ tbody tr:last-child td { border-bottom: none; }
   .main-login { min-height: auto; padding: 24px 16px; }
   .login-page { grid-template-columns: 1fr; gap: 24px; }
   .login-panel { max-width: none; justify-self: stretch; }
-  .login-intro h1 { font-size: 30px; }
 }
 
 /* hamster */
-.hamster-wrap { margin: 8px 0 18px; }
-.hamster { width: min(280px, 100%); height: auto; display: block; }
+.hamster-wrap { margin: 0; width: 100%; min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+.hamster { width: auto; height: 100%; max-height: 360px; min-height: 260px; display: block; }
 .hamster-body { transform-origin: 110px 140px; animation: hamster-bob 2.8s ease-in-out infinite; }
 .hamster-eyes { transform-origin: 110px 92px; animation: hamster-blink 4.5s ease-in-out infinite; }
 .pupil { transition: transform .25s ease; }
 .hamster-wrap.looking .pupil-l { transform: translate(4px, 1px); }
 .hamster-wrap.looking .pupil-r { transform: translate(4px, 1px); }
-.hamster-tip { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.hamster-tip { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 .spark { transform-origin: center; animation: sparkle 2.2s ease-in-out infinite; }
 .spark.s2 { animation-delay: .8s; }
 @keyframes hamster-bob {
