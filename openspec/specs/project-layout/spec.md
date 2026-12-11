@@ -2,7 +2,7 @@
 
 ## Purpose
 
-约束 Omnix 仓库采用标准 Go 项目布局，保持根目录简洁并明确构建入口。
+约束 Omnix 仓库采用标准 Go 项目布局：入口在 `cmd/omnix/`、业务代码在 `internal/`、根目录保持简洁；前后端构建与校验命令统一由仓库根目录的 Makefile 暴露，避免同一命令在 README、CI 与本地各写一份。
 
 ## Requirements
 
