@@ -22,6 +22,10 @@ async function submit(){
 </script>
 <template>
   <div class="login-page">
+    <div class="login-brand">
+      <p class="login-kicker">Omnix</p>
+      <h1>运维管理平台</h1>
+    </div>
     <section class="login-intro">
       <div class="gopher-wrap" :class="{ looking: lookAtForm }" aria-hidden="true">
         <svg class="gopher-scene" viewBox="0 0 320 180" role="img">

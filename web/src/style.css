@@ -73,7 +73,10 @@ tbody tr:last-child td { border-bottom: none; }
     radial-gradient(ellipse 600px 400px at 15% 20%, rgba(106, 215, 229, .28), transparent 70%),
     radial-gradient(ellipse 500px 350px at 85% 75%, rgba(253, 224, 138, .30), transparent 70%),
     linear-gradient(160deg, #eef8fb 0%, #f7fbff 45%, #fffaf0 100%); }
-.login-page { width: 100%; max-width: 980px; display: grid; grid-template-columns: 1fr 0.9fr; gap: 40px; align-items: stretch; }
+.login-page { width: 100%; max-width: 980px; display: grid; grid-template-columns: 1fr 0.9fr; gap: 24px 40px; align-items: stretch; }
+.login-brand { grid-column: 1 / -1; }
+.login-kicker { margin: 0 0 6px; color: #0891b2; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.login-brand h1 { margin: 0; font-size: 34px; color: #1f2937; }
 .login-intro { display: flex; }
 .login-panel { max-width: 420px; width: 100%; justify-self: end; margin: 0; align-self: center; box-shadow: 0 10px 30px rgba(31,41,55,.08); border: 1px solid rgba(229,231,235,.9); }
 .login-panel h2 { margin: 0; font-size: 22px; }
