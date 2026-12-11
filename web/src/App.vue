@@ -8,8 +8,12 @@ const route = useRoute()
 const router = useRouter()
 const collapsed = ref(localStorage.getItem('omnix_sidebar') === '1')
 function toggle() { collapsed.value = !collapsed.value; localStorage.setItem('omnix_sidebar', collapsed.value ? '1' : '0') }
-const openGroups = ref<Record<string, boolean>>({ '系统管理': true, '资源管理': true, '流水线管理': true, 'AI助手': true })
-function toggleGroup(name: string) { openGroups.value[name] = !openGroups.value[name] }
+const openGroups = ref<Record<string, boolean>>({ '系统管理': false, '资源管理': true, '流水线管理': false, 'AI助手': false })
+function toggleGroup(name: string) {
+  const next = !openGroups.value[name]
+  for (const k of Object.keys(openGroups.value)) openGroups.value[k] = false
+  openGroups.value[name] = next
+}
 function isOpen(name: string) { return openGroups.value[name] !== false }
 async function doLogout(){ await auth.logout(); router.push('/login') }
 
