@@ -77,9 +77,6 @@ CREATE TABLE IF NOT EXISTS resource (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_resource_cloud_identity
-  ON resource(IFNULL(cloud_account_id, 0), external_id)
-  WHERE external_id <> '';
 CREATE TABLE IF NOT EXISTS resource_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   resource_id INTEGER NOT NULL,
