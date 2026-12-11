@@ -1,4 +1,4 @@
-package app
+package store
 
 import (
 	"crypto/aes"
@@ -10,26 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"omnix/internal/domain"
 	"os"
 	"strings"
 )
 
-type CloudAccount struct {
-	ID          int64    `json:"id"`
-	Name        string   `json:"name"`
-	Provider    string   `json:"provider"`
-	AccessKeyID string   `json:"access_key_id"`
-	SecretMask  string   `json:"secret_masked"`
-	HasSecret   bool     `json:"has_secret"`
-	Regions     []string `json:"regions"`
-	Enabled     bool     `json:"enabled"`
-	CreatedAt   string   `json:"created_at"`
-	UpdatedAt   string   `json:"updated_at"`
-}
-
-var CloudProviders = []string{"aliyun", "tencent", "aws"}
-
-func migrateCloudAccount(db *sql.DB) error {
+func MigrateCloudAccount(db *sql.DB) error {
 	_, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS cloud_account (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -46,7 +32,7 @@ CREATE TABLE IF NOT EXISTS cloud_account (
 	return err
 }
 
-func cloudEncKey() ([]byte, error) {
+func CloudEncKey() ([]byte, error) {
 	v := strings.TrimSpace(os.Getenv("OMNIX_ENCRYPTION_KEY"))
 	if v == "" {
 		return nil, fmt.Errorf("未配置 OMNIX_ENCRYPTION_KEY")
@@ -55,8 +41,8 @@ func cloudEncKey() ([]byte, error) {
 	return sum[:], nil
 }
 
-func encryptSecret(plain string) (ciphertext, nonce string, err error) {
-	key, err := cloudEncKey()
+func EncryptSecret(plain string) (ciphertext, nonce string, err error) {
+	key, err := CloudEncKey()
 	if err != nil {
 		return "", "", err
 	}
@@ -76,11 +62,11 @@ func encryptSecret(plain string) (ciphertext, nonce string, err error) {
 	return base64.StdEncoding.EncodeToString(c), base64.StdEncoding.EncodeToString(n), nil
 }
 
-func decryptSecret(ciphertext, nonce string) (string, error) {
+func DecryptSecret(ciphertext, nonce string) (string, error) {
 	if ciphertext == "" || nonce == "" {
 		return "", nil
 	}
-	key, err := cloudEncKey()
+	key, err := CloudEncKey()
 	if err != nil {
 		return "", err
 	}
@@ -107,7 +93,7 @@ func decryptSecret(ciphertext, nonce string) (string, error) {
 	return string(p), nil
 }
 
-func maskAccessKey(id string) string {
+func MaskAccessKey(id string) string {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return ""
@@ -118,7 +104,7 @@ func maskAccessKey(id string) string {
 	return "****" + id[len(id)-4:]
 }
 
-func normalizeRegions(in []string) []string {
+func NormalizeRegions(in []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, r := range in {
@@ -137,52 +123,52 @@ func normalizeRegions(in []string) []string {
 	return out
 }
 
-func parseRegionsJSON(s string) []string {
+func ParseRegionsJSON(s string) []string {
 	var out []string
 	if err := json.Unmarshal([]byte(s), &out); err != nil {
 		return []string{}
 	}
-	return normalizeRegions(out)
+	return NormalizeRegions(out)
 }
 
-func marshalRegions(regions []string) string {
-	b, _ := json.Marshal(normalizeRegions(regions))
+func MarshalRegions(regions []string) string {
+	b, _ := json.Marshal(NormalizeRegions(regions))
 	return string(b)
 }
 
-func validateCloudAccount(name, provider, accessKeyID string, regions []string) []string {
+func ValidateCloudAccount(name, provider, accessKeyID string, regions []string) []string {
 	var msgs []string
 	if strings.TrimSpace(name) == "" {
 		msgs = append(msgs, "缺少必填字段: name")
 	}
-	if !contains(CloudProviders, provider) {
+	if !domain.Contains(domain.CloudProviders, provider) {
 		msgs = append(msgs, "provider 无效: "+provider)
 	}
 	if strings.TrimSpace(accessKeyID) == "" {
 		msgs = append(msgs, "缺少必填字段: access_key_id")
 	}
-	if len(normalizeRegions(regions)) == 0 {
+	if len(NormalizeRegions(regions)) == 0 {
 		msgs = append(msgs, "缺少必填字段: regions")
 	}
 	return msgs
 }
 
-func createCloudAccount(name, provider, accessKeyID, secret string, regions []string, enabled bool) (int64, error) {
+func CreateCloudAccount(name, provider, accessKeyID, secret string, regions []string, enabled bool) (int64, error) {
 	name = strings.TrimSpace(name)
 	provider = strings.TrimSpace(provider)
 	accessKeyID = strings.TrimSpace(accessKeyID)
-	regions = normalizeRegions(regions)
-	if msgs := validateCloudAccount(name, provider, accessKeyID, regions); len(msgs) > 0 {
-		return 0, &ValidationError{Messages: msgs}
+	regions = NormalizeRegions(regions)
+	if msgs := ValidateCloudAccount(name, provider, accessKeyID, regions); len(msgs) > 0 {
+		return 0, &domain.ValidationError{Messages: msgs}
 	}
 	if strings.TrimSpace(secret) == "" {
-		return 0, &ValidationError{Messages: []string{"缺少必填字段: secret"}}
+		return 0, &domain.ValidationError{Messages: []string{"缺少必填字段: secret"}}
 	}
-	ct, nonce, err := encryptSecret(secret)
+	ct, nonce, err := EncryptSecret(secret)
 	if err != nil {
 		return 0, err
 	}
-	db, err := open()
+	db, err := Open()
 	if err != nil {
 		return 0, err
 	}
@@ -192,18 +178,18 @@ func createCloudAccount(name, provider, accessKeyID, secret string, regions []st
 		en = 1
 	}
 	res, err := db.Exec(`INSERT INTO cloud_account (name, provider, access_key_id, secret_ciphertext, secret_nonce, regions, enabled, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, name, provider, accessKeyID, ct, nonce, marshalRegions(regions), en, now(), now())
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, name, provider, accessKeyID, ct, nonce, MarshalRegions(regions), en, domain.Now(), domain.Now())
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return 0, validationError("名称已存在: " + name)
+			return 0, domain.NewValidationError("名称已存在: " + name)
 		}
 		return 0, err
 	}
 	return res.LastInsertId()
 }
 
-func listCloudAccounts() ([]CloudAccount, error) {
-	db, err := open()
+func ListCloudAccounts() ([]domain.CloudAccount, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
@@ -213,30 +199,30 @@ func listCloudAccounts() ([]CloudAccount, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []CloudAccount
+	var out []domain.CloudAccount
 	for rows.Next() {
-		var a CloudAccount
+		var a domain.CloudAccount
 		var ct, regions string
 		var enabled int
 		if err := rows.Scan(&a.ID, &a.Name, &a.Provider, &a.AccessKeyID, &ct, &regions, &enabled, &a.CreatedAt, &a.UpdatedAt); err != nil {
 			return nil, err
 		}
 		a.HasSecret = ct != ""
-		a.SecretMask = maskAccessKey(a.AccessKeyID)
-		a.Regions = parseRegionsJSON(regions)
+		a.SecretMask = MaskAccessKey(a.AccessKeyID)
+		a.Regions = ParseRegionsJSON(regions)
 		a.Enabled = enabled == 1
 		out = append(out, a)
 	}
 	return out, rows.Err()
 }
 
-func getCloudAccount(id int64) (*CloudAccount, error) {
-	db, err := open()
+func GetCloudAccount(id int64) (*domain.CloudAccount, error) {
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	var a CloudAccount
+	var a domain.CloudAccount
 	var ct, regions string
 	var enabled int
 	err = db.QueryRow(`SELECT id, name, provider, access_key_id, secret_ciphertext, regions, enabled, created_at, updated_at FROM cloud_account WHERE id=?`, id).
@@ -248,14 +234,14 @@ func getCloudAccount(id int64) (*CloudAccount, error) {
 		return nil, err
 	}
 	a.HasSecret = ct != ""
-	a.SecretMask = maskAccessKey(a.AccessKeyID)
-	a.Regions = parseRegionsJSON(regions)
+	a.SecretMask = MaskAccessKey(a.AccessKeyID)
+	a.Regions = ParseRegionsJSON(regions)
 	a.Enabled = enabled == 1
 	return &a, nil
 }
 
-func getCloudAccountSecret(id int64) (string, error) {
-	db, err := open()
+func GetCloudAccountSecret(id int64) (string, error) {
+	db, err := Open()
 	if err != nil {
 		return "", err
 	}
@@ -265,18 +251,18 @@ func getCloudAccountSecret(id int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return decryptSecret(ct, nonce)
+	return DecryptSecret(ct, nonce)
 }
 
-func updateCloudAccount(id int64, name, provider, accessKeyID, secret string, regions []string, enabled bool) (*CloudAccount, error) {
+func UpdateCloudAccount(id int64, name, provider, accessKeyID, secret string, regions []string, enabled bool) (*domain.CloudAccount, error) {
 	name = strings.TrimSpace(name)
 	provider = strings.TrimSpace(provider)
 	accessKeyID = strings.TrimSpace(accessKeyID)
-	regions = normalizeRegions(regions)
-	if msgs := validateCloudAccount(name, provider, accessKeyID, regions); len(msgs) > 0 {
-		return nil, &ValidationError{Messages: msgs}
+	regions = NormalizeRegions(regions)
+	if msgs := ValidateCloudAccount(name, provider, accessKeyID, regions); len(msgs) > 0 {
+		return nil, &domain.ValidationError{Messages: msgs}
 	}
-	db, err := open()
+	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
@@ -286,34 +272,34 @@ func updateCloudAccount(id int64, name, provider, accessKeyID, secret string, re
 		en = 1
 	}
 	if strings.TrimSpace(secret) != "" {
-		ct, nonce, err := encryptSecret(secret)
+		ct, nonce, err := EncryptSecret(secret)
 		if err != nil {
 			return nil, err
 		}
 		_, err = db.Exec(`UPDATE cloud_account SET name=?, provider=?, access_key_id=?, secret_ciphertext=?, secret_nonce=?, regions=?, enabled=?, updated_at=? WHERE id=?`,
-			name, provider, accessKeyID, ct, nonce, marshalRegions(regions), en, now(), id)
+			name, provider, accessKeyID, ct, nonce, MarshalRegions(regions), en, domain.Now(), id)
 		if err != nil {
-			return nil, mapCloudAccountWriteErr(err, name)
+			return nil, MapCloudAccountWriteErr(err, name)
 		}
 	} else {
 		_, err = db.Exec(`UPDATE cloud_account SET name=?, provider=?, access_key_id=?, regions=?, enabled=?, updated_at=? WHERE id=?`,
-			name, provider, accessKeyID, marshalRegions(regions), en, now(), id)
+			name, provider, accessKeyID, MarshalRegions(regions), en, domain.Now(), id)
 		if err != nil {
-			return nil, mapCloudAccountWriteErr(err, name)
+			return nil, MapCloudAccountWriteErr(err, name)
 		}
 	}
-	return getCloudAccount(id)
+	return GetCloudAccount(id)
 }
 
-func mapCloudAccountWriteErr(err error, name string) error {
+func MapCloudAccountWriteErr(err error, name string) error {
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
-		return validationError("名称已存在: " + name)
+		return domain.NewValidationError("名称已存在: " + name)
 	}
 	return err
 }
 
-func deleteCloudAccount(id int64) error {
-	db, err := open()
+func DeleteCloudAccount(id int64) error {
+	db, err := Open()
 	if err != nil {
 		return err
 	}

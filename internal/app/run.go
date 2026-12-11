@@ -3,6 +3,7 @@ package app
 import (
 	"log"
 	"net/http"
+	"omnix/internal/notify"
 )
 
 func InitAdminCmd(username, password string) (string, error) {
@@ -24,6 +25,6 @@ func Run() error {
 	}
 	syncer := NewSyncerFromEnv()
 	startCloudSyncScheduler(syncer, cloudSyncInterval())
-	startExpiryNotificationScheduler()
+	notify.StartScheduler()
 	return http.ListenAndServe(addr, newApp(actions, syncer))
 }
