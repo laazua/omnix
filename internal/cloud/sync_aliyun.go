@@ -1,9 +1,10 @@
-package app
+package cloud
 
 import (
 	"context"
 	"fmt"
 	"log"
+	"omnix/internal/store"
 	"os"
 	"strconv"
 	"strings"
@@ -34,7 +35,7 @@ type AliyunECSConfig struct {
 	RegionID        string
 }
 
-func mapECSStatus(status string) string {
+func MapECSStatus(status string) string {
 	switch strings.ToLower(status) {
 	case "running":
 		return "在用"
@@ -45,7 +46,7 @@ func mapECSStatus(status string) string {
 	}
 }
 
-func cloudInstanceToResourceData(provider string, inst CloudInstance) map[string]string {
+func CloudInstanceToResourceData(provider string, inst CloudInstance) map[string]string {
 	name := strings.TrimSpace(inst.Name)
 	if name == "" {
 		name = inst.ExternalID
@@ -57,7 +58,7 @@ func cloudInstanceToResourceData(provider string, inst CloudInstance) map[string
 	return map[string]string{
 		"name":        name,
 		"type":        "云主机",
-		"provider":    providerDisplayName(provider),
+		"provider":    store.ProviderDisplayName(provider),
 		"external_id": inst.ExternalID,
 		"spec":        inst.Spec,
 		"ip":          inst.PublicIP,
@@ -152,13 +153,17 @@ type SyncStatus struct {
 
 type Syncer struct {
 	mu       sync.Mutex
-	registry *providerRegistry
+	registry *ProviderRegistry
 	last     SyncStatus
 	hasLast  bool
 }
 
-func NewSyncerFromEnv() *Syncer {
-	return &Syncer{registry: defaultProviderRegistry()}
+func NewSyncerWithRegistry(reg *ProviderRegistry) *Syncer {
+	return &Syncer{registry: reg}
+}
+
+func NewSyncer() *Syncer {
+	return &Syncer{registry: DefaultProviderRegistry()}
 }
 
 func (s *Syncer) Sync(source string) (SyncSummary, error) {
@@ -169,9 +174,9 @@ func (s *Syncer) Sync(source string) (SyncSummary, error) {
 	}
 	reg := s.registry
 	if reg == nil {
-		reg = defaultProviderRegistry()
+		reg = DefaultProviderRegistry()
 	}
-	accounts, err := listCloudAccounts()
+	accounts, err := store.ListCloudAccounts()
 	if err != nil {
 		st := SyncStatus{At: time.Now(), OK: false, Message: err.Error(), Source: source}
 		s.last, s.hasLast = st, true
@@ -182,7 +187,7 @@ func (s *Syncer) Sync(source string) (SyncSummary, error) {
 		if !acc.Enabled {
 			continue
 		}
-		items, errs := discoverAccountInstances(context.Background(), reg, acc)
+		items, errs := DiscoverAccountInstances(context.Background(), reg, acc)
 		for _, e := range errs {
 			sum.Failed++
 			sum.Errors = append(sum.Errors, acc.Name+": "+e)
@@ -194,7 +199,7 @@ func (s *Syncer) Sync(source string) (SyncSummary, error) {
 				sum.Errors = append(sum.Errors, acc.Name+": 发现缺少实例ID的记录")
 				continue
 			}
-			action, err := upsertSyncedResourceForAccount(acc.ID, cloudInstanceToResourceData(acc.Provider, inst), "cloud-sync")
+			action, err := store.UpsertSyncedResourceForAccount(acc.ID, CloudInstanceToResourceData(acc.Provider, inst), "cloud-sync")
 			if err != nil {
 				sum.Failed++
 				sum.Errors = append(sum.Errors, fmt.Sprintf("%s/%s: %v", acc.Name, inst.ExternalID, err))
@@ -222,7 +227,7 @@ func (s *Syncer) LastStatus() (SyncStatus, bool) {
 	return s.last, s.hasLast
 }
 
-func cloudSyncInterval() time.Duration {
+func CloudSyncInterval() time.Duration {
 	v := strings.TrimSpace(os.Getenv("OMNIX_CLOUD_SYNC_INTERVAL_MINUTES"))
 	if v == "" {
 		v = strings.TrimSpace(os.Getenv("OMNIX_ALIYUN_SYNC_INTERVAL_MINUTES"))
@@ -238,7 +243,7 @@ func cloudSyncInterval() time.Duration {
 	return time.Duration(n) * time.Minute
 }
 
-func startCloudSyncScheduler(syncer *Syncer, interval time.Duration) {
+func StartCloudSyncScheduler(syncer *Syncer, interval time.Duration) {
 	if interval <= 0 || syncer == nil {
 		return
 	}

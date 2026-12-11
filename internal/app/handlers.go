@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"omnix/internal/cloud"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,10 +18,10 @@ import (
 
 type App struct {
 	actions []Action
-	syncer  *Syncer
+	syncer  *cloud.Syncer
 }
 
-func newApp(actions []Action, syncer *Syncer) http.Handler {
+func newApp(actions []Action, syncer *cloud.Syncer) http.Handler {
 	app := &App{actions: actions, syncer: syncer}
 	mux := http.NewServeMux()
 	// JSON API

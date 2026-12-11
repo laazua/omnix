@@ -8,7 +8,7 @@
 
 ## 2. cloud/notify 拆分
 
-- [ ] 2.1 抽离 `cloud` 包：Provider 接口/注册表/aliyun/tencent/aws 适配器与同步逻辑
+- [x] 2.1 抽离 `cloud` 包：Provider 接口/注册表/aliyun/tencent/aws 适配器与同步逻辑
 - [x] 2.2 抽离 `notify` 包：到期汇总、通道发送、去重与调度
 - [x] 2.3 迁移相关测试并通过 `make fmt vet test race`
 
