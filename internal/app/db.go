@@ -983,14 +983,50 @@ func findResourceByProviderExternal(provider, externalID string) (*Resource, err
 	return &r, nil
 }
 
-var cloudSyncFields = []string{"name", "type", "provider", "external_id", "spec", "ip", "private_ip", "region", "status"}
+func findResourceByAccountExternal(accountID int64, externalID string) (*Resource, error) {
+	db, err := open()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	row := db.QueryRow(resourceSelect+" WHERE IFNULL(cloud_account_id,0)=? AND external_id=?", accountID, externalID)
+	r, err := scanResource(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+var cloudSyncFields = []string{"name", "type", "provider", "external_id", "spec", "ip", "private_ip", "region", "status", "cloud_account_id"}
+
+func providerDisplayName(code string) string {
+	switch strings.TrimSpace(code) {
+	case "aliyun", "阿里云":
+		return "阿里云"
+	case "tencent", "腾讯云":
+		return "腾讯云"
+	case "aws", "AWS":
+		return "AWS"
+	default:
+		return code
+	}
+}
 
 func upsertSyncedResource(data map[string]string, actor string) (string, error) {
+	return upsertSyncedResourceForAccount(0, data, actor)
+}
+
+func upsertSyncedResourceForAccount(cloudAccountID int64, data map[string]string, actor string) (string, error) {
 	cleaned := clean(data)
+	if cloudAccountID > 0 {
+		cleaned["cloud_account_id"] = fmt.Sprintf("%d", cloudAccountID)
+	}
 	if strings.TrimSpace(cleaned["provider"]) == "" || strings.TrimSpace(cleaned["external_id"]) == "" {
 		return "", validationError("缺少 provider 或 external_id")
 	}
-	// ensure required fields for potential create
 	if cleaned["owner"] == "" {
 		cleaned["owner"] = "待分配"
 	}
@@ -1009,7 +1045,7 @@ func upsertSyncedResource(data map[string]string, actor string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	old, err := scanResource(tx.QueryRow(resourceSelect+" WHERE provider = ? AND external_id = ?", cleaned["provider"], cleaned["external_id"]))
+	old, err := scanResource(tx.QueryRow(resourceSelect+" WHERE IFNULL(cloud_account_id,0)=? AND external_id=?", cloudAccountID, cleaned["external_id"]))
 	if errors.Is(err, sql.ErrNoRows) {
 		id, err := insertResource(tx, cleaned, actor)
 		if err != nil {
@@ -1043,7 +1079,7 @@ func upsertSyncedResource(data map[string]string, actor string) (string, error) 
 	if _, err := tx.Exec("UPDATE resource SET "+strings.Join(assignments, ", ")+", updated_at = ? WHERE id = ?", values...); err != nil {
 		tx.Rollback()
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return "", validationError("名称已存在: " + cleaned["name"])
+			return "", validationError("云资源已存在: " + cleaned["external_id"])
 		}
 		return "", err
 	}

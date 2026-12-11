@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -33,41 +34,6 @@ type AliyunECSConfig struct {
 	RegionID        string
 }
 
-func aliyunConfigFromEnv() (AliyunECSConfig, error) {
-	cfg := AliyunECSConfig{
-		AccessKeyID:     strings.TrimSpace(os.Getenv("ALIBABA_CLOUD_ACCESS_KEY_ID")),
-		AccessKeySecret: strings.TrimSpace(os.Getenv("ALIBABA_CLOUD_ACCESS_KEY_SECRET")),
-		RegionID:        strings.TrimSpace(os.Getenv("ALIBABA_CLOUD_REGION_ID")),
-	}
-	var missing []string
-	if cfg.AccessKeyID == "" {
-		missing = append(missing, "ALIBABA_CLOUD_ACCESS_KEY_ID")
-	}
-	if cfg.AccessKeySecret == "" {
-		missing = append(missing, "ALIBABA_CLOUD_ACCESS_KEY_SECRET")
-	}
-	if cfg.RegionID == "" {
-		missing = append(missing, "ALIBABA_CLOUD_REGION_ID")
-	}
-	if len(missing) > 0 {
-		return cfg, fmt.Errorf("缺少阿里云配置: %s", strings.Join(missing, ", "))
-	}
-	return cfg, nil
-}
-
-func aliyunSyncInterval() time.Duration {
-	v := strings.TrimSpace(os.Getenv("OMNIX_ALIYUN_SYNC_INTERVAL_MINUTES"))
-	if v == "" {
-		return 30 * time.Minute
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n < 0 {
-		log.Printf("无效 OMNIX_ALIYUN_SYNC_INTERVAL_MINUTES=%q，使用默认 30", v)
-		return 30 * time.Minute
-	}
-	return time.Duration(n) * time.Minute
-}
-
 func mapECSStatus(status string) string {
 	switch strings.ToLower(status) {
 	case "running":
@@ -79,21 +45,25 @@ func mapECSStatus(status string) string {
 	}
 }
 
-func ecsToResourceData(inst ECSInstance) map[string]string {
+func cloudInstanceToResourceData(provider string, inst CloudInstance) map[string]string {
 	name := strings.TrimSpace(inst.Name)
 	if name == "" {
-		name = inst.InstanceID
+		name = inst.ExternalID
+	}
+	status := strings.TrimSpace(inst.Status)
+	if status == "" {
+		status = "维护中"
 	}
 	return map[string]string{
 		"name":        name,
 		"type":        "云主机",
-		"provider":    "阿里云",
-		"external_id": inst.InstanceID,
+		"provider":    providerDisplayName(provider),
+		"external_id": inst.ExternalID,
 		"spec":        inst.Spec,
 		"ip":          inst.PublicIP,
 		"private_ip":  inst.PrivateIP,
 		"region":      inst.Region,
-		"status":      mapECSStatus(inst.Status),
+		"status":      status,
 		"owner":       "待分配",
 		"department":  "未分配",
 		"tags":        "[]",
@@ -114,38 +84,6 @@ func (s SyncSummary) Message() string {
 		msg += "; " + strings.Join(s.Errors, "; ")
 	}
 	return msg
-}
-
-func syncECSResources(client ECSClient, region string) (SyncSummary, error) {
-	instances, err := client.DescribeInstances(region)
-	if err != nil {
-		return SyncSummary{}, err
-	}
-	var sum SyncSummary
-	sum.Total = len(instances)
-	for _, inst := range instances {
-		if strings.TrimSpace(inst.InstanceID) == "" {
-			sum.Failed++
-			sum.Errors = append(sum.Errors, "发现缺少实例ID的记录")
-			continue
-		}
-		action, err := upsertSyncedResource(ecsToResourceData(inst), "aliyun-sync")
-		if err != nil {
-			sum.Failed++
-			sum.Errors = append(sum.Errors, fmt.Sprintf("%s: %v", inst.InstanceID, err))
-			continue
-		}
-		switch action {
-		case "created":
-			sum.Created++
-		case "updated":
-			sum.Updated++
-		}
-	}
-	if len(sum.Errors) > 5 {
-		sum.Errors = append(sum.Errors[:5], fmt.Sprintf("...还有 %d 条错误", len(sum.Errors)-5))
-	}
-	return sum, nil
 }
 
 type AliyunSDKClient struct {
@@ -213,20 +151,14 @@ type SyncStatus struct {
 }
 
 type Syncer struct {
-	mu      sync.Mutex
-	client  ECSClient
-	region  string
-	cfgErr  error
-	last    SyncStatus
-	hasLast bool
+	mu       sync.Mutex
+	registry *providerRegistry
+	last     SyncStatus
+	hasLast  bool
 }
 
 func NewSyncerFromEnv() *Syncer {
-	cfg, err := aliyunConfigFromEnv()
-	if err != nil {
-		return &Syncer{cfgErr: err}
-	}
-	return &Syncer{client: AliyunSDKClient{cfg: cfg}, region: cfg.RegionID}
+	return &Syncer{registry: defaultProviderRegistry()}
 }
 
 func (s *Syncer) Sync(source string) (SyncSummary, error) {
@@ -235,24 +167,53 @@ func (s *Syncer) Sync(source string) (SyncSummary, error) {
 	if source == "" {
 		source = "manual"
 	}
-	if s.cfgErr != nil {
-		st := SyncStatus{At: time.Now(), OK: false, Message: s.cfgErr.Error(), Source: source}
-		s.last = st
-		s.hasLast = true
-		return SyncSummary{}, s.cfgErr
+	reg := s.registry
+	if reg == nil {
+		reg = defaultProviderRegistry()
 	}
-	sum, err := syncECSResources(s.client, s.region)
-	st := SyncStatus{At: time.Now(), Source: source}
+	accounts, err := listCloudAccounts()
 	if err != nil {
-		st.OK = false
-		st.Message = err.Error()
-	} else {
-		st.OK = true
-		st.Message = sum.Message()
+		st := SyncStatus{At: time.Now(), OK: false, Message: err.Error(), Source: source}
+		s.last, s.hasLast = st, true
+		return SyncSummary{}, err
 	}
-	s.last = st
-	s.hasLast = true
-	return sum, err
+	var sum SyncSummary
+	for _, acc := range accounts {
+		if !acc.Enabled {
+			continue
+		}
+		items, errs := discoverAccountInstances(context.Background(), reg, acc)
+		for _, e := range errs {
+			sum.Failed++
+			sum.Errors = append(sum.Errors, acc.Name+": "+e)
+		}
+		for _, inst := range items {
+			sum.Total++
+			if strings.TrimSpace(inst.ExternalID) == "" {
+				sum.Failed++
+				sum.Errors = append(sum.Errors, acc.Name+": 发现缺少实例ID的记录")
+				continue
+			}
+			action, err := upsertSyncedResourceForAccount(acc.ID, cloudInstanceToResourceData(acc.Provider, inst), "cloud-sync")
+			if err != nil {
+				sum.Failed++
+				sum.Errors = append(sum.Errors, fmt.Sprintf("%s/%s: %v", acc.Name, inst.ExternalID, err))
+				continue
+			}
+			switch action {
+			case "created":
+				sum.Created++
+			case "updated":
+				sum.Updated++
+			}
+		}
+	}
+	if len(sum.Errors) > 5 {
+		sum.Errors = append(sum.Errors[:5], fmt.Sprintf("...还有 %d 条错误", len(sum.Errors)-5))
+	}
+	st := SyncStatus{At: time.Now(), OK: true, Message: sum.Message(), Source: source}
+	s.last, s.hasLast = st, true
+	return sum, nil
 }
 
 func (s *Syncer) LastStatus() (SyncStatus, bool) {
@@ -261,11 +222,24 @@ func (s *Syncer) LastStatus() (SyncStatus, bool) {
 	return s.last, s.hasLast
 }
 
-func startAliyunSyncScheduler(syncer *Syncer, interval time.Duration) {
-	if interval <= 0 || syncer == nil || syncer.cfgErr != nil {
-		if syncer != nil && syncer.cfgErr != nil {
-			log.Printf("aliyun ecs sync scheduler disabled: %v", syncer.cfgErr)
-		}
+func cloudSyncInterval() time.Duration {
+	v := strings.TrimSpace(os.Getenv("OMNIX_CLOUD_SYNC_INTERVAL_MINUTES"))
+	if v == "" {
+		v = strings.TrimSpace(os.Getenv("OMNIX_ALIYUN_SYNC_INTERVAL_MINUTES"))
+	}
+	if v == "" {
+		return 30 * time.Minute
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		log.Printf("无效 OMNIX_CLOUD_SYNC_INTERVAL_MINUTES=%q，使用默认 30", v)
+		return 30 * time.Minute
+	}
+	return time.Duration(n) * time.Minute
+}
+
+func startCloudSyncScheduler(syncer *Syncer, interval time.Duration) {
+	if interval <= 0 || syncer == nil {
 		return
 	}
 	go func() {
@@ -274,11 +248,11 @@ func startAliyunSyncScheduler(syncer *Syncer, interval time.Duration) {
 		for range ticker.C {
 			sum, err := syncer.Sync("scheduled")
 			if err != nil {
-				log.Printf("aliyun ecs sync failed: %v", err)
+				log.Printf("cloud sync failed: %v", err)
 				continue
 			}
-			log.Printf("aliyun ecs sync: %s", sum.Message())
+			log.Printf("cloud sync: %s", sum.Message())
 		}
 	}()
-	log.Printf("aliyun ecs sync scheduler enabled: every %s", interval)
+	log.Printf("cloud sync scheduler enabled: every %s", interval)
 }
