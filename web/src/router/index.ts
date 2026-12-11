@@ -10,12 +10,14 @@ import TicketForm from '../views/TicketForm.vue'
 import Users from '../views/Users.vue'
 import CloudAccounts from '../views/CloudAccounts.vue'
 import Placeholder from '../views/Placeholder.vue'
+import Home from '../views/Home.vue'
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', component: Login, meta: { public: true, title: '登录' } },
-    { path: '/', redirect: '/resources' },
+    { path: '/', redirect: '/home' },
+    { path: '/home', component: Home, meta: { title: '首页' } },
     { path: '/resources', component: Resources, meta: { title: '资源列表' } },
     { path: '/resources/new', component: ResourceForm, meta: { title: '新增资源' } },
     { path: '/resources/:id', component: ResourceDetail, meta: { title: '资源详情' } },

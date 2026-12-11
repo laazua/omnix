@@ -8,7 +8,7 @@ const route = useRoute()
 const router = useRouter()
 const collapsed = ref(localStorage.getItem('omnix_sidebar') === '1')
 function toggle() { collapsed.value = !collapsed.value; localStorage.setItem('omnix_sidebar', collapsed.value ? '1' : '0') }
-const openGroups = ref<Record<string, boolean>>({ '系统管理': false, '资源管理': true, '流水线管理': false, 'AI助手': false })
+const openGroups = ref<Record<string, boolean>>({ '首页': true, '系统管理': false, '资源管理': false, '流水线管理': false, 'AI助手': false })
 function toggleGroup(name: string) {
   const next = !openGroups.value[name]
   for (const k of Object.keys(openGroups.value)) openGroups.value[k] = false
@@ -23,6 +23,9 @@ const groups = computed<Group[]>(() => {
   const role = auth.user?.role || ''
   const isAdmin = role === 'admin'
   const g: Group[] = [
+    { name: '首页', icon: 'home', items: [
+      { label: '首页', to: '/home', icon: 'home' },
+    ] },
     { name: '系统管理', icon: 'setting', items: [
       ...(isAdmin ? [{ label: '用户管理', to: '/users', icon: 'users' }] : []),
       ...(isAdmin ? [{ label: '角色管理', to: '/roles', icon: 'role' }] : []),

@@ -219,3 +219,10 @@ tbody tr:last-child td { border-bottom: none; }
   .app-shell.collapsed .nav-group-title { justify-content: flex-start; padding: 8px 8px 4px; font-size: 12px; }
   .app-shell.collapsed .nav-group-left { justify-content: flex-start; }
 }
+
+/* home */
+.home-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 16px 0 8px; }
+.stat-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; cursor: pointer; }
+.stat-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,.06); }
+.stat-num { font-size: 30px; font-weight: 700; color: #304156; }
+.stat-label { margin-top: 6px; color: var(--muted); font-size: 14px; }
