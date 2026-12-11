@@ -163,7 +163,9 @@ tbody tr:last-child td { border-bottom: none; }
 .brand-text { font-size: 14px; }
 .sidebar-nav { padding: 10px 0; overflow-y: auto; overflow-x: hidden; }
 .nav-group { margin-bottom: 8px; }
-.nav-group-title { padding: 10px 20px 6px; font-size: 12px; color: #8a9bb0; white-space: nowrap; }
+.nav-group-title { padding: 10px 20px 6px; font-size: 12px; color: #8a9bb0; white-space: nowrap; display:flex; align-items:center; justify-content:space-between; cursor:pointer; user-select:none; }
+.nav-group-title:hover { color:#d6e2f0; }
+.nav-arrow { font-size: 12px; color:#8a9bb0; }
 .nav-item { display: flex; align-items: center; gap: 10px; padding: 12px 20px; color: #bfcbd9; text-decoration: none; font-size: 14px; white-space: nowrap; border-left: 3px solid transparent; }
 .nav-item:hover { background: #263445; color: #fff; }
 .nav-item.active { background: #263445; color: #409eff; border-left-color: #409eff; }

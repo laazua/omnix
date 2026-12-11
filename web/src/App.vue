@@ -7,6 +7,9 @@ const route = useRoute()
 const router = useRouter()
 const collapsed = ref(localStorage.getItem('omnix_sidebar') === '1')
 function toggle() { collapsed.value = !collapsed.value; localStorage.setItem('omnix_sidebar', collapsed.value ? '1' : '0') }
+const openGroups = ref<Record<string, boolean>>({ '系统管理': true, '资源管理': true, '流水线管理': true, 'AI助手': true })
+function toggleGroup(name: string) { openGroups.value[name] = !openGroups.value[name] }
+function isOpen(name: string) { return openGroups.value[name] !== false }
 async function doLogout(){ await auth.logout(); router.push('/login') }
 
 type Item = { label: string; to: string; roles?: string[] }
@@ -49,11 +52,16 @@ const roleText = computed(() => auth.user?.role === 'admin' ? '管理员' : auth
       </div>
       <nav class="sidebar-nav">
         <div v-for="g in groups" :key="g.name" class="nav-group">
-          <div class="nav-group-title" :title="g.name">{{ collapsed ? g.name.slice(0,2) : g.name }}</div>
-          <a v-for="it in g.items" :key="it.to" class="nav-item" :class="{ active: active(it.to) }" :href="it.to" :title="it.label" @click.prevent="router.push(it.to)">
-            <span class="nav-dot"></span>
-            <span class="nav-label">{{ it.label }}</span>
-          </a>
+          <div class="nav-group-title" :title="g.name" @click="toggleGroup(g.name)">
+            <span>{{ collapsed ? g.name.slice(0,2) : g.name }}</span>
+            <span v-if="!collapsed" class="nav-arrow">{{ isOpen(g.name) ? '▾' : '▸' }}</span>
+          </div>
+          <template v-if="isOpen(g.name) || collapsed">
+            <a v-for="it in g.items" :key="it.to" class="nav-item" :class="{ active: active(it.to) }" :href="it.to" :title="it.label" @click.prevent="router.push(it.to)">
+              <span class="nav-dot"></span>
+              <span class="nav-label">{{ it.label }}</span>
+            </a>
+          </template>
         </div>
       </nav>
     </aside>
