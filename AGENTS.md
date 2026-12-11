@@ -9,6 +9,17 @@
 - 验收归档：/openspec-archive-change
 - 本地提交到新分支，方便远程合并；不要有文件变更就提交
 
+## Git 分支与 PR
+- 新分支一律基于最新主干创建：`git fetch origin --prune && git switch -c <branch> origin/main`；本地 `main` 落后时不要基于它建分支
+- 合并后先同步主干：`git switch main && git pull --ff-only`，不复用已合并的分支
+- 推送前自检：`git log --oneline origin/main..HEAD` 中不应包含已被主干吸收的提交
+- PR 报 merge conflicts 时，先判断是否「分支基于了已被 squash 合并的提交」，能自行处理，不要停下来问：
+  1. `git fetch origin --prune`
+  2. `git cherry origin/main` —— 输出以 `-` 开头的提交是已被主干吸收的
+  3. `git rebase --onto origin/main <最后一个被吸收的提交>`，只重放剩余提交
+  4. `git push --force-with-lease`（禁止 `--force`）
+  5. 复核 `git diff --stat origin/main` 只剩本次改动
+
 ## 技术栈
 - go1.24+
 - vue3 + typescript
