@@ -317,7 +317,10 @@ func initDB() error {
 	if err := migrateResourceTable(db); err != nil {
 		return err
 	}
-	return migrateCloudAccount(db)
+	if err := migrateCloudAccount(db); err != nil {
+		return err
+	}
+	return migrateNotificationSent(db)
 }
 
 func migrateResourceTable(db *sql.DB) error {

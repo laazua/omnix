@@ -438,6 +438,19 @@ func (a *App) apiSyncAliyun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": sum.Message(), "summary": sum})
 }
 
+func (a *App) apiRunExpiryNotification(w http.ResponseWriter, r *http.Request) {
+	u := apiRequireStaff(w, r)
+	if u == nil {
+		return
+	}
+	results, msg, err := runExpiryNotification(true)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": msg, "results": results})
+}
+
 func ticketToMap(t Ticket) map[string]any {
 	m := map[string]any{
 		"id": t.ID, "type": t.Type, "title": t.Title, "requester": t.Requester,
