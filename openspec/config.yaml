@@ -1,32 +1,14 @@
 schema: spec-driven
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  技术栈：Go 1.24+，Vue3 + TypeScript，SQLite。
+  所有代码实现必须严格遵守 AGENTS.md 中的代码约束。
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
-
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - 实现前先确认 AGENTS.md 代码约束：单元测试、模糊测试、基准测试、回归测试、功能测试、竞态条件检测。
+      - Go 代码必须通过 gofmt/go vet，并满足 Google Go 编码规则；变更涉及并发时必须跑 race。
+      - 具体功能实现按场景选择最合适的 GoF 设计模式，并在 design/tasks 中说明选型理由与替代方案。
+      - 禁止冗余代码；优先简单高效实现，必要时用 benchmark 证明热点路径。
+      - 提交前至少运行 make fmt vet test（涉及并发/本次门禁时补 race/bench/fuzz/e2e）。
