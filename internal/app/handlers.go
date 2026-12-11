@@ -159,9 +159,10 @@ func (a *App) importTemplate(w http.ResponseWriter, r *http.Request) {
 	writer := csv.NewWriter(&buf)
 	writer.Write(Columns)
 	writer.Write([]string{
-		"srv-example", "物理服务器", "IDC", "", "2C4G", "10.0.0.1", "",
-		"北京", "在用", "张三", "基础设施", "订单系统", "CC-01", "web;prod",
-		"示例行，导入前可删除",
+		"srv-example", "物理服务器", "IDC", "", "", "2C4G", "10.0.0.1", "",
+		"北京", "在用", "张三", "基础设施", "订单系统", "CC-01",
+		"2026-01-01", "2027-01-01", "年付", "12000", "CNY", "",
+		"web;prod", "示例行，导入前可删除",
 	})
 	writer.Flush()
 	csvDownload(w, buf.String(), "resource-template.csv")
@@ -211,7 +212,7 @@ func (a *App) importUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row)
 	}
-	count, err := importCSV(rows, user.Username)
+	count, warnings, err := importCSV(rows, user.Username)
 	if err != nil {
 		var validation *ImportValidationError
 		if errors.As(err, &validation) {
@@ -224,17 +225,21 @@ func (a *App) importUpload(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(strings.Join(msgs, "\n")))
 			return
 		}
-		a.internalError(w, err)
+		http.Error(w, "导入失败: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = fmt.Fprintf(w, "成功导入 %d 条资源", count)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": count, "warnings": warnings})
 }
 
 func (a *App) exportCSV(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
+	holding := query.Get("holding")
+	if holding == "" {
+		holding = "current"
+	}
 	rows, err := listResources(
 		query.Get("q"), query.Get("type"), query.Get("status"), query.Get("department"),
+		holding, query.Get("expiring"),
 	)
 	if err != nil {
 		a.internalError(w, err)

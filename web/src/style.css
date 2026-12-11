@@ -60,3 +60,9 @@ tbody tr:last-child td { border-bottom: none; }
 .form-grid .full{grid-column:1/-1}
 .error-list{background:#fde8e8;border:1px solid #f2b8b8;color:#8a1f1f;padding:10px 14px;margin:10px 0}
 .muted{color:#666;font-size:13px}
+.expiry-soon{background:#fef3c7;color:#92400e}
+.expiry-expired{background:#fee2e2;color:#991b1b}
+.expiry-ok{background:#ecfeff;color:#155e75}
+.row-soon td{background:#fffbeb}
+.row-expired td{background:#fef2f2}
+.small{font-size:12px}

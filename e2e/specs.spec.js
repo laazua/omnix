@@ -61,7 +61,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await expect(page.getByRole('cell', { name: '运维', exact: true })).toHaveCount(1);
   });
 
-  test('新增资源、重复名称与缺失字段校验', async ({ page }) => {
+  test('新增资源、重复名称提示与缺失字段校验', async ({ page }) => {
     await login(page, 'admin', 'adminpw123');
     const id = await createResource(page, { name: 'idle-01', spec: '4C8G', tags: 'web;prod' });
     await expect(page.getByRole('heading', { name: 'idle-01' })).toBeVisible();
@@ -75,7 +75,11 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await page.locator('input[name="owner"]').fill('张三');
     await page.locator('input[name="department"]').fill('基础设施');
     await page.getByRole('button', { name: '保存' }).click();
-    await expect(page.locator('.error-list')).toContainText('名称已存在');
+    await expect(page.locator('.flash')).toContainText('名称与已有资源重复');
+    // 清理重复记录，避免影响后续用例
+    page.once('dialog', d => d.accept());
+    await page.getByRole('button', { name: '删除' }).click();
+    await page.waitForURL(/\/resources/);
 
     await page.goto('/resources/new');
     await page.locator('input[name="name"]').fill('missing-owner');
@@ -147,16 +151,15 @@ test.describe.serial('Omnix 资源台账与工单', () => {
       name: 'bad.csv', mimeType: 'text/csv',
       buffer: Buffer.from(
         header +
-        'csv-b,物理服务器,,,,,,,在用,张三,基础设施,,,,,\n' +
-        'csv-a,物理服务器,,,,,,,在用,张三,基础设施,,,,,\n' +
+        'csv-b,物理服务器,阿里云,i-dup,,,,,在用,张三,基础设施,,,,,\n' +
+        'csv-a2,物理服务器,阿里云,i-dup,,,,,在用,张三,基础设施,,,,,\n' +
         'csv-c,物理服务器,,,,,,,,基础设施,,,,,\n'
       ),
     });
     await page.getByRole('button', { name: '导入 CSV' }).click();
     await expect(page.getByText('导入失败，未写入任何数据。')).toBeVisible();
-    await expect(page.locator('table.logs')).toContainText('名称已存在');
+    await expect(page.locator('table.logs')).toContainText('云资源重复');
     await expect(page.locator('table.logs')).toContainText('缺少必填字段');
-    await expect(page.locator('table.logs')).toContainText('3');
 
     await page.goto('/resources?q=csv-b');
     await expect(page.getByText('没有符合条件的资源')).toBeVisible();

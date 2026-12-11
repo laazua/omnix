@@ -287,8 +287,12 @@ func TestCreateAndDuplicateName(t *testing.T) {
 		t.Fatalf("create failed: %d %s", resp.StatusCode, body)
 	}
 	resp, body = env.postJSON("/api/resources", resourcePayload("srv1", nil))
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "名称已存在") {
-		t.Fatalf("duplicate not rejected: %d %s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusCreated || !strings.Contains(body, "名称与已有资源重复") {
+		t.Fatalf("duplicate name should warn but save: %d %s", resp.StatusCode, body)
+	}
+	rows, _ := listResources("", "", "", "", "all", "")
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 resources, got %d", len(rows))
 	}
 }
 
@@ -299,7 +303,7 @@ func TestMissingRequiredField(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "缺少必填字段") {
 		t.Fatalf("validation failed: %d %s", resp.StatusCode, body)
 	}
-	rows, _ := listResources("", "", "", "")
+	rows, _ := listResources("", "", "", "", "all", "")
 	if len(rows) != 0 {
 		t.Fatalf("expected no resources, got %d", len(rows))
 	}
@@ -320,7 +324,7 @@ func TestSearchAndCombinationFilter(t *testing.T) {
 		t.Fatalf("combination filter wrong: %s", body)
 	}
 	_, body = env.get("/api/resources?q=" + url.QueryEscape("不存在"))
-	if !strings.Contains(body, "\"items\":[]") {
+	if !strings.Contains(body, "\"resources\":[]") {
 		t.Fatalf("empty state missing: %s", body)
 	}
 }
@@ -350,18 +354,30 @@ func TestImportValidAndAtomic(t *testing.T) {
 	env := newTestEnv(t)
 	env.mustLogin("admin", "adminpw")
 
+	// 旧列头（缺少新增生命周期列）也可导入
 	resp, body := uploadCSV(t, env, "name,type,provider,external_id,spec,ip,private_ip,region,status,owner,department,business_system,cost_center,tags,notes\nsrv-a,物理服务器,,,,,,,在用,张三,基础设施,,,,web,\n")
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "成功导入 1 条") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "\"count\":1") {
 		t.Fatalf("import failed: %d %s", resp.StatusCode, body)
 	}
 
-	resp, body = uploadCSV(t, env, "name,type,provider,external_id,spec,ip,private_ip,region,status,owner,department,business_system,cost_center,tags,notes\nsrv-b,物理服务器,,,,,,,在用,张三,基础设施,,,,,\nsrv-a,物理服务器,,,,,,,在用,张三,基础设施,,,,,\n")
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "名称已存在") {
-		t.Fatalf("atomic import not rejected: %d %s", resp.StatusCode, body)
+	// 名称重复不再阻断，但会返回 warning；云身份冲突才阻断
+	resp, body = uploadCSV(t, env, "name,type,provider,external_id,cloud_account_id,spec,ip,private_ip,region,status,owner,department,business_system,cost_center,purchased_on,expires_on,billing_cycle,cost_amount,currency,released_at,tags,notes\nsrv-b,物理服务器,阿里云,i-1,,,,,cn-hangzhou,在用,张三,基础设施,,,2026-01-01,2027-01-01,年付,1200,CNY,,web,\nsrv-a,物理服务器,,,,,,,,在用,张三,基础设施,,,,,,,,,,\n")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "名称与已有资源重复") {
+		t.Fatalf("name dup should warn not fail: %d %s", resp.StatusCode, body)
 	}
-	rows, _ := listResources("", "", "", "")
-	if len(rows) != 1 || rows[0].Name != "srv-a" {
+	rows, _ := listResources("", "", "", "", "all", "")
+	if len(rows) != 3 {
 		t.Fatalf("unexpected resources: %+v", rows)
+	}
+
+	// external_id 身份冲突：整批拒绝
+	resp, body = uploadCSV(t, env, "name,type,provider,external_id,cloud_account_id,spec,ip,private_ip,region,status,owner,department,business_system,cost_center,purchased_on,expires_on,billing_cycle,cost_amount,currency,released_at,tags,notes\nsrv-c,云主机,阿里云,i-1,,,,,cn-hangzhou,在用,李四,基础设施,,,,,,,,,,\n")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "云资源已存在") {
+		t.Fatalf("identity conflict not rejected: %d %s", resp.StatusCode, body)
+	}
+	rows, _ = listResources("", "", "", "", "all", "")
+	if len(rows) != 3 {
+		t.Fatalf("atomicity broken: %+v", rows)
 	}
 }
 
@@ -387,7 +403,7 @@ func TestLogsRecordedAndSurviveDelete(t *testing.T) {
 	env := newTestEnv(t)
 	env.mustLogin("admin", "adminpw")
 	env.postJSON("/api/resources", resourcePayload("srv1", nil))
-	rows, _ := listResources("", "", "", "")
+	rows, _ := listResources("", "", "", "", "all", "")
 	id := rows[0].ID
 
 	env.putJSON("/api/resources/"+itoa(id), resourcePayload("srv1", map[string]any{"owner": "李四"}))
@@ -717,7 +733,7 @@ func TestCSRFMissingTokenRejected(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", resp.StatusCode)
 	}
-	rows, _ := listResources("", "", "", "")
+	rows, _ := listResources("", "", "", "", "all", "")
 	if len(rows) != 0 {
 		t.Fatalf("resource created despite CSRF rejection: %d", len(rows))
 	}
@@ -738,7 +754,7 @@ func TestCSRFWrongTokenRejected(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", resp.StatusCode)
 	}
-	if rows, _ := listResources("", "", "", ""); len(rows) != 0 {
+	if rows, _ := listResources("", "", "", "", "all", ""); len(rows) != 0 {
 		t.Fatal("resource created despite invalid CSRF token")
 	}
 }

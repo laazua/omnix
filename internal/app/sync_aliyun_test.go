@@ -54,7 +54,7 @@ func TestUpsertSyncedResourcePreservesManualFields(t *testing.T) {
 	if err := createUser("admin", "adminpw", "admin"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := createResource(map[string]string{
+	_, _, err := createResource(map[string]string{
 		"name": "vm1", "type": "云主机", "provider": "阿里云", "external_id": "i-1",
 		"spec": "old", "ip": "1.1.1.1", "region": "cn-hz", "status": "在用",
 		"owner": "张三", "department": "平台", "business_system": "核心", "cost_center": "CC1", "tags": `["prod"]`, "notes": "手工",
@@ -96,13 +96,14 @@ func TestUpsertSyncedResourcePreservesManualFields(t *testing.T) {
 		t.Fatalf("r2=%+v", r2)
 	}
 
-	_, err = createResource(map[string]string{"name": "taken", "type": "云主机", "status": "在用", "owner": "a", "department": "b"}, "admin")
+	_, _, err = createResource(map[string]string{"name": "taken", "type": "云主机", "status": "在用", "owner": "a", "department": "b"}, "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 名称不再全局唯一：同名但 external_id 不同的云资源允许创建
 	_, err = upsertSyncedResource(map[string]string{"name": "taken", "type": "云主机", "provider": "阿里云", "external_id": "i-3", "status": "在用"}, "aliyun-sync")
-	if err == nil || !strings.Contains(err.Error(), "名称已存在") {
-		t.Fatalf("err=%v", err)
+	if err != nil {
+		t.Fatalf("unexpected err=%v", err)
 	}
 }
 
