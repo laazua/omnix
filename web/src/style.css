@@ -88,9 +88,7 @@ tbody tr:last-child td { border-bottom: none; }
 .gopher-wrap { margin: 0; width: 100%; min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; }
 .gopher-scene { width: 100%; height: min(360px, 100%); min-height: 280px; display: block; overflow: visible; }
 .gopher { transform-origin: 70px 150px; }
-.gopher.g1 { animation: gopher-bob 2.2s ease-in-out infinite; --gy: 4px; --gs: 1; }
-.gopher.g2 { animation: gopher-bob 2.8s ease-in-out infinite; --gy: 0px; --gs: 1; }
-.gopher.g3 { animation: gopher-bob 2.5s ease-in-out infinite; --gy: 4px; --gs: 1; animation-delay: .3s; }
+/* bodies stay aligned so shared hands remain connected */
 .g-body { transform-origin: 70px 150px; }
 .g-head { transform-origin: 70px 112px; transition: transform .35s cubic-bezier(.2,1.2,.4,1); }
 .g-pupil { transition: transform .25s ease; }
@@ -110,8 +108,8 @@ tbody tr:last-child td { border-bottom: none; }
 .gopher-wrap.looking .g-pupil-r { transform: translate(6px, 2px); }
 .gopher-wrap.looking .hold-hands { transform: translateY(-2px); }
 @keyframes gopher-bob {
-  0%,100% { transform: translateY(var(--gy,0px)) scale(var(--gs,1)); }
-  50% { transform: translateY(calc(var(--gy,0px) - 6px)) scale(var(--gs,1)); }
+  0%,100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
 }
 @keyframes g1-look {
   0%,100% { transform: rotate(0deg); }

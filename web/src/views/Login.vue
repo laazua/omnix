@@ -24,10 +24,9 @@ async function submit(){
   <div class="login-page">
     <section class="login-intro">
       <div class="gopher-wrap" :class="{ looking: lookAtForm }" aria-hidden="true">
-        <svg class="gopher-scene" viewBox="0 0 360 180" role="img">
-          <ellipse cx="180" cy="160" rx="150" ry="12" fill="#dbe4f0"/>
-          <!-- shared hands (real connected hands) -->
-          <path class="hold-hands" d="M118 132 C132 126 150 126 164 132 C178 126 196 126 210 132 C224 126 242 126 254 132" fill="none" stroke="#f2d2b6" stroke-width="10" stroke-linecap="round"/>
+        <svg class="gopher-scene" viewBox="0 0 320 180" role="img">
+          <ellipse cx="160" cy="160" rx="135" ry="12" fill="#dbe4f0"/>
+
           <g class="gopher g1" transform="translate(10,0)">
             <g class="g-body">
               <path d="M36 146 C34 122 40 102 70 100 C100 102 106 122 104 146 Z" fill="#6ad7e5"/>
@@ -53,10 +52,10 @@ async function submit(){
                 <path d="M60 101 Q70 112 80 101" fill="none" stroke="#7a4f43" stroke-width="2" stroke-linecap="round"/>
               </g>
               <ellipse class="g-hand g-hand-l" cx="42" cy="132" rx="9" ry="7" fill="#f2d2b6"/>
-              <ellipse class="g-hand g-hand-r" cx="100" cy="132" rx="9" ry="7" fill="#f2d2b6"/>
             </g>
           </g>
-          <g class="gopher g2" transform="translate(120,0)">
+
+          <g class="gopher g2" transform="translate(90,0)">
             <g class="g-body">
               <path d="M36 146 C34 122 40 102 70 100 C100 102 106 122 104 146 Z" fill="#6ad7e5"/>
               <path d="M48 146 C47 128 52 116 70 114 C88 116 93 128 92 146 Z" fill="#c9f2f7"/>
@@ -80,11 +79,10 @@ async function submit(){
                 <line x1="70" y1="94" x2="70" y2="106" stroke="#d8d8d8" stroke-width="1"/>
                 <path d="M60 101 Q70 112 80 101" fill="none" stroke="#7a4f43" stroke-width="2" stroke-linecap="round"/>
               </g>
-              <ellipse class="g-hand g-hand-l" cx="40" cy="132" rx="9" ry="7" fill="#f2d2b6"/>
-              <ellipse class="g-hand g-hand-r" cx="100" cy="132" rx="9" ry="7" fill="#f2d2b6"/>
             </g>
           </g>
-          <g class="gopher g3" transform="translate(230,0)">
+
+          <g class="gopher g3" transform="translate(170,0)">
             <g class="g-body">
               <path d="M36 146 C34 122 40 102 70 100 C100 102 106 122 104 146 Z" fill="#6ad7e5"/>
               <path d="M48 146 C47 128 52 116 70 114 C88 116 93 128 92 146 Z" fill="#c9f2f7"/>
@@ -108,9 +106,17 @@ async function submit(){
                 <line x1="70" y1="94" x2="70" y2="106" stroke="#d8d8d8" stroke-width="1"/>
                 <path d="M60 101 Q70 112 80 101" fill="none" stroke="#7a4f43" stroke-width="2" stroke-linecap="round"/>
               </g>
-              <ellipse class="g-hand g-hand-l" cx="40" cy="132" rx="9" ry="7" fill="#f2d2b6"/>
               <ellipse class="g-hand g-hand-r" cx="98" cy="132" rx="9" ry="7" fill="#f2d2b6"/>
             </g>
+          </g>
+
+          <!-- connected hands drawn on top -->
+          <g class="hold-hands">
+            <path d="M52 132 C72 124 98 124 120 132" fill="none" stroke="#f2d2b6" stroke-width="11" stroke-linecap="round"/>
+            <path d="M120 132 C142 124 168 124 190 132" fill="none" stroke="#f2d2b6" stroke-width="11" stroke-linecap="round"/>
+            <path d="M190 132 C212 124 238 124 260 132" fill="none" stroke="#f2d2b6" stroke-width="11" stroke-linecap="round"/>
+            <circle cx="120" cy="132" r="5" fill="#efc7ad"/>
+            <circle cx="190" cy="132" r="5" fill="#efc7ad"/>
           </g>
         </svg>
         <p class="hamster-tip">{{ lookAtForm ? '三只 Gopher 都在看你输入！' : 'Gopher 值班中' }}</p>
