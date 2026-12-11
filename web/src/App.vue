@@ -52,17 +52,18 @@ const roleText = computed(() => auth.user?.role === 'admin' ? '管理员' : auth
         </a>
       </div>
       <nav class="sidebar-nav">
-        <div v-for="g in groups" :key="g.name" class="nav-group">
-          <div class="nav-group-title" :title="g.name" @click="toggleGroup(g.name)">
-            <span class="nav-group-left"><Icon :name="g.icon" /><span class="nav-group-name">{{ collapsed ? g.name.slice(0,2) : g.name }}</span></span>
-            <span v-if="!collapsed" class="nav-arrow">{{ isOpen(g.name) ? '▾' : '▸' }}</span>
+        <div v-for="g in groups" :key="g.name" class="nav-group" :class="{ 'is-open': isOpen(g.name) }">
+          <div class="nav-group-title" :title="g.name" @click="!collapsed && toggleGroup(g.name)">
+            <span class="nav-group-left"><Icon :name="g.icon" /><span class="nav-group-name">{{ g.name }}</span></span>
+            <span class="nav-arrow">{{ isOpen(g.name) ? '▾' : '▸' }}</span>
           </div>
-          <template v-if="isOpen(g.name) || collapsed">
+          <div class="nav-items">
+            <div v-if="collapsed" class="flyout-title">{{ g.name }}</div>
             <a v-for="it in g.items" :key="it.to" class="nav-item" :class="{ active: active(it.to) }" :href="it.to" :title="it.label" @click.prevent="router.push(it.to)">
               <Icon :name="it.icon" />
               <span class="nav-label">{{ it.label }}</span>
             </a>
-          </template>
+          </div>
         </div>
       </nav>
     </aside>
