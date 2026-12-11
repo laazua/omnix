@@ -1,0 +1,52 @@
+# code-quality-gates Specification
+
+## Purpose
+
+为 Omnix 建立可执行的代码质量门禁与测试基线，确保核心路径具备模糊测试、基准测试、竞态检测与可审计的回归/功能验证。
+
+## Requirements
+
+### Requirement: 模糊测试基线
+
+系统 MUST 为关键输入解析与归一化路径提供 fuzz 测试，覆盖 CSV/字段清洗/日期金额等边界输入；fuzz 用例 MUST 可通过 Go 标准工具链运行。
+
+#### Scenario: 运行 fuzz 基线
+
+- **WHEN** 开发者或 CI 运行 fuzz 目标
+- **THEN** 已纳入基线的 fuzz 用例可被发现并执行，且不会因 panic/崩溃失败
+
+### Requirement: 基准测试基线
+
+系统 MUST 为关键热点路径提供 benchmark 基线（至少包含 CSV 导入/导出、资源列表筛选、同步 upsert），用于评估变更对性能的影响。
+
+#### Scenario: 运行 benchmark 基线
+
+- **WHEN** 开发者运行 benchmark 目标
+- **THEN** 基准测试可执行并输出可比较的性能结果
+
+### Requirement: 竞态检测门禁
+
+系统 MUST 提供可重复执行的竞态检测入口，并在持续集成中执行（或定义明确的阻断门禁）。
+
+#### Scenario: 执行竞态检测
+
+- **WHEN** 运行 race 目标
+- **THEN** Go 测试以 `-race` 执行并在发现数据竞争时失败
+
+### Requirement: 回归与功能测试分层
+
+系统 MUST 维持可执行的回归与功能测试分层：单元测试覆盖核心规则，功能/E2E 测试覆盖关键用户流程；新增关键缺陷修复 SHOULD 补充回归测试。
+
+#### Scenario: 关键流程可验证
+
+- **WHEN** 运行测试门禁
+- **THEN** 单元测试与功能测试均可执行，并覆盖登录/权限/资源/工单/同步等关键流程
+
+### Requirement: 设计与效率可审计
+
+对于非平凡变更，设计文档或变更说明 MUST 记录选型理由（含采用的模式/结构与替代方案）及效率考量；当存在热点路径时 SHOULD 提供 benchmark 证据。
+
+#### Scenario: 变更评审
+
+- **WHEN** 评审一个涉及核心逻辑的变更
+- **THEN** 评审者能从变更文档与测试证据中确认选型理由与性能影响
