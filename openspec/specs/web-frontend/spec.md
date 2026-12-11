@@ -1,8 +1,7 @@
 # Web Frontend Specification
 
 ## Purpose
-TBD - Update purpose after archive.
-<!-- shortcut: purpose missing from delta, fill in when clarifying frontend scope -->
+定义 Omnix 的浏览器端体验：由 Vue3 + TypeScript 单页应用承载登录、资源台账、工单、用户管理与资源操作等全部页面交互；页面数据一律通过后端 `/api/*` 读写，服务端只提供页面外壳与 JSON，不参与页面渲染。
 
 ## Requirements
 
