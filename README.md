@@ -2,13 +2,15 @@
 
 运维组自用的资源台账：统一录入服务器 / 云主机 / 数据库等资源，支持搜索、筛选、CSV 导入导出、操作日志，以及资源申请与回收工单。
 
-技术栈：Go + 标准库 `net/http` + `html/template` + SQLite（`modernc.org/sqlite`，纯 Go，无 cgo）。
+技术栈：Go + 标准库 `net/http` + SQLite（`modernc.org/sqlite`，纯 Go，无 cgo）；前端 Vue 3 + TypeScript（Vite）。
 
 ## 构建
 
 ```bash
-go build -o omnix ./cmd/omnix
+make build
 ```
+
+一次产出前端 `web/dist` 与后端二进制 `./omnix`（服务从 `web/dist` 提供页面，必须配套构建）。可用 `make backend BIN=path` 只构建后端、`make help` 查看全部目标。
 
 ## 初始化管理员
 
@@ -136,27 +138,27 @@ OMNIX_DB=/data/omnix.db OMNIX_ADDR=0.0.0.0:8000 OMNIX_SECRET='随机长字符串
 后端集成测试：
 
 ```bash
-go test ./...
+make test
 ```
 
 浏览器功能测试（隔离沙盒，使用独立数据库与端口）：
 
 ```bash
-cd e2e
-npm install
-npx playwright install chromium
-npm test
+# 首次运行需要安装 Chromium
+cd e2e && npx playwright install --with-deps chromium && cd ../..
+make e2e
 ```
 
-详见 `e2e/README.md`。
+`make e2e` 会先重建 `web/dist`，再跑 Playwright。详见 `e2e/README.md`。
 
 ## 持续集成
 
-`.github/workflows/ci.yml` 在每次推送和合并请求时自动执行：
+`.github/workflows/ci.yml` 在每次推送和合并请求时自动执行（命令与本地 `make` 目标一致）：
 
-- `gofmt` 格式检查
-- `go vet ./...`
-- `go test ./...`
+- `make fmt` 格式检查
+- `make vet`
+- `make test`
+- `make web` 前端构建
 - Playwright 浏览器功能测试（隔离沙盒）
 
 失败时会保留 Playwright 报告、截图与 trace，可在 Actions 运行页下载。
