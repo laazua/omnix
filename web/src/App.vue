@@ -42,7 +42,10 @@ const roleText = computed(() => auth.user?.role === 'admin' ? '管理员' : auth
   <div v-if="route.path !== '/login'" class="app-shell" :class="{ collapsed }">
     <aside class="sidebar">
       <div class="sidebar-brand">
-        <a class="brand" href="/resources" @click.prevent="router.push('/resources')">{{ collapsed ? 'Omnix' : 'Omnix 运维管理平台' }}</a>
+        <a class="brand" href="/resources" @click.prevent="router.push('/resources')">
+          <span class="brand-mark">O</span>
+          <span v-if="!collapsed" class="brand-text">Omnix 运维管理平台</span>
+        </a>
       </div>
       <nav class="sidebar-nav">
         <div v-for="g in groups" :key="g.name" class="nav-group">
@@ -57,7 +60,9 @@ const roleText = computed(() => auth.user?.role === 'admin' ? '管理员' : auth
     <div class="app-body">
       <header class="app-header">
         <div class="header-left">
-          <button class="btn ghost collapse-btn" type="button" @click="toggle">{{ collapsed ? '展开' : '收起' }}</button>
+          <button class="collapse-btn" type="button" @click="toggle" :title="collapsed ? '展开菜单' : '收起菜单'">
+            <span class="hamburger"><i></i><i></i><i></i></span>
+          </button>
           <span class="page-title">{{ title }}</span>
         </div>
         <div class="header-right" v-if="auth.user">
