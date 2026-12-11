@@ -27,7 +27,7 @@ async function submit(){
         <svg class="gopher-scene" viewBox="0 0 320 180" role="img">
           <ellipse cx="160" cy="160" rx="135" ry="12" fill="#dbe4f0"/>
 
-          <g class="gopher g1" transform="translate(10,0)">
+          <g class="gopher g1" transform="translate(18,16) scale(0.88)">
             <g class="g-body">
               <path d="M36 146 C34 122 40 102 70 100 C100 102 106 122 104 146 Z" fill="#6ad7e5"/>
               <path d="M48 146 C47 128 52 116 70 114 C88 116 93 128 92 146 Z" fill="#c9f2f7"/>
@@ -55,7 +55,7 @@ async function submit(){
             </g>
           </g>
 
-          <g class="gopher g2" transform="translate(90,0)">
+          <g class="gopher g2" transform="translate(90,-4) scale(1.05)">
             <g class="g-body">
               <path d="M36 146 C34 122 40 102 70 100 C100 102 106 122 104 146 Z" fill="#6ad7e5"/>
               <path d="M48 146 C47 128 52 116 70 114 C88 116 93 128 92 146 Z" fill="#c9f2f7"/>
@@ -82,7 +82,7 @@ async function submit(){
             </g>
           </g>
 
-          <g class="gopher g3" transform="translate(170,0)">
+          <g class="gopher g3" transform="translate(182,16) scale(0.88)">
             <g class="g-body">
               <path d="M36 146 C34 122 40 102 70 100 C100 102 106 122 104 146 Z" fill="#6ad7e5"/>
               <path d="M48 146 C47 128 52 116 70 114 C88 116 93 128 92 146 Z" fill="#c9f2f7"/>
@@ -112,11 +112,11 @@ async function submit(){
 
           <!-- connected hands drawn on top -->
           <g class="hold-hands">
-            <path d="M52 132 C72 124 98 124 120 132" fill="none" stroke="#f2d2b6" stroke-width="11" stroke-linecap="round"/>
-            <path d="M120 132 C142 124 168 124 190 132" fill="none" stroke="#f2d2b6" stroke-width="11" stroke-linecap="round"/>
-            <path d="M190 132 C212 124 238 124 260 132" fill="none" stroke="#f2d2b6" stroke-width="11" stroke-linecap="round"/>
-            <circle cx="120" cy="132" r="5" fill="#efc7ad"/>
-            <circle cx="190" cy="132" r="5" fill="#efc7ad"/>
+            <path d="M62 148 C82 140 108 136 130 136" fill="none" stroke="#f2d2b6" stroke-width="11" stroke-linecap="round"/>
+            <path d="M130 136 C152 130 178 130 200 136" fill="none" stroke="#f2d2b6" stroke-width="11" stroke-linecap="round"/>
+            <path d="M200 136 C222 136 248 140 270 148" fill="none" stroke="#f2d2b6" stroke-width="11" stroke-linecap="round"/>
+            <circle cx="130" cy="136" r="5" fill="#efc7ad"/>
+            <circle cx="200" cy="136" r="5" fill="#efc7ad"/>
           </g>
         </svg>
         <p class="hamster-tip">{{ lookAtForm ? '三只 Gopher 都在看你输入！' : 'Gopher 值班中' }}</p>
