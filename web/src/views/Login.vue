@@ -23,7 +23,7 @@ async function submit(){
   <div class="login-page">
     <section class="login-intro">
       <p class="login-kicker">Omnix</p>
-      <h1>资源台账平台</h1>
+      <h1>运维管理平台</h1>
       <p class="login-desc">统一管理物理服务器、云主机与数据库资源，让资产状态、归属与成本一目了然。</p>
       <ul class="login-points">
         <li><strong>资源台账</strong><span>统一登记与查询资源信息、状态与归属</span></li>
