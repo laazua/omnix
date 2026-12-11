@@ -2,7 +2,7 @@ BIN ?= omnix
 GO ?= go
 NPM ?= npm
 
-.PHONY: all build web backend fmt vet test e2e clean help
+.PHONY: all build dev web backend fmt vet test e2e clean help
 .NOTPARALLEL:
 
 all: build
@@ -14,6 +14,13 @@ web:
 
 backend:
 	$(GO) build -o $(BIN) ./cmd/omnix
+
+dev:
+	@cd web && (test -d node_modules || $(NPM) ci)
+	@$(GO) run ./cmd/omnix & \
+	pid=$$!; \
+	trap 'kill $$pid 2>/dev/null' EXIT INT TERM; \
+	cd web && $(NPM) run dev
 
 fmt:
 	test -z "$$(gofmt -l .)"
@@ -33,6 +40,7 @@ clean:
 
 help:
 	@echo "build    构建前端 (web/dist) 与后端 ($(BIN))"
+	@echo "dev      启动开发环境：后端 :8000 + 前端 :5173"
 	@echo "web      仅构建前端"
 	@echo "backend  仅构建后端"
 	@echo "fmt      检查 Go 格式"
