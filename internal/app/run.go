@@ -24,5 +24,6 @@ func Run() error {
 	}
 	syncer := NewSyncerFromEnv()
 	startCloudSyncScheduler(syncer, cloudSyncInterval())
+	startExpiryNotificationScheduler()
 	return http.ListenAndServe(addr, newApp(actions, syncer))
 }

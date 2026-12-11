@@ -35,6 +35,7 @@ func newApp(actions []Action, syncer *Syncer) http.Handler {
 	mux.HandleFunc("POST /api/resources/{id}/release", app.apiResourceRelease)
 	mux.HandleFunc("POST /api/resources/{id}/actions/{actionID}", app.apiResourceAction)
 	mux.HandleFunc("POST /api/sync/aliyun-ecs", app.apiSyncAliyun)
+	mux.HandleFunc("POST /api/notifications/expiry/run", app.apiRunExpiryNotification)
 	mux.HandleFunc("GET /api/tickets", app.apiTickets)
 	mux.HandleFunc("POST /api/tickets", app.apiTicketCreate)
 	mux.HandleFunc("GET /api/tickets/{id}", app.apiTicketDetail)
