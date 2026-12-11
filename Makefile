@@ -2,7 +2,7 @@ BIN ?= omnix
 GO ?= go
 NPM ?= npm
 
-.PHONY: all build dev web backend fmt vet test e2e clean help
+.PHONY: all build dev web backend fmt vet test race bench fuzz e2e clean help
 .NOTPARALLEL:
 
 all: build
@@ -31,6 +31,17 @@ vet:
 test:
 	$(GO) test ./...
 
+race:
+	$(GO) test -race ./...
+
+bench:
+	$(GO) test -run '^$$' -bench . -benchmem ./internal/app
+
+fuzz:
+	$(GO) test -run '^$$' -fuzz=FuzzCleanValidate -fuzztime=3s ./internal/app
+	$(GO) test -run '^$$' -fuzz=FuzzParseRegionsJSON -fuzztime=3s ./internal/app
+	$(GO) test -run '^$$' -fuzz=FuzzIsValidAmount -fuzztime=3s ./internal/app
+
 e2e: web
 	cd e2e && (test -d node_modules || $(NPM) ci) && $(NPM) test
 
@@ -46,5 +57,8 @@ help:
 	@echo "fmt      检查 Go 格式"
 	@echo "vet      go vet"
 	@echo "test     go test ./..."
+	@echo "race     go test -race ./..."
+	@echo "bench    go benchmark ./internal/app"
+	@echo "fuzz     go fuzz smoke ./internal/app"
 	@echo "e2e      Playwright 端到端测试（需已安装 Chromium）"
 	@echo "clean    删除 $(BIN) 与 web/dist"
