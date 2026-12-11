@@ -90,9 +90,9 @@ tbody tr:last-child td { border-bottom: none; }
 
 .gopher-wrap { margin: 0; width: 100%; min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; }
 .gopher-row { width: 100%; height: min(360px, 100%); min-height: 280px; display: flex; align-items: flex-end; justify-content: center; gap: 0; }
-.gopher { width: 31%; min-width: 105px; max-width: 175px; height: auto; overflow: visible; animation: gopher-bob 2.4s ease-in-out infinite; transform-origin: 70px 150px; margin: 0 -10px; }
+.gopher { width: 30%; min-width: 100px; max-width: 170px; height: auto; overflow: visible; animation: gopher-bob 2.4s ease-in-out infinite; transform-origin: 70px 150px; margin: 0 -22px; }
 .gopher.g1 { --gy: 8px; --gs: .93; z-index: 1; }
-.gopher.g2 { --gy: 0px; --gs: 1; width: 35%; max-width: 195px; z-index: 2; }
+.gopher.g2 { --gy: 0px; --gs: 1; width: 34%; max-width: 190px; z-index: 2; }
 .gopher.g3 { --gy: 8px; --gs: .93; z-index: 1; }
 .g-body { transform-origin: 70px 150px; }
 .g-head { transform-origin: 70px 112px; transition: transform .35s cubic-bezier(.2,1.2,.4,1); }
