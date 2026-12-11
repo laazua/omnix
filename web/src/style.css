@@ -66,3 +66,89 @@ tbody tr:last-child td { border-bottom: none; }
 .row-soon td{background:#fffbeb}
 .row-expired td{background:#fef2f2}
 .small{font-size:12px}
+
+/* login */
+.main-login { max-width: none; margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 40px 20px;
+  background:
+    radial-gradient(ellipse 600px 400px at 15% 20%, rgba(106, 215, 229, .28), transparent 70%),
+    radial-gradient(ellipse 500px 350px at 85% 75%, rgba(253, 224, 138, .30), transparent 70%),
+    linear-gradient(160deg, #eef8fb 0%, #f7fbff 45%, #fffaf0 100%); }
+.login-page { width: 100%; max-width: 980px; display: grid; grid-template-columns: 1fr 0.9fr; gap: 24px 40px; align-items: stretch; }
+.login-brand { grid-column: 1 / -1; }
+.login-kicker { margin: 0 0 6px; color: #0891b2; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.login-brand h1 { margin: 0; font-size: 34px; color: #1f2937; }
+.login-intro { display: flex; }
+.login-panel { max-width: 420px; width: 100%; justify-self: end; margin: 0; align-self: center; box-shadow: 0 10px 30px rgba(31,41,55,.08); border: 1px solid rgba(229,231,235,.9); }
+.login-panel h2 { margin: 0; font-size: 22px; }
+.login-sub { margin: 6px 0 0; }
+.login-form label { display: block; margin: 14px 0; font-size: 14px; }
+.login-form label input { display: block; width: 100%; margin-top: 6px; }
+.login-form button { width: 100%; margin-top: 8px; }
+.login-form button:disabled { opacity: .7; cursor: not-allowed; }
+@media (max-width: 860px) {
+  .main-login { min-height: auto; padding: 24px 16px; }
+  .login-page { grid-template-columns: 1fr; gap: 24px; }
+  .login-panel { max-width: none; justify-self: stretch; }
+}
+
+/* gopher */
+.gopher-wrap { margin: 0; width: 100%; min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+.gopher-scene { width: 100%; height: min(360px, 100%); min-height: 280px; display: block; overflow: visible; }
+.gopher { transform-origin: 70px 150px; }
+/* bodies stay aligned so shared hands remain connected */
+.g-body { transform-origin: 70px 150px; }
+.g-head { transform-origin: 70px 112px; transition: transform .35s cubic-bezier(.2,1.2,.4,1); }
+.g-pupil { transition: transform .25s ease; }
+.g-hand, .g-foot { transition: transform .3s ease; }
+.g-eyes { transform-origin: 70px 60px; }
+/* idle: each gopher has its own life */
+.gopher.g1 .g-head { animation: g1-look 3.6s ease-in-out infinite; }
+.gopher.g1 .g-hand-l { animation: g1-wave 2.4s ease-in-out infinite; transform-origin: 42px 132px; }
+.gopher.g2 .g-head { animation: g2-peek 4s ease-in-out infinite; }
+.gopher.g2 .g-hand-r { animation: g2-nodhand 3s ease-in-out infinite; transform-origin: 98px 132px; }
+.gopher.g3 .g-head { animation: g3-curious 3.2s ease-in-out infinite; }
+.gopher.g3 .g-eyes { animation: g3-wink 4.8s ease-in-out infinite; }
+/* looking at form overrides idle */
+.gopher-wrap.looking .gopher .g-head,
+.gopher-wrap.looking .gopher .g-eyes,
+.gopher-wrap.looking .gopher .g-hand-l,
+.gopher-wrap.looking .gopher .g-hand-r { animation: none; }
+.gopher-wrap.looking .g-head { transform: translate(18px, -20px) scaleY(1.08) rotate(4deg); }
+.gopher-wrap.looking .g-pupil-l,
+.gopher-wrap.looking .g-pupil-r { transform: translate(6px, 2px); }
+@keyframes gopher-bob {
+  0%,100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+@keyframes g1-look {
+  0%,100% { transform: rotate(0deg); }
+  20% { transform: rotate(-6deg) translate(-2px,0); }
+  40% { transform: rotate(4deg) translate(2px,-2px); }
+  60% { transform: rotate(-3deg); }
+}
+@keyframes g2-peek {
+  0%,100% { transform: translateX(0) rotate(0deg); }
+  25% { transform: translateX(-6px) rotate(-4deg); }
+  50% { transform: translateX(5px) rotate(3deg) translateY(-3px); }
+  75% { transform: translateX(-3px) rotate(-2deg); }
+}
+@keyframes g3-curious {
+  0%,100% { transform: rotate(0deg) translateY(0); }
+  30% { transform: rotate(7deg) translate(3px,-4px); }
+  55% { transform: rotate(-5deg) translate(-2px,0); }
+  75% { transform: rotate(3deg) translateY(-2px); }
+}
+@keyframes g3-wink {
+  0%,42%,46%,100% { transform: scaleY(1); }
+  44% { transform: scaleY(0.15); }
+}
+@keyframes g1-wave {
+  0%,100% { transform: rotate(0deg); }
+  25% { transform: rotate(-14deg) translate(-2px,-3px); }
+  50% { transform: rotate(6deg); }
+}
+@keyframes g2-nodhand {
+  0%,100% { transform: translateY(0); }
+  40% { transform: translateY(-4px) rotate(6deg); }
+  60% { transform: translateY(0); }
+}
