@@ -20,7 +20,7 @@ dev:
 	@$(GO) run ./cmd/omnix & \
 	pid=$$!; \
 	trap 'kill $$pid 2>/dev/null' EXIT INT TERM; \
-	cd web && $(NPM) run dev
+	cd web && $(NPM) run dev -- --host 0.0.0.0
 
 fmt:
 	test -z "$$(gofmt -l .)"
