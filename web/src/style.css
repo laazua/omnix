@@ -152,3 +152,39 @@ tbody tr:last-child td { border-bottom: none; }
   40% { transform: translateY(-4px) rotate(6deg); }
   60% { transform: translateY(0); }
 }
+
+/* app shell */
+.app-shell { min-height: 100vh; display: grid; grid-template-columns: 240px 1fr; background: var(--bg); }
+.app-shell.collapsed { grid-template-columns: 72px 1fr; }
+.sidebar { background: #fff; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; }
+.sidebar-brand { padding: 18px 16px; border-bottom: 1px solid var(--line); }
+.sidebar-brand .brand { font-size: 15px; line-height: 1.4; display: block; }
+.sidebar-nav { padding: 12px 10px; overflow-y: auto; }
+.nav-group { margin-bottom: 14px; }
+.nav-group-title { padding: 8px 10px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 10px; border-radius: 8px; color: var(--fg); text-decoration: none; font-size: 14px; }
+.nav-item:hover { background: #f3f4f6; }
+.nav-item.active { background: #eff6ff; color: var(--accent); font-weight: 600; }
+.nav-dot { width: 6px; height: 6px; border-radius: 50%; background: #cbd5e1; flex: 0 0 auto; }
+.nav-item.active .nav-dot { background: var(--accent); }
+.app-shell.collapsed .nav-label,
+.app-shell.collapsed .nav-group-title { font-size: 11px; }
+.app-shell.collapsed .nav-item { justify-content: center; }
+.app-shell.collapsed .nav-label { display: none; }
+.app-shell.collapsed .sidebar-brand .brand { font-size: 13px; text-align: center; }
+.app-body { min-width: 0; display: flex; flex-direction: column; }
+.app-header { height: 60px; background: #fff; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 20px; position: sticky; top: 0; z-index: 5; }
+.header-left { display: flex; align-items: center; gap: 12px; }
+.page-title { font-size: 16px; font-weight: 600; color: var(--fg); }
+.header-right { display: flex; align-items: center; gap: 14px; }
+.header-right a { color: var(--accent); text-decoration: none; }
+.collapse-btn { padding: 6px 10px; }
+.app-main { flex: 1; min-width: 0; max-width: none; margin: 0; padding: 24px; }
+@media (max-width: 900px) {
+  .app-shell, .app-shell.collapsed { grid-template-columns: 1fr; }
+  .sidebar { border-right: none; border-bottom: 1px solid var(--line); }
+  .sidebar-nav { display: flex; gap: 8px; overflow-x: auto; padding: 10px; }
+  .nav-group { margin-bottom: 0; min-width: max-content; }
+  .app-shell.collapsed .nav-label { display: inline; }
+  .app-shell.collapsed .nav-item { justify-content: flex-start; }
+}

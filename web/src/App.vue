@@ -1,21 +1,72 @@
 <script setup lang="ts">
-import { auth } from './store/auth'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { auth } from './store/auth'
+
 const route = useRoute()
 const router = useRouter()
+const collapsed = ref(localStorage.getItem('omnix_sidebar') === '1')
+function toggle() { collapsed.value = !collapsed.value; localStorage.setItem('omnix_sidebar', collapsed.value ? '1' : '0') }
 async function doLogout(){ await auth.logout(); router.push('/login') }
+
+type Item = { label: string; to: string; roles?: string[] }
+type Group = { name: string; items: Item[] }
+const groups = computed<Group[]>(() => {
+  const role = auth.user?.role || ''
+  const isAdmin = role === 'admin'
+  const g: Group[] = [
+    { name: '系统管理', items: [
+      ...(isAdmin ? [{ label: '用户管理', to: '/users' }] : []),
+      ...(isAdmin ? [{ label: '角色管理', to: '/roles' }] : []),
+      ...(isAdmin ? [{ label: '权限管理', to: '/permissions' }] : []),
+    ] },
+    { name: '资源管理', items: [
+      { label: '资源列表', to: '/resources' },
+      { label: '工单', to: '/tickets' },
+      ...(isAdmin ? [{ label: '云账号', to: '/cloud-accounts' }] : []),
+    ] },
+    { name: '流水线管理', items: [{ label: '发布任务', to: '/pipelines' }] },
+    { name: 'AI助手', items: [{ label: 'AI助手', to: '/assistant' }] },
+  ]
+  return g.filter(x => x.items.length > 0)
+})
+
+function active(to: string) {
+  if (to === '/resources') return route.path === '/resources' || route.path.startsWith('/resources/')
+  return route.path === to || route.path.startsWith(to + '/')
+}
+const title = computed(() => (route.meta.title as string) || 'Omnix 运维管理平台')
+const roleText = computed(() => auth.user?.role === 'admin' ? '管理员' : auth.user?.role === 'ops' ? '运维' : '申请人')
 </script>
 <template>
-  <header v-if="route.path !== '/login'" class="topbar">
-    <a class="brand" href="/resources" @click.prevent="router.push('/resources')">Omnix 运维管理平台</a>
-    <nav v-if="auth.user">
-      <a href="/resources" @click.prevent="router.push('/resources')">资源</a>
-      <a href="/tickets" @click.prevent="router.push('/tickets')">工单</a>
-      <a v-if="auth.user.role==='admin'" href="/users" @click.prevent="router.push('/users')">用户</a>
-      <a v-if="auth.user.role==='admin'" href="/cloud-accounts" @click.prevent="router.push('/cloud-accounts')">云账号</a>
-      <span class="who">{{auth.user.username}} · {{auth.user.role==='admin'?'管理员':auth.user.role==='ops'?'运维':'申请人'}}</span>
-      <a href="/logout" @click.prevent="doLogout">退出</a>
-    </nav>
-  </header>
-  <main :class="{ 'main-login': route.path === '/login' }"><router-view /></main>
+  <div v-if="route.path !== '/login'" class="app-shell" :class="{ collapsed }">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <a class="brand" href="/resources" @click.prevent="router.push('/resources')">{{ collapsed ? 'Omnix' : 'Omnix 运维管理平台' }}</a>
+      </div>
+      <nav class="sidebar-nav">
+        <div v-for="g in groups" :key="g.name" class="nav-group">
+          <div class="nav-group-title" :title="g.name">{{ collapsed ? g.name.slice(0,2) : g.name }}</div>
+          <a v-for="it in g.items" :key="it.to" class="nav-item" :class="{ active: active(it.to) }" :href="it.to" :title="it.label" @click.prevent="router.push(it.to)">
+            <span class="nav-dot"></span>
+            <span class="nav-label">{{ it.label }}</span>
+          </a>
+        </div>
+      </nav>
+    </aside>
+    <div class="app-body">
+      <header class="app-header">
+        <div class="header-left">
+          <button class="btn ghost collapse-btn" type="button" @click="toggle">{{ collapsed ? '展开' : '收起' }}</button>
+          <span class="page-title">{{ title }}</span>
+        </div>
+        <div class="header-right" v-if="auth.user">
+          <span class="who">{{ auth.user.username }} · {{ roleText }}</span>
+          <a href="/logout" @click.prevent="doLogout">退出</a>
+        </div>
+      </header>
+      <main class="app-main"><router-view /></main>
+    </div>
+  </div>
+  <main v-else class="main-login"><router-view /></main>
 </template>
