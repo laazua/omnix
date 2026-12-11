@@ -43,7 +43,7 @@ onMounted(load)
         <button type="submit">{{editing?'保存':'创建'}}</button>
         <button v-if="editing" type="button" class="btn ghost" @click="cancel">取消</button>
       </div>
-      <p class="muted full">secret 使用服务端 OMNIX_ENCRYPTION_KEY 加密存储；列表不回显明文。腾讯云/AWS 适配器在后续版本接入。</p>
+      <p class="muted full">secret 使用服务端 OMNIX_ENCRYPTION_KEY 加密存储；列表不回显明文。支持阿里云/腾讯云/AWS（长期 AK/SK）。</p>
     </form>
     <table v-if="items.length">
       <thead><tr><th>名称</th><th>Provider</th><th>AK</th><th>区域</th><th>状态</th><th></th></tr></thead>

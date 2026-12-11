@@ -84,11 +84,13 @@ func TestCloudAccountCRUDAndMask(t *testing.T) {
 
 func TestProviderRegistry(t *testing.T) {
 	reg := defaultProviderRegistry()
-	p, err := reg.Get("aliyun")
-	if err != nil || p.Provider() != "aliyun" {
-		t.Fatalf("p=%v err=%v", p, err)
+	for _, name := range []string{"aliyun", "tencent", "aws"} {
+		p, err := reg.Get(name)
+		if err != nil || p.Provider() != name {
+			t.Fatalf("name=%s p=%v err=%v", name, p, err)
+		}
 	}
-	_, err = reg.Get("tencent")
+	_, err := reg.Get("gcp")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -96,7 +98,7 @@ func TestProviderRegistry(t *testing.T) {
 
 func TestDiscoverUnknownProvider(t *testing.T) {
 	reg := defaultProviderRegistry()
-	_, errs := discoverAccountInstances(context.Background(), reg, CloudAccount{Provider: "tencent", Regions: []string{"ap-guangzhou"}})
+	_, errs := discoverAccountInstances(context.Background(), reg, CloudAccount{Provider: "gcp", Regions: []string{"r1"}})
 	if len(errs) == 0 {
 		t.Fatal("expected errs")
 	}
