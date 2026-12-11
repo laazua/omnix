@@ -29,6 +29,12 @@ jobs:
       - name: 后端测试
         run: make test
 
+      - name: 竞态检测
+        run: make race
+
+      - name: Fuzz smoke
+        run: make fuzz
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
