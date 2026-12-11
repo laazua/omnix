@@ -7,7 +7,7 @@ async function doLogout(){ await auth.logout(); router.push('/login') }
 </script>
 <template>
   <header v-if="route.path !== '/login'" class="topbar">
-    <a class="brand" href="/resources" @click.prevent="router.push('/resources')">Omnix 资源台账</a>
+    <a class="brand" href="/resources" @click.prevent="router.push('/resources')">Omnix 运维管理平台</a>
     <nav v-if="auth.user">
       <a href="/resources" @click.prevent="router.push('/resources')">资源</a>
       <a href="/tickets" @click.prevent="router.push('/tickets')">工单</a>
