@@ -21,13 +21,13 @@ jobs:
           cache: true
 
       - name: 检查格式
-        run: test -z "$(gofmt -l .)"
+        run: make fmt
 
       - name: 静态检查
-        run: go vet ./...
+        run: make vet
 
       - name: 后端测试
-        run: go test ./...
+        run: make test
 
       - uses: actions/setup-node@v4
         with:
@@ -38,8 +38,7 @@ jobs:
             web/package-lock.json
 
       - name: 构建前端
-        working-directory: web
-        run: npm ci && npm run build
+        run: make web
 
       - name: 安装 E2E 依赖
         working-directory: e2e
@@ -50,8 +49,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: 浏览器功能测试
-        working-directory: e2e
-        run: npm test
+        run: make e2e
 
       - name: 上传失败报告
         if: failure()
