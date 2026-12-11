@@ -14,9 +14,9 @@
 
 ## 3. httpapi/service 与装配收敛
 
-- [ ] 3.1 抽离 `httpapi`（路由/session/handlers）与必要的 `service` 编排
-- [ ] 3.2 收敛 `internal/app` 为启动装配，更新 `cmd/omnix` 引用
-- [ ] 3.3 全量验证：`make fmt vet test race bench fuzz web e2e` 通过
+- [x] 3.1 抽离 `httpapi`（路由/session/handlers）与必要的 `service` 编排
+- [x] 3.2 收敛 `internal/app` 为启动装配，更新 `cmd/omnix` 引用
+- [x] 3.3 全量验证：`make fmt vet test race bench fuzz web e2e` 通过
 
 ## Workflow follow-up
 

@@ -3,29 +3,42 @@ package app
 import (
 	"log"
 	"net/http"
+	"os"
+
 	"omnix/internal/cloud"
+	"omnix/internal/httpapi"
 	"omnix/internal/notify"
+	"omnix/internal/store"
 )
 
-func InitAdminCmd(username, password string) (string, error) {
-	if err := initDB(); err != nil {
-		return "", err
-	}
-	return initAdmin(username, password)
-}
+func envOr(key, fallback string) string { return store.EnvOr(key, fallback) }
 
 func Run() error {
-	if err := initDB(); err != nil {
+	if err := store.InitDB(); err != nil {
 		return err
+	}
+	if u := os.Getenv("OMNIX_ADMIN_USER"); u != "" {
+		if p, err := store.InitAdmin(u, os.Getenv("OMNIX_ADMIN_PASSWORD")); err != nil {
+			return err
+		} else {
+			log.Println(p)
+		}
 	}
 	addr := envOr("OMNIX_ADDR", ":8000")
 	log.Printf("Omnix 资源台账监听 %s", addr)
-	actions, err := loadActions(envOr("OMNIX_ACTIONS", "config/actions.json"))
+	actions, err := httpapi.LoadActions(envOr("OMNIX_ACTIONS", "config/actions.json"))
 	if err != nil {
 		return err
 	}
 	syncer := cloud.NewSyncer()
 	cloud.StartCloudSyncScheduler(syncer, cloud.CloudSyncInterval())
 	notify.StartScheduler()
-	return http.ListenAndServe(addr, newApp(actions, syncer))
+	return http.ListenAndServe(addr, httpapi.NewApp(actions, syncer))
+}
+
+func InitAdminCmd(username, password string) (string, error) {
+	if err := store.InitDB(); err != nil {
+		return "", err
+	}
+	return store.InitAdmin(username, password)
 }

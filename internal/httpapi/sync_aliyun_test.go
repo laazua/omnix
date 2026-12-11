@@ -1,10 +1,12 @@
-package app
+package httpapi
 
 import (
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"omnix/internal/cloud"
+	"omnix/internal/domain"
+	"omnix/internal/store"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +20,7 @@ type fakeProvider struct {
 }
 
 func (f fakeProvider) Provider() string { return f.name }
-func (f fakeProvider) ListInstances(_ context.Context, _ CloudAccount, _ string) ([]cloud.CloudInstance, error) {
+func (f fakeProvider) ListInstances(_ context.Context, _ domain.CloudAccount, _ string) ([]cloud.CloudInstance, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -39,16 +41,16 @@ func TestMapECSStatusAndConfig(t *testing.T) {
 
 func TestUpsertSyncedResourcePreservesManualFields(t *testing.T) {
 	setupSyncTestDB(t)
-	if err := createUser("admin", "adminpw", "admin"); err != nil {
+	if err := store.CreateUser("admin", "adminpw", "admin"); err != nil {
 		t.Fatal(err)
 	}
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	accID, err := createCloudAccount("a1", "aliyun", "AK", "SK", []string{"cn-hz"}, true)
+	accID, err := store.CreateCloudAccount("a1", "aliyun", "AK", "SK", []string{"cn-hz"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = createResource(map[string]string{
+	_, _, err = store.CreateResource(map[string]string{
 		"name": "vm1", "type": "云主机", "provider": "阿里云", "external_id": "i-1", "cloud_account_id": "1",
 		"spec": "old", "ip": "1.1.1.1", "region": "cn-hz", "status": "在用",
 		"owner": "张三", "department": "平台", "business_system": "核心", "cost_center": "CC1", "tags": `["prod"]`, "notes": "手工",
@@ -56,7 +58,7 @@ func TestUpsertSyncedResourcePreservesManualFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	action, err := upsertSyncedResourceForAccount(accID, map[string]string{
+	action, err := store.UpsertSyncedResourceForAccount(accID, map[string]string{
 		"name": "vm1-new", "type": "云主机", "provider": "阿里云", "external_id": "i-1",
 		"spec": "ecs.g7", "ip": "2.2.2.2", "private_ip": "10.0.0.1", "region": "cn-sh", "status": "空闲",
 		"owner": "待分配", "department": "未分配",
@@ -67,7 +69,7 @@ func TestUpsertSyncedResourcePreservesManualFields(t *testing.T) {
 	if action != "updated" {
 		t.Fatalf("action=%s", action)
 	}
-	r, err := findResourceByAccountExternal(accID, "i-1")
+	r, err := store.FindResourceByAccountExternal(accID, "i-1")
 	if err != nil || r == nil {
 		t.Fatalf("r=%v err=%v", r, err)
 	}
@@ -78,14 +80,14 @@ func TestUpsertSyncedResourcePreservesManualFields(t *testing.T) {
 		t.Fatalf("manual fields overwritten: %+v", r)
 	}
 
-	action2, err := upsertSyncedResourceForAccount(accID, map[string]string{
+	action2, err := store.UpsertSyncedResourceForAccount(accID, map[string]string{
 		"name": "vm2", "type": "云主机", "provider": "阿里云", "external_id": "i-2",
 		"spec": "ecs.g6", "region": "cn-hz", "status": "在用",
 	}, "cloud-sync")
 	if err != nil || action2 != "created" {
 		t.Fatalf("action2=%s err=%v", action2, err)
 	}
-	r2, _ := findResourceByAccountExternal(accID, "i-2")
+	r2, _ := store.FindResourceByAccountExternal(accID, "i-2")
 	if r2 == nil || r2.Owner != "待分配" || r2.Department != "未分配" {
 		t.Fatalf("r2=%+v", r2)
 	}
@@ -95,7 +97,7 @@ func TestSyncCloudResourcesSummary(t *testing.T) {
 	setupSyncTestDB(t)
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	_, err := createCloudAccount("a1", "aliyun", "AK", "SK", []string{"cn-hangzhou"}, true)
+	_, err := store.CreateCloudAccount("a1", "aliyun", "AK", "SK", []string{"cn-hangzhou"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +114,7 @@ func TestSyncCloudResourcesSummary(t *testing.T) {
 	if sum.Total != 3 || sum.Created != 2 || sum.Failed != 1 {
 		t.Fatalf("sum=%+v", sum)
 	}
-	r, _ := findResourceByProviderExternal("阿里云", "i-11")
+	r, _ := store.FindResourceByProviderExternal("阿里云", "i-11")
 	if r == nil || r.Name != "i-11" || r.Status != "空闲" {
 		t.Fatalf("r=%+v", r)
 	}
@@ -120,17 +122,17 @@ func TestSyncCloudResourcesSummary(t *testing.T) {
 
 func newSyncTestEnv(t *testing.T, syncer *cloud.Syncer) *testEnv {
 	t.Helper()
-	dbPath = filepath.Join(t.TempDir(), "test.db")
+	store.DBPath = filepath.Join(t.TempDir(), "test.db")
 	sessionSecret = "test-secret"
-	if err := initDB(); err != nil {
+	if err := store.InitDB(); err != nil {
 		t.Fatalf("initDB: %v", err)
 	}
 	for _, u := range [][3]string{{"admin", "adminpw", "admin"}, {"req", "reqpw", "requester"}} {
-		if err := createUser(u[0], u[1], u[2]); err != nil {
+		if err := store.CreateUser(u[0], u[1], u[2]); err != nil {
 			t.Fatalf("createUser %s: %v", u[0], err)
 		}
 	}
-	server := httptest.NewServer(newApp(nil, syncer))
+	server := httptest.NewServer(NewApp(nil, syncer))
 	t.Cleanup(server.Close)
 	return &testEnv{t: t, server: server, client: newClient(t)}
 }
@@ -151,7 +153,7 @@ func TestSyncCloudHandler(t *testing.T) {
 	okSyncer := cloud.NewSyncerWithRegistry(cloud.NewProviderRegistry(fakeProvider{name: "aliyun", items: []cloud.CloudInstance{{ExternalID: "i-20", Name: "ok", Region: "cn", Status: "在用"}}}))
 	env2 := newSyncTestEnv(t, okSyncer)
 	env2.mustLogin("admin", "adminpw")
-	_, _ = createCloudAccount("a1", "aliyun", "AK", "SK", []string{"cn-hz"}, true)
+	_, _ = store.CreateCloudAccount("a1", "aliyun", "AK", "SK", []string{"cn-hz"}, true)
 	resp2, body2 := env2.postJSON("/api/sync/aliyun-ecs", map[string]any{})
 	if resp2.StatusCode != http.StatusOK {
 		t.Fatalf("status=%d body=%s", resp2.StatusCode, body2)

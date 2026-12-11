@@ -1,4 +1,4 @@
-package app
+package httpapi
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"net/http"
+	"omnix/internal/store"
 	"strings"
 )
 
@@ -18,7 +19,7 @@ const csrfField = "csrf_token"
 
 type csrfKey struct{}
 
-var sessionSecret = envOr("OMNIX_SECRET", "dev-only-secret")
+var sessionSecret = store.EnvOr("OMNIX_SECRET", "dev-only-secret")
 
 func signSession(username string) string {
 	mac := hmac.New(sha256.New, []byte(sessionSecret))
