@@ -29,9 +29,9 @@ const router = createRouter({
     { path: '/cloud-accounts', component: CloudAccounts, meta: { title: '云账号' } },
     { path: '/roles', component: Placeholder, props: { title: '角色管理', desc: '角色管理功能规划中，即将上线。' }, meta: { title: '角色管理' } },
     { path: '/permissions', component: Placeholder, props: { title: '权限管理', desc: '权限管理功能规划中，即将上线。' }, meta: { title: '权限管理' } },
-    { path: '/pipelines', component: Placeholder, props: { title: '发布任务', desc: '流水线/发布任务功能规划中，即将上线。' }, meta: { title: '发布任务' } },
-    { path: '/pipeline-logs', component: Placeholder, props: { title: '日志管理', desc: '流水线日志管理功能规划中，即将上线。' }, meta: { title: '日志管理' } },
-    { path: '/pipeline-auth', component: Placeholder, props: { title: '认证管理', desc: '流水线认证管理功能规划中，即将上线。' }, meta: { title: '认证管理' } },
+    { path: '/pipelines', component: Placeholder, props: { title: '发布任务', desc: '发版/发布任务功能规划中，即将上线。' }, meta: { title: '发布任务' } },
+    { path: '/pipeline-logs', component: Placeholder, props: { title: '日志管理', desc: '发版日志管理功能规划中，即将上线。' }, meta: { title: '日志管理' } },
+    { path: '/pipeline-auth', component: Placeholder, props: { title: '认证管理', desc: '发版认证管理功能规划中，即将上线。' }, meta: { title: '认证管理' } },
     { path: '/assistant', component: Placeholder, props: { title: 'AI助手', desc: 'AI助手功能规划中，即将上线。' }, meta: { title: 'AI助手' } },
   ]
 })

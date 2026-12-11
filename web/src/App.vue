@@ -36,7 +36,7 @@ const groups = computed<Group[]>(() => {
       { label: '工单', to: '/tickets', icon: 'ticket' },
       ...(isAdmin ? [{ label: '云账号', to: '/cloud-accounts', icon: 'cloud' }] : []),
     ] },
-    { name: '流水线管理', icon: 'pipeline', items: [
+    { name: '发版管理', icon: 'pipeline', items: [
       { label: '发布任务', to: '/pipelines', icon: 'pipeline' },
       { label: '日志管理', to: '/pipeline-logs', icon: 'log' },
       { label: '认证管理', to: '/pipeline-auth', icon: 'key' },
