@@ -1,0 +1,120 @@
+package app
+
+import (
+	"context"
+	"os"
+	"testing"
+)
+
+func TestCloudAccountEncryptRoundTrip(t *testing.T) {
+	os.Setenv("OMNIX_ENCRYPTION_KEY", "test-key")
+	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
+	ct, nonce, err := encryptSecret("secret-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ct == "" || nonce == "" {
+		t.Fatal("empty cipher")
+	}
+	plain, err := decryptSecret(ct, nonce)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain != "secret-123" {
+		t.Fatalf("plain=%s", plain)
+	}
+}
+
+func TestCloudAccountEncryptNeedsKey(t *testing.T) {
+	os.Unsetenv("OMNIX_ENCRYPTION_KEY")
+	_, _, err := encryptSecret("x")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestMaskAccessKey(t *testing.T) {
+	if maskAccessKey("AKIA12345678") != "****5678" {
+		t.Fatalf("mask=%s", maskAccessKey("AKIA12345678"))
+	}
+	if maskAccessKey("short") != "****" {
+		t.Fatalf("mask=%s", maskAccessKey("short"))
+	}
+}
+
+func TestCloudAccountCRUDAndMask(t *testing.T) {
+	setupSyncTestDB(t)
+	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
+	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
+	id, err := createCloudAccount("a1", "aliyun", "AKIA12345678", "secret", []string{"cn-hangzhou"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, _ := listCloudAccounts()
+	if len(items) != 1 || items[0].SecretMask != "****5678" || !items[0].HasSecret {
+		t.Fatalf("items=%+v", items)
+	}
+	got, _ := getCloudAccount(id)
+	if got == nil || got.Name != "a1" || got.Provider != "aliyun" {
+		t.Fatalf("got=%+v", got)
+	}
+	if _, err := createCloudAccount("a1", "aliyun", "AK", "s", []string{"r"}, true); err == nil {
+		t.Fatal("expected dup error")
+	}
+	_, err = updateCloudAccount(id, "a2", "aliyun", "AKIA99999999", "", []string{"cn-beijing"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ = getCloudAccount(id)
+	if got.Name != "a2" || got.Enabled || got.Regions[0] != "cn-beijing" {
+		t.Fatalf("got=%+v", got)
+	}
+	sec, err := getCloudAccountSecret(id)
+	if err != nil || sec != "secret" {
+		t.Fatalf("sec=%q err=%v", sec, err)
+	}
+	if err := deleteCloudAccount(id); err != nil {
+		t.Fatal(err)
+	}
+	items, _ = listCloudAccounts()
+	if len(items) != 0 {
+		t.Fatalf("items=%+v", items)
+	}
+}
+
+func TestProviderRegistry(t *testing.T) {
+	reg := defaultProviderRegistry()
+	p, err := reg.Get("aliyun")
+	if err != nil || p.Provider() != "aliyun" {
+		t.Fatalf("p=%v err=%v", p, err)
+	}
+	_, err = reg.Get("tencent")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestDiscoverUnknownProvider(t *testing.T) {
+	reg := defaultProviderRegistry()
+	_, errs := discoverAccountInstances(context.Background(), reg, CloudAccount{Provider: "tencent", Regions: []string{"ap-guangzhou"}})
+	if len(errs) == 0 {
+		t.Fatal("expected errs")
+	}
+}
+
+func TestCloudAccountAPIPermission(t *testing.T) {
+	env := newTestEnv(t)
+	env.mustLogin("admin", "adminpw")
+	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
+	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
+	resp, body := env.postJSON("/api/cloud-accounts", map[string]any{"name": "a1", "provider": "aliyun", "access_key_id": "AKIA12345678", "secret": "sec", "regions": []string{"cn-hangzhou"}, "enabled": true})
+	if resp.StatusCode != 201 {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
+	}
+	_, _ = env.postJSON("/api/users", map[string]any{"username": "ops2", "password": "pw123456", "role": "ops"})
+	env.mustLogin("ops2", "pw123456")
+	resp2, _ := env.get("/api/cloud-accounts")
+	if resp2.StatusCode != 403 {
+		t.Fatalf("status=%d", resp2.StatusCode)
+	}
+}

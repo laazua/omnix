@@ -11,6 +11,7 @@ async function doLogout(){ await auth.logout(); router.push('/login') }
       <a href="/resources" @click.prevent="router.push('/resources')">资源</a>
       <a href="/tickets" @click.prevent="router.push('/tickets')">工单</a>
       <a v-if="auth.user.role==='admin'" href="/users" @click.prevent="router.push('/users')">用户</a>
+      <a v-if="auth.user.role==='admin'" href="/cloud-accounts" @click.prevent="router.push('/cloud-accounts')">云账号</a>
       <span class="who">{{auth.user.username}} · {{auth.user.role==='admin'?'管理员':auth.user.role==='ops'?'运维':'申请人'}}</span>
       <a href="/logout" @click.prevent="doLogout">退出</a>
     </nav>

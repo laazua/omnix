@@ -53,4 +53,8 @@ export const api = {
   ticketCancel: (id: any) => req(`/api/tickets/${id}/cancel`, { method: 'POST', body: '{}' }),
   users: () => req('/api/users'),
   createUser: (d: any) => req('/api/users', { method: 'POST', body: JSON.stringify(d) }),
+  cloudAccounts: () => req('/api/cloud-accounts'),
+  createCloudAccount: (d: any) => req('/api/cloud-accounts', { method: 'POST', body: JSON.stringify(d) }),
+  updateCloudAccount: (id: any, d: any) => req(`/api/cloud-accounts/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
+  deleteCloudAccount: (id: any) => req(`/api/cloud-accounts/${id}`, { method: 'DELETE' }),
 }
