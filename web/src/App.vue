@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { auth } from './store/auth'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+const route = useRoute()
 const router = useRouter()
 async function doLogout(){ await auth.logout(); router.push('/login') }
 </script>
 <template>
-  <header class="topbar">
+  <header v-if="route.path !== '/login'" class="topbar">
     <a class="brand" href="/resources" @click.prevent="router.push('/resources')">Omnix 资源台账</a>
     <nav v-if="auth.user">
       <a href="/resources" @click.prevent="router.push('/resources')">资源</a>
@@ -16,5 +17,5 @@ async function doLogout(){ await auth.logout(); router.push('/login') }
       <a href="/logout" @click.prevent="doLogout">退出</a>
     </nav>
   </header>
-  <main><router-view /></main>
+  <main :class="{ 'main-login': route.path === '/login' }"><router-view /></main>
 </template>

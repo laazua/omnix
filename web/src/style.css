@@ -66,3 +66,27 @@ tbody tr:last-child td { border-bottom: none; }
 .row-soon td{background:#fffbeb}
 .row-expired td{background:#fef2f2}
 .small{font-size:12px}
+
+/* login */
+.main-login { max-width: 980px; margin: 0 auto; min-height: 100vh; display: flex; align-items: center; padding: 32px 16px; }
+.login-page { width: 100%; display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 40px; align-items: center; }
+.login-kicker { margin: 0 0 8px; color: var(--accent); font-weight: 700; letter-spacing: .04em; }
+.login-intro h1 { font-size: 36px; margin: 0 0 12px; }
+.login-desc { margin: 0 0 24px; color: var(--muted); line-height: 1.7; max-width: 520px; }
+.login-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.login-points li { display: flex; flex-direction: column; gap: 4px; padding-left: 14px; border-left: 3px solid #dbeafe; }
+.login-points strong { font-size: 15px; }
+.login-points span { color: var(--muted); font-size: 14px; }
+.login-panel { max-width: 420px; width: 100%; justify-self: end; margin: 0; }
+.login-panel h2 { margin: 0; font-size: 22px; }
+.login-sub { margin: 6px 0 0; }
+.login-form label { display: block; margin: 14px 0; font-size: 14px; }
+.login-form label input { display: block; width: 100%; margin-top: 6px; }
+.login-form button { width: 100%; margin-top: 8px; }
+.login-form button:disabled { opacity: .7; cursor: not-allowed; }
+@media (max-width: 860px) {
+  .main-login { min-height: auto; padding: 24px 16px; }
+  .login-page { grid-template-columns: 1fr; gap: 24px; }
+  .login-panel { max-width: none; justify-self: stretch; }
+  .login-intro h1 { font-size: 30px; }
+}
