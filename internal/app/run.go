@@ -23,6 +23,6 @@ func Run() error {
 		return err
 	}
 	syncer := NewSyncerFromEnv()
-	startAliyunSyncScheduler(syncer, aliyunSyncInterval())
+	startCloudSyncScheduler(syncer, cloudSyncInterval())
 	return http.ListenAndServe(addr, newApp(actions, syncer))
 }

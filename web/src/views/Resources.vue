@@ -88,7 +88,7 @@ watch(() => route.fullPath, load)
         <a class="btn" href="/resources/new" @click.prevent="router.push('/resources/new')">新增资源</a>
         <a class="btn ghost" :href="api.importTemplateUrl()">下载导入模板</a>
         <form method="post" action="/sync/aliyun-ecs" style="display:inline" @submit.prevent="doSync">
-          <button class="btn ghost" type="submit">同步阿里云ECS</button>
+          <button class="btn ghost" type="submit">同步云资源</button>
         </form>
       </template>
       <a class="btn ghost" :href="exportHref()">导出当前结果</a>
