@@ -9,6 +9,11 @@ const password = ref('')
 const error = ref('')
 const loading = ref(false)
 const lookAtForm = ref(false)
+const gophers = [
+  { cls: 'g1', delay: '0s' },
+  { cls: 'g2', delay: '.25s' },
+  { cls: 'g3', delay: '.5s' },
+]
 async function submit(){
   error.value=''
   loading.value = true
@@ -23,49 +28,41 @@ async function submit(){
 <template>
   <div class="login-page">
     <section class="login-intro">
-      <div class="hamster-wrap" :class="{ looking: lookAtForm }" aria-hidden="true">
-        <svg class="hamster" viewBox="0 0 220 180" role="img">
-          <defs>
-            <linearGradient id="fur" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stop-color="#f6c98a"/>
-              <stop offset="100%" stop-color="#e8a85a"/>
-            </linearGradient>
-          </defs>
-          <ellipse cx="110" cy="154" rx="76" ry="16" fill="#dbe4f0"/>
-          <g class="hamster-body">
-            <ellipse class="paw paw-l" cx="82" cy="146" rx="15" ry="10" fill="#f2bd7d"/>
-            <ellipse class="paw paw-r" cx="138" cy="146" rx="15" ry="10" fill="#f2bd7d"/>
-            <ellipse cx="110" cy="118" rx="58" ry="34" fill="url(#fur)"/>
-            <ellipse cx="110" cy="126" rx="36" ry="24" fill="#fff2dc"/>
-            <g class="hamster-head">
-              <circle cx="58" cy="72" r="18" fill="#f3b7a6"/>
-              <circle cx="162" cy="72" r="18" fill="#f3b7a6"/>
-              <ellipse cx="110" cy="94" rx="60" ry="50" fill="url(#fur)"/>
-              <ellipse cx="110" cy="108" rx="38" ry="32" fill="#fff2dc"/>
-              <g class="hamster-face">
-                <circle cx="86" cy="88" r="9" fill="#fff"/>
-                <circle cx="134" cy="88" r="9" fill="#fff"/>
-                <g class="hamster-eyes">
-                  <circle class="pupil pupil-l" cx="88" cy="90" r="4.2" fill="#2f2a28"/>
-                  <circle class="pupil pupil-r" cx="136" cy="90" r="4.2" fill="#2f2a28"/>
-                  <circle cx="90" cy="88" r="1.4" fill="#fff"/>
-                  <circle cx="138" cy="88" r="1.4" fill="#fff"/>
+      <div class="gopher-wrap" :class="{ looking: lookAtForm }" aria-hidden="true">
+        <div class="gopher-row">
+          <svg v-for="g in gophers" :key="g.cls" class="gopher" :class="g.cls" :style="{ animationDelay: g.delay }" viewBox="0 0 160 180" role="img">
+            <g class="g-body">
+              <ellipse cx="80" cy="160" rx="48" ry="10" fill="#cfd9e6"/>
+              <path d="M45 150 C45 118 52 98 80 98 C108 98 115 118 115 150 Z" fill="#79d0e0"/>
+              <path d="M58 150 C58 128 62 114 80 114 C98 114 102 128 102 150 Z" fill="#bfeaf1"/>
+              <ellipse class="g-foot g-foot-l" cx="62" cy="152" rx="14" ry="8" fill="#f2c9a0"/>
+              <ellipse class="g-foot g-foot-r" cx="98" cy="152" rx="14" ry="8" fill="#f2c9a0"/>
+              <g class="g-head">
+                <ellipse cx="38" cy="66" rx="8" ry="10" fill="#79d0e0"/>
+                <ellipse cx="38" cy="66" rx="4" ry="6" fill="#bfeaf1"/>
+                <ellipse cx="122" cy="66" rx="8" ry="10" fill="#79d0e0"/>
+                <ellipse cx="122" cy="66" rx="4" ry="6" fill="#bfeaf1"/>
+                <ellipse cx="80" cy="74" rx="46" ry="40" fill="#79d0e0"/>
+                <ellipse cx="80" cy="92" rx="30" ry="20" fill="#f6d7bd"/>
+                <ellipse cx="80" cy="82" rx="8" ry="6" fill="#3b3b3b"/>
+                <g class="g-eyes">
+                  <circle cx="62" cy="60" r="11" fill="#fff"/>
+                  <circle cx="98" cy="60" r="11" fill="#fff"/>
+                  <circle class="g-pupil g-pupil-l" cx="64" cy="62" r="4.5" fill="#2f2f2f"/>
+                  <circle class="g-pupil g-pupil-r" cx="100" cy="62" r="4.5" fill="#2f2f2f"/>
+                  <circle cx="66" cy="60" r="1.6" fill="#fff"/>
+                  <circle cx="102" cy="60" r="1.6" fill="#fff"/>
                 </g>
-                <ellipse cx="110" cy="104" rx="5.5" ry="4.2" fill="#f09a8f"/>
-                <path d="M104 112 Q110 118 116 112" fill="none" stroke="#8a5a44" stroke-width="2.2" stroke-linecap="round"/>
-                <circle cx="74" cy="104" r="6" fill="#f5b9b1" opacity=".85"/>
-                <circle cx="146" cy="104" r="6" fill="#f5b9b1" opacity=".85"/>
-                <path class="whisker w1" d="M52 96 L72 100" stroke="#8a6a5a" stroke-width="1.4" stroke-linecap="round"/>
-                <path class="whisker w2" d="M52 106 L72 104" stroke="#8a6a5a" stroke-width="1.4" stroke-linecap="round"/>
-                <path class="whisker w3" d="M168 96 L148 100" stroke="#8a6a5a" stroke-width="1.4" stroke-linecap="round"/>
-                <path class="whisker w4" d="M168 106 L148 104" stroke="#8a6a5a" stroke-width="1.4" stroke-linecap="round"/>
+                <rect x="73" y="96" width="6" height="10" rx="1.5" fill="#fff"/>
+                <rect x="81" y="96" width="6" height="10" rx="1.5" fill="#fff"/>
+                <path d="M68 102 Q80 110 92 102" fill="none" stroke="#8a5a4a" stroke-width="2" stroke-linecap="round"/>
               </g>
+              <ellipse class="g-hand g-hand-l" cx="48" cy="124" rx="10" ry="7" fill="#f2c9a0"/>
+              <ellipse class="g-hand g-hand-r" cx="112" cy="124" rx="10" ry="7" fill="#f2c9a0"/>
             </g>
-            <path class="spark s1" d="M24 34 l4 8 8 4-8 4-4 8-4-8-8-4 8-4z" fill="#ffd98a"/>
-            <path class="spark s2" d="M192 28 l3 6 6 3-6 3-3 6-3-6-6-3 6-3z" fill="#ffd98a"/>
-          </g>
-        </svg>
-        <p class="hamster-tip">{{ lookAtForm ? '小仓鼠伸长脖子看你输入呢！' : '小仓鼠在值班中' }}</p>
+          </svg>
+        </div>
+        <p class="hamster-tip">{{ lookAtForm ? '三只 Gopher 都在看你输入！' : 'Gopher 值班中' }}</p>
       </div>
     </section>
     <section class="login-panel card" @mouseenter="lookAtForm = true" @mouseleave="lookAtForm = false">
