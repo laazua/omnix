@@ -21,12 +21,33 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-var DBPath = EnvOr("OMNIX_DB", "omnix.db")
+var DBPath = ""
+
+func dbPath() string {
+	if DBPath != "" {
+		return DBPath
+	}
+	return EnvOr("OMNIX_DB", "omnix.db")
+}
+
 var (
 	globalDB *sql.DB
-	DBDriver = strings.ToLower(EnvOr("OMNIX_DB_DRIVER", "sqlite"))
-	DBDSN    = EnvOr("OMNIX_DB_DSN", "")
+	DBDriver = ""
+	DBDSN    = ""
 )
+
+func dbDriver() string {
+	if DBDriver != "" {
+		return strings.ToLower(DBDriver)
+	}
+	return strings.ToLower(EnvOr("OMNIX_DB_DRIVER", "sqlite"))
+}
+func dbDSN() string {
+	if DBDSN != "" {
+		return DBDSN
+	}
+	return EnvOr("OMNIX_DB_DSN", "")
+}
 
 func EnvOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -35,7 +56,7 @@ func EnvOr(key, fallback string) string {
 	return fallback
 }
 
-func IsPostgres() bool { return DBDriver == "postgres" || DBDriver == "postgresql" || DBDriver == "pg" }
+func IsPostgres() bool { d := dbDriver(); return d == "postgres" || d == "postgresql" || d == "pg" }
 
 func rebind(query string) string {
 	if !IsPostgres() {
@@ -249,10 +270,7 @@ func InitDB() error {
 
 func openDB() (*sql.DB, error) {
 	if IsPostgres() {
-		dsn := DBDSN
-		if dsn == "" {
-			dsn = os.Getenv("OMNIX_DB_DSN")
-		}
+		dsn := dbDSN()
 		if dsn == "" {
 			return nil, errors.New("OMNIX_DB_DSN is required when OMNIX_DB_DRIVER=postgres")
 		}
@@ -269,9 +287,9 @@ func openDB() (*sql.DB, error) {
 		}
 		return db, nil
 	}
-	path := DBDSN
+	path := dbDSN()
 	if path == "" {
-		path = DBPath
+		path = dbPath()
 	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
