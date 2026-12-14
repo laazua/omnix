@@ -33,3 +33,15 @@ type ReleaseTask struct {
 	CreatedAt    string `json:"created_at"`
 	UpdatedAt    string `json:"updated_at"`
 }
+
+type ReleaseTaskRun struct {
+	ID         int64  `json:"id"`
+	TaskID     int64  `json:"task_id"`
+	TaskName   string `json:"task_name"`
+	Status     string `json:"status"`
+	LogText    string `json:"log_text,omitempty"`
+	CreatedBy  string `json:"created_by"`
+	StartedAt  string `json:"started_at,omitempty"`
+	FinishedAt string `json:"finished_at,omitempty"`
+	CreatedAt  string `json:"created_at"`
+}

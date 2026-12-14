@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { api } from '../api/client'
 
 const tasks = ref<any[]>([])
@@ -8,16 +8,27 @@ const resources = ref<any[]>([])
 const error = ref('')
 const flash = ref('')
 const detail = ref<any>(null)
+const selectedRunId = ref<number>(0)
 const editing = ref<any>(null)
 const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_id:0, playbook:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' })
+let timer: any = null
 
-async function load(){
-  error.value=''
+const hasRunning = computed(() => tasks.value.some((t:any)=>t.status==='running') || detail.value?.status==='running')
+const selectedRun = computed(() => {
+  const runs = detail.value?.runs || []
+  if (!runs.length) return null
+  return runs.find((r:any)=>r.id===selectedRunId.value) || runs[0]
+})
+const shownLog = computed(() => selectedRun.value?.log_text || detail.value?.log_text || '暂无日志')
+const shownStatus = computed(() => selectedRun.value?.status || detail.value?.status || '')
+
+async function load(silent=false){
+  if(!silent) error.value=''
   try{
     const [t,c,r] = await Promise.all([api.releaseTasks(), api.releaseCredentials(), api.resources('')])
     tasks.value=t.items||[]; credentials.value=c.items||[]; resources.value=r.items||[]
     if(!form.value.credential_id && credentials.value.length) form.value.credential_id = credentials.value[0].id
-  }catch(e:any){ error.value=e.message }
+  }catch(e:any){ if(!silent) error.value=e.message }
 }
 function buildConfig(){
   if(form.value.type==='ansible_host') return { playbook: form.value.playbook, ansible_bin: form.value.ansible_bin || 'ansible-playbook', pythonpath: form.value.pythonpath || '', extra_vars: form.value.extra_vars }
@@ -57,14 +68,40 @@ async function startEdit(id:number){
     window.scrollTo({top:0, behavior:'smooth'})
   }catch(e:any){ error.value=e.message }
 }
+async function openDetail(id:number, silent=false){
+  try{
+    const d = await api.releaseTask(id)
+    detail.value = d
+    const runs = d.runs || []
+    if(!selectedRunId.value || !runs.find((r:any)=>r.id===selectedRunId.value)){
+      selectedRunId.value = runs[0]?.id || 0
+    }
+    // when running, follow latest run
+    if(d.status==='running' && runs[0]) selectedRunId.value = runs[0].id
+  }catch(e:any){ if(!silent) error.value=e.message }
+}
 async function runTask(t:any){
   error.value=''; flash.value=''
-  try{ const d = await api.runReleaseTask(t.id); flash.value=d.message||'已触发'; await load(); if(detail.value?.id===t.id) await openDetail(t.id) }catch(e:any){ error.value=e.message }
+  try{
+    const d = await api.runReleaseTask(t.id); flash.value=d.message||'已触发'
+    await load(true)
+    await openDetail(t.id, true)
+  }catch(e:any){ error.value=e.message }
 }
-async function openDetail(id:number){
-  try{ detail.value = await api.releaseTask(id) }catch(e:any){ error.value=e.message }
+async function poll(){
+  if(!hasRunning.value) return
+  await load(true)
+  if(detail.value?.id) await openDetail(detail.value.id, true)
 }
-onMounted(load)
+function statusText(s:string){
+  if(s==='running') return '执行中'
+  if(s==='success') return '成功'
+  if(s==='failed') return '失败'
+  if(s==='pending') return '待执行'
+  return s || '—'
+}
+onMounted(async ()=>{ await load(); timer = setInterval(poll, 2000) })
+onUnmounted(()=>{ if(timer) clearInterval(timer) })
 </script>
 <template>
   <h1>发布任务</h1>
@@ -113,7 +150,7 @@ onMounted(load)
   </section>
 
   <section class="card">
-    <h2>任务列表</h2>
+    <h2>任务列表 <span v-if="hasRunning" class="muted" style="font-size:13px">（运行中，自动刷新）</span></h2>
     <table>
       <thead><tr><th>ID</th><th>名称</th><th>类型</th><th>状态</th><th>创建人</th><th>时间</th><th>操作</th></tr></thead>
       <tbody>
@@ -121,11 +158,14 @@ onMounted(load)
           <td>{{t.id}}</td>
           <td><a href="#" @click.prevent="startEdit(t.id)">{{t.name}}</a></td>
           <td>{{t.type}}</td>
-          <td>{{t.status}}</td>
+          <td>
+            <span>{{statusText(t.status)}}</span>
+            <span v-if="t.status==='running'" class="muted"> ⏳</span>
+          </td>
           <td>{{t.created_by}}</td>
           <td>{{t.updated_at}}</td>
           <td>
-            <button class="btn ghost" @click="runTask(t)">执行</button>
+            <button class="btn ghost" @click="runTask(t)" :disabled="t.status==='running'">执行</button>
             <button class="btn ghost" @click="openDetail(t.id)">日志</button>
           </td>
         </tr>
@@ -135,8 +175,16 @@ onMounted(load)
   </section>
 
   <section v-if="detail" class="card">
-    <h2>任务详情 #{{detail.id}}</h2>
-    <p class="muted">状态：{{detail.status}} · 开始：{{detail.started_at||'—'}} · 结束：{{detail.finished_at||'—'}}</p>
-    <pre style="white-space:pre-wrap;background:#111;color:#eee;padding:12px;border-radius:8px;max-height:420px;overflow:auto">{{detail.log_text || '暂无日志'}}</pre>
+    <h2>任务详情 #{{detail.id}} - {{detail.name}}</h2>
+    <p class="muted">状态：{{statusText(detail.status)}}<span v-if="detail.status==='running'">（自动刷新中）</span> · 开始：{{detail.started_at||'—'}} · 结束：{{detail.finished_at||'—'}}</p>
+    <div v-if="(detail.runs||[]).length" style="margin:10px 0">
+      <div class="muted" style="margin-bottom:6px">最近运行记录（保留最近 N 次）</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button v-for="r in detail.runs" :key="r.id" class="btn ghost" :style="r.id===selectedRunId ? 'border-color:#2563eb;color:#2563eb' : ''" @click="selectedRunId=r.id">
+          #{{r.id}} {{statusText(r.status)}} {{r.started_at || r.created_at}}
+        </button>
+      </div>
+    </div>
+    <pre style="white-space:pre-wrap;background:#111;color:#eee;padding:12px;border-radius:8px;max-height:500px;overflow:auto">{{shownLog}}</pre>
   </section>
 </template>

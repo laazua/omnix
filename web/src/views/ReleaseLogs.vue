@@ -38,6 +38,9 @@ onMounted(load)
   <section v-if="detail" class="card">
     <h2>日志 #{{detail.id}} - {{detail.name}}</h2>
     <p class="muted">状态：{{detail.status}} · 开始：{{detail.started_at||'—'}} · 结束：{{detail.finished_at||'—'}}</p>
-    <pre style="white-space:pre-wrap;background:#111;color:#eee;padding:12px;border-radius:8px;max-height:500px;overflow:auto">{{detail.log_text || '暂无日志'}}</pre>
+    <div v-if="(detail.runs||[]).length" style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap">
+      <button v-for="r in detail.runs" :key="r.id" class="btn ghost" @click="detail._runId=r.id; detail._log=r.log_text; detail._status=r.status">{{'#'+r.id+' '+r.status+' '+(r.started_at||r.created_at)}}</button>
+    </div>
+    <pre style="white-space:pre-wrap;background:#111;color:#eee;padding:12px;border-radius:8px;max-height:500px;overflow:auto">{{detail._log || detail.log_text || '暂无日志'}}</pre>
   </section>
 </template>

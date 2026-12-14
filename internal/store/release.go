@@ -38,6 +38,17 @@ func MigrateRelease(db *sql.DB) error {
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );`,
+		`CREATE TABLE IF NOT EXISTS release_task_run (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id INTEGER NOT NULL,
+  task_name TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  log_text TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  started_at TEXT NOT NULL DEFAULT '',
+  finished_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);`,
 	}
 	for _, s := range stmts {
 		if _, err := db.Exec(s); err != nil {
@@ -316,7 +327,8 @@ func MarkReleaseTaskRunning(id int64) (bool, error) {
 		return false, err
 	}
 	defer db.Close()
-	res, err := db.Exec(`UPDATE release_task SET status='running', started_at=?, finished_at='', updated_at=? WHERE id=? AND status IN ('pending','failed','success')`, domain.Now(), domain.Now(), id)
+	now := domain.Now()
+	res, err := db.Exec(`UPDATE release_task SET status='running', log_text='', started_at=?, finished_at='', updated_at=? WHERE id=? AND status IN ('pending','failed','success')`, now, now, id)
 	if err != nil {
 		return false, err
 	}
@@ -326,6 +338,96 @@ func MarkReleaseTaskRunning(id int64) (bool, error) {
 
 func FinishReleaseTask(id int64, status, logText string) error {
 	return UpdateReleaseTaskStatus(id, status, logText, "", domain.Now())
+}
+
+func ReleaseKeepRuns() int {
+	v := strings.TrimSpace(EnvOr("OMNIX_RELEASE_KEEP_RUNS", "10"))
+	n := 10
+	fmt.Sscanf(v, "%d", &n)
+	if n <= 0 {
+		n = 10
+	}
+	return n
+}
+
+func CreateReleaseTaskRun(taskID int64, taskName, createdBy string) (int64, error) {
+	db, err := Open()
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	now := domain.Now()
+	res, err := db.Exec(`INSERT INTO release_task_run(task_id,task_name,status,log_text,created_by,started_at,finished_at,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+		taskID, taskName, "running", "", createdBy, now, "", now)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func AppendReleaseTaskRunLog(taskID, runID int64, chunk string) error {
+	if chunk == "" {
+		return nil
+	}
+	db, err := Open()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	now := domain.Now()
+	if runID > 0 {
+		_, _ = db.Exec(`UPDATE release_task_run SET log_text = CASE WHEN length(log_text) > 256000 THEN log_text ELSE log_text || ? END WHERE id=? AND task_id=?`, chunk, runID, taskID)
+	}
+	_, err = db.Exec(`UPDATE release_task SET log_text = CASE WHEN length(log_text) > 256000 THEN log_text ELSE log_text || ? END, updated_at=? WHERE id=?`, chunk, now, taskID)
+	return err
+}
+
+func FinishReleaseTaskRun(taskID, runID int64, status, logText string) error {
+	db, err := Open()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	now := domain.Now()
+	if runID > 0 {
+		_, _ = db.Exec(`UPDATE release_task_run SET status=?, log_text=?, finished_at=? WHERE id=? AND task_id=?`, status, logText, now, runID, taskID)
+	}
+	_, err = db.Exec(`UPDATE release_task SET status=?, log_text=?, finished_at=?, updated_at=? WHERE id=?`, status, logText, now, now, taskID)
+	if err != nil {
+		return err
+	}
+	return cleanupReleaseTaskRuns(db, taskID)
+}
+
+func cleanupReleaseTaskRuns(db *sql.DB, taskID int64) error {
+	keep := ReleaseKeepRuns()
+	_, err := db.Exec(`DELETE FROM release_task_run WHERE task_id=? AND id NOT IN (SELECT id FROM release_task_run WHERE task_id=? ORDER BY id DESC LIMIT ?)`, taskID, taskID, keep)
+	return err
+}
+
+func ListReleaseTaskRuns(taskID int64, limit int) ([]domain.ReleaseTaskRun, error) {
+	if limit <= 0 {
+		limit = ReleaseKeepRuns()
+	}
+	db, err := Open()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT id,task_id,task_name,status,log_text,created_by,started_at,finished_at,created_at FROM release_task_run WHERE task_id=? ORDER BY id DESC LIMIT ?`, taskID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.ReleaseTaskRun
+	for rows.Next() {
+		var it domain.ReleaseTaskRun
+		if err := rows.Scan(&it.ID, &it.TaskID, &it.TaskName, &it.Status, &it.LogText, &it.CreatedBy, &it.StartedAt, &it.FinishedAt, &it.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
 }
 
 func UpdateReleaseTask(id int64, name, typ string, credentialID, resourceID int64, config map[string]any) error {
