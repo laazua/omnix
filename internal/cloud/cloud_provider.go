@@ -53,7 +53,10 @@ type AliyunProvider struct{}
 
 func (AliyunProvider) Provider() string { return "aliyun" }
 
-func (AliyunProvider) ListInstances(_ context.Context, account domain.CloudAccount, region string) ([]CloudInstance, error) {
+func (AliyunProvider) ListInstances(ctx context.Context, account domain.CloudAccount, region string) ([]CloudInstance, error) {
+	if strings.TrimSpace(account.Endpoint) != "" {
+		return listInstancesFromEndpoint(ctx, account, "aliyun", region)
+	}
 	secret, err := store.GetCloudAccountSecret(account.ID)
 	if err != nil {
 		return nil, err

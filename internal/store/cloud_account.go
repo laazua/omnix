@@ -25,11 +25,19 @@ CREATE TABLE IF NOT EXISTS cloud_account (
   secret_ciphertext TEXT NOT NULL DEFAULT '',
   secret_nonce TEXT NOT NULL DEFAULT '',
   regions TEXT NOT NULL DEFAULT '[]',
+  endpoint TEXT NOT NULL DEFAULT '',
   enabled INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );`)
-	return err
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(`ALTER TABLE cloud_account ADD COLUMN endpoint TEXT NOT NULL DEFAULT ''`)
+	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return err
+	}
+	return nil
 }
 
 func CloudEncKey() ([]byte, error) {
@@ -136,7 +144,7 @@ func MarshalRegions(regions []string) string {
 	return string(b)
 }
 
-func ValidateCloudAccount(name, provider, accessKeyID string, regions []string) []string {
+func ValidateCloudAccount(name, provider, accessKeyID, endpoint string, regions []string) []string {
 	var msgs []string
 	if strings.TrimSpace(name) == "" {
 		msgs = append(msgs, "缺少必填字段: name")
@@ -150,15 +158,20 @@ func ValidateCloudAccount(name, provider, accessKeyID string, regions []string) 
 	if len(NormalizeRegions(regions)) == 0 {
 		msgs = append(msgs, "缺少必填字段: regions")
 	}
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint != "" && !strings.HasPrefix(endpoint, "http://") && !strings.HasPrefix(endpoint, "https://") {
+		msgs = append(msgs, "endpoint 必须以 http:// 或 https:// 开头")
+	}
 	return msgs
 }
 
-func CreateCloudAccount(name, provider, accessKeyID, secret string, regions []string, enabled bool) (int64, error) {
+func CreateCloudAccount(name, provider, accessKeyID, secret, endpoint string, regions []string, enabled bool) (int64, error) {
 	name = strings.TrimSpace(name)
 	provider = strings.TrimSpace(provider)
 	accessKeyID = strings.TrimSpace(accessKeyID)
+	endpoint = strings.TrimSpace(endpoint)
 	regions = NormalizeRegions(regions)
-	if msgs := ValidateCloudAccount(name, provider, accessKeyID, regions); len(msgs) > 0 {
+	if msgs := ValidateCloudAccount(name, provider, accessKeyID, endpoint, regions); len(msgs) > 0 {
 		return 0, &domain.ValidationError{Messages: msgs}
 	}
 	if strings.TrimSpace(secret) == "" {
@@ -177,8 +190,8 @@ func CreateCloudAccount(name, provider, accessKeyID, secret string, regions []st
 	if enabled {
 		en = 1
 	}
-	res, err := db.Exec(`INSERT INTO cloud_account (name, provider, access_key_id, secret_ciphertext, secret_nonce, regions, enabled, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, name, provider, accessKeyID, ct, nonce, MarshalRegions(regions), en, domain.Now(), domain.Now())
+	res, err := db.Exec(`INSERT INTO cloud_account (name, provider, access_key_id, secret_ciphertext, secret_nonce, regions, endpoint, enabled, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, name, provider, accessKeyID, ct, nonce, MarshalRegions(regions), endpoint, en, domain.Now(), domain.Now())
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return 0, domain.NewValidationError("名称已存在: " + name)
@@ -194,7 +207,7 @@ func ListCloudAccounts() ([]domain.CloudAccount, error) {
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT id, name, provider, access_key_id, secret_ciphertext, regions, enabled, created_at, updated_at FROM cloud_account ORDER BY id DESC`)
+	rows, err := db.Query(`SELECT id, name, provider, access_key_id, secret_ciphertext, regions, endpoint, enabled, created_at, updated_at FROM cloud_account ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +217,7 @@ func ListCloudAccounts() ([]domain.CloudAccount, error) {
 		var a domain.CloudAccount
 		var ct, regions string
 		var enabled int
-		if err := rows.Scan(&a.ID, &a.Name, &a.Provider, &a.AccessKeyID, &ct, &regions, &enabled, &a.CreatedAt, &a.UpdatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Provider, &a.AccessKeyID, &ct, &regions, &a.Endpoint, &enabled, &a.CreatedAt, &a.UpdatedAt); err != nil {
 			return nil, err
 		}
 		a.HasSecret = ct != ""
@@ -225,8 +238,8 @@ func GetCloudAccount(id int64) (*domain.CloudAccount, error) {
 	var a domain.CloudAccount
 	var ct, regions string
 	var enabled int
-	err = db.QueryRow(`SELECT id, name, provider, access_key_id, secret_ciphertext, regions, enabled, created_at, updated_at FROM cloud_account WHERE id=?`, id).
-		Scan(&a.ID, &a.Name, &a.Provider, &a.AccessKeyID, &ct, &regions, &enabled, &a.CreatedAt, &a.UpdatedAt)
+	err = db.QueryRow(`SELECT id, name, provider, access_key_id, secret_ciphertext, regions, endpoint, enabled, created_at, updated_at FROM cloud_account WHERE id=?`, id).
+		Scan(&a.ID, &a.Name, &a.Provider, &a.AccessKeyID, &ct, &regions, &a.Endpoint, &enabled, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -254,12 +267,13 @@ func GetCloudAccountSecret(id int64) (string, error) {
 	return DecryptSecret(ct, nonce)
 }
 
-func UpdateCloudAccount(id int64, name, provider, accessKeyID, secret string, regions []string, enabled bool) (*domain.CloudAccount, error) {
+func UpdateCloudAccount(id int64, name, provider, accessKeyID, secret, endpoint string, regions []string, enabled bool) (*domain.CloudAccount, error) {
 	name = strings.TrimSpace(name)
 	provider = strings.TrimSpace(provider)
 	accessKeyID = strings.TrimSpace(accessKeyID)
+	endpoint = strings.TrimSpace(endpoint)
 	regions = NormalizeRegions(regions)
-	if msgs := ValidateCloudAccount(name, provider, accessKeyID, regions); len(msgs) > 0 {
+	if msgs := ValidateCloudAccount(name, provider, accessKeyID, endpoint, regions); len(msgs) > 0 {
 		return nil, &domain.ValidationError{Messages: msgs}
 	}
 	db, err := Open()
@@ -276,14 +290,14 @@ func UpdateCloudAccount(id int64, name, provider, accessKeyID, secret string, re
 		if err != nil {
 			return nil, err
 		}
-		_, err = db.Exec(`UPDATE cloud_account SET name=?, provider=?, access_key_id=?, secret_ciphertext=?, secret_nonce=?, regions=?, enabled=?, updated_at=? WHERE id=?`,
-			name, provider, accessKeyID, ct, nonce, MarshalRegions(regions), en, domain.Now(), id)
+		_, err = db.Exec(`UPDATE cloud_account SET name=?, provider=?, access_key_id=?, secret_ciphertext=?, secret_nonce=?, regions=?, endpoint=?, enabled=?, updated_at=? WHERE id=?`,
+			name, provider, accessKeyID, ct, nonce, MarshalRegions(regions), endpoint, en, domain.Now(), id)
 		if err != nil {
 			return nil, MapCloudAccountWriteErr(err, name)
 		}
 	} else {
-		_, err = db.Exec(`UPDATE cloud_account SET name=?, provider=?, access_key_id=?, regions=?, enabled=?, updated_at=? WHERE id=?`,
-			name, provider, accessKeyID, MarshalRegions(regions), en, domain.Now(), id)
+		_, err = db.Exec(`UPDATE cloud_account SET name=?, provider=?, access_key_id=?, regions=?, endpoint=?, enabled=?, updated_at=? WHERE id=?`,
+			name, provider, accessKeyID, MarshalRegions(regions), endpoint, en, domain.Now(), id)
 		if err != nil {
 			return nil, MapCloudAccountWriteErr(err, name)
 		}

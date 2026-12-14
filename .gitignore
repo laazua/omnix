@@ -10,3 +10,4 @@ e2e/test-results/
 
 .env
 .sandbox-cloud/
+cloud-sandbox.db

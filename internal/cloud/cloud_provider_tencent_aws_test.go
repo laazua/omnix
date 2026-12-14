@@ -60,7 +60,7 @@ func TestTencentProviderUsesInjectedDescribe(t *testing.T) {
 	setupSyncTestDB(t)
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	id, err := store.CreateCloudAccount("t1", "tencent", "sid", "skey", []string{"ap-guangzhou"}, true)
+	id, err := store.CreateCloudAccount("t1", "tencent", "sid", "skey", "", []string{"ap-guangzhou"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestAWSProviderUsesInjectedDescribe(t *testing.T) {
 	setupSyncTestDB(t)
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	id, err := store.CreateCloudAccount("a1", "aws", "akid", "secret", []string{"us-east-1"}, true)
+	id, err := store.CreateCloudAccount("a1", "aws", "akid", "secret", "", []string{"us-east-1"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

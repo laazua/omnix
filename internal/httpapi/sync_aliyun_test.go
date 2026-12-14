@@ -46,7 +46,7 @@ func TestUpsertSyncedResourcePreservesManualFields(t *testing.T) {
 	}
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	accID, err := store.CreateCloudAccount("a1", "aliyun", "AK", "SK", []string{"cn-hz"}, true)
+	accID, err := store.CreateCloudAccount("a1", "aliyun", "AK", "SK", "", []string{"cn-hz"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestSyncCloudResourcesSummary(t *testing.T) {
 	setupSyncTestDB(t)
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	_, err := store.CreateCloudAccount("a1", "aliyun", "AK", "SK", []string{"cn-hangzhou"}, true)
+	_, err := store.CreateCloudAccount("a1", "aliyun", "AK", "SK", "", []string{"cn-hangzhou"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestSyncCloudHandler(t *testing.T) {
 	okSyncer := cloud.NewSyncerWithRegistry(cloud.NewProviderRegistry(fakeProvider{name: "aliyun", items: []cloud.CloudInstance{{ExternalID: "i-20", Name: "ok", Region: "cn", Status: "在用"}}}))
 	env2 := newSyncTestEnv(t, okSyncer)
 	env2.mustLogin("admin", "adminpw")
-	_, _ = store.CreateCloudAccount("a1", "aliyun", "AK", "SK", []string{"cn-hz"}, true)
+	_, _ = store.CreateCloudAccount("a1", "aliyun", "AK", "SK", "", []string{"cn-hz"}, true)
 	resp2, body2 := env2.postJSON("/api/sync/aliyun-ecs", map[string]any{})
 	if resp2.StatusCode != http.StatusOK {
 		t.Fatalf("status=%d body=%s", resp2.StatusCode, body2)
@@ -174,11 +174,11 @@ func TestSyncCloudSelectedAccount(t *testing.T) {
 	setupSyncTestDB(t)
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	acc1, err := store.CreateCloudAccount("a1", "aliyun", "AK1", "SK1", []string{"cn-hz"}, true)
+	acc1, err := store.CreateCloudAccount("a1", "aliyun", "AK1", "SK1", "", []string{"cn-hz"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	acc2, err := store.CreateCloudAccount("a2", "aliyun", "AK2", "SK2", []string{"cn-sh"}, true)
+	acc2, err := store.CreateCloudAccount("a2", "aliyun", "AK2", "SK2", "", []string{"cn-sh"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestSyncCloudSelectedAccount(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 
-	if _, err := store.UpdateCloudAccount(acc2, "a2", "aliyun", "AK2", "", []string{"cn-sh"}, false); err != nil {
+	if _, err := store.UpdateCloudAccount(acc2, "a2", "aliyun", "AK2", "", "", []string{"cn-sh"}, false); err != nil {
 		t.Fatal(err)
 	}
 	_, err = syncer.SyncAccount("manual", acc2)
@@ -221,7 +221,7 @@ func TestSyncCloudHandlerSelectedAccount(t *testing.T) {
 	env.mustLogin("admin", "adminpw")
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	accID, err := store.CreateCloudAccount("a1", "aliyun", "AK", "SK", []string{"cn-hz"}, true)
+	accID, err := store.CreateCloudAccount("a1", "aliyun", "AK", "SK", "", []string{"cn-hz"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

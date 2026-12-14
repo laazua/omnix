@@ -313,6 +313,7 @@ type CloudAccount struct {
 	SecretMask  string   `json:"secret_masked"`
 	HasSecret   bool     `json:"has_secret"`
 	Regions     []string `json:"regions"`
+	Endpoint    string   `json:"endpoint"`
 	Enabled     bool     `json:"enabled"`
 	CreatedAt   string   `json:"created_at"`
 	UpdatedAt   string   `json:"updated_at"`
