@@ -171,7 +171,7 @@ pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fon
 .nav-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 42px; margin: 2px 0; border-radius: 10px; color: #94a3b8; font-size: 14px; text-decoration: none; white-space: nowrap; transition: all .18s ease; }
 .nav-item:hover { background: rgba(255,255,255,.06); color: #f1f5f9; }
 .nav-item.active { background: rgba(20,184,166,.16); color: #5eead4; font-weight: 500; }
-.nav-icon { width: 18px; height: 18px; flex: 0 0 auto; opacity: .92; }
+.nav-icon, .icon { width: 18px; height: 18px; flex: 0 0 auto; opacity: .92; display: inline-block; vertical-align: middle; }
 .flyout-title { display: none; }
 
 .app-shell.collapsed .brand-text { display: none; }
