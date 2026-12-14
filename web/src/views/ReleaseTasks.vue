@@ -9,7 +9,7 @@ const error = ref('')
 const flash = ref('')
 const detail = ref<any>(null)
 const editing = ref<any>(null)
-const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_id:0, playbook:'', ansible_bin:'ansible-playbook', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' })
+const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_id:0, playbook:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' })
 
 async function load(){
   error.value=''
@@ -20,12 +20,12 @@ async function load(){
   }catch(e:any){ error.value=e.message }
 }
 function buildConfig(){
-  if(form.value.type==='ansible_host') return { playbook: form.value.playbook, ansible_bin: form.value.ansible_bin || 'ansible-playbook', extra_vars: form.value.extra_vars }
+  if(form.value.type==='ansible_host') return { playbook: form.value.playbook, ansible_bin: form.value.ansible_bin || 'ansible-playbook', pythonpath: form.value.pythonpath || '', extra_vars: form.value.extra_vars }
   return { namespace: form.value.namespace, deployment: form.value.deployment, container: form.value.container, image: form.value.image, tag: form.value.tag, kubectl_bin: form.value.kubectl_bin || 'kubectl' }
 }
 function resetForm(){
   editing.value=null
-  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_id:0, playbook:'', ansible_bin:'ansible-playbook', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' }
+  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_id:0, playbook:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' }
 }
 async function saveTask(){
   error.value=''; flash.value=''
@@ -51,7 +51,7 @@ async function startEdit(id:number){
     try{ cfg = JSON.parse(t.config || '{}') }catch{ cfg = {} }
     form.value = {
       name: t.name || '', type: t.type || 'ansible_host', credential_id: t.credential_id || 0, resource_id: t.resource_id || 0,
-      playbook: cfg.playbook || '', ansible_bin: cfg.ansible_bin || 'ansible-playbook', extra_vars: cfg.extra_vars || '{}',
+      playbook: cfg.playbook || '', ansible_bin: cfg.ansible_bin || 'ansible-playbook', pythonpath: cfg.pythonpath || '', extra_vars: cfg.extra_vars || '{}',
       namespace: cfg.namespace || 'default', deployment: cfg.deployment || '', container: cfg.container || '', image: cfg.image || '', tag: cfg.tag || '', kubectl_bin: cfg.kubectl_bin || 'kubectl'
     }
     window.scrollTo({top:0, behavior:'smooth'})
@@ -95,6 +95,7 @@ onMounted(load)
       </label>
       <label v-if="form.type==='ansible_host'" class="wide">Playbook 路径<input v-model="form.playbook" placeholder="/srv/playbooks/deploy.yml" required></label>
       <label v-if="form.type==='ansible_host'" class="wide">Ansible 执行路径<input v-model="form.ansible_bin" placeholder="ansible-playbook 或 /usr/bin/ansible-playbook"></label>
+      <label v-if="form.type==='ansible_host'" class="wide">PYTHONPATH（可选）<input v-model="form.pythonpath" placeholder="/home/zhangsan/ansible/lib/python3.x/site-packages"></label>
       <label v-if="form.type==='ansible_host'" class="wide">extra_vars (JSON)<textarea v-model="form.extra_vars" rows="3" placeholder='{"version":"v1.0.0"}'></textarea></label>
 
       <label v-if="form.type==='kubernetes'">Namespace<input v-model="form.namespace" placeholder="default"></label>

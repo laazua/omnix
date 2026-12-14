@@ -61,6 +61,11 @@ func str(m map[string]any, k string) string {
 	return strings.TrimSpace(v)
 }
 
+func inventoryEscape(v string) string {
+	r := strings.NewReplacer(`\\`, `\\\\`, `'`, `\\'`, `"`, `\\"`, ` `, `\\ `, `\t`, `\\t`, `\n`, `\\n`, `\r`, `\\r`)
+	return r.Replace(v)
+}
+
 func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 	cred, err := store.GetReleaseCredential(task.CredentialID)
 	if err != nil || cred == nil {
@@ -102,6 +107,10 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 	if !safeName.MatchString(ansibleBin) {
 		return "", fmt.Errorf("ansible 执行路径无效")
 	}
+	pythonPath := str(cfg, "pythonpath")
+	if pythonPath != "" && !safeName.MatchString(pythonPath) {
+		return "", fmt.Errorf("PYTHONPATH 无效")
+	}
 	extraVars := str(cfg, "extra_vars")
 	if extraVars == "" {
 		extraVars = "{}"
@@ -118,11 +127,18 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 	}
 	defer os.RemoveAll(dir)
 
-	keyPath := filepath.Join(dir, "id_key")
-	if err := os.WriteFile(keyPath, []byte(secret+"\n"), 0600); err != nil {
-		return "", err
+	authLine := ""
+	if strings.Contains(secret, "PRIVATE KEY-----") {
+		keyPath := filepath.Join(dir, "id_key")
+		if err := os.WriteFile(keyPath, []byte(strings.TrimSpace(secret)+"\n"), 0600); err != nil {
+			return "", err
+		}
+		authLine = fmt.Sprintf("ansible_ssh_private_key_file=%s", keyPath)
+	} else {
+		// 密码认证：写入临时 inventory（0600，执行后删除）
+		authLine = "ansible_password=" + inventoryEscape(secret)
 	}
-	inventory := fmt.Sprintf("[targets]\n%s ansible_user=%s ansible_port=%d ansible_ssh_private_key_file=%s ansible_ssh_common_args='-o StrictHostKeyChecking=no'\n", host, cred.Username, cred.Port, keyPath)
+	inventory := fmt.Sprintf("[targets]\n%s ansible_user=%s ansible_port=%d %s ansible_ssh_common_args='-o StrictHostKeyChecking=no'\n", host, cred.Username, cred.Port, authLine)
 	invPath := filepath.Join(dir, "inventory.ini")
 	if err := os.WriteFile(invPath, []byte(inventory), 0600); err != nil {
 		return "", err
@@ -131,6 +147,10 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, ansibleBin, "-i", invPath, playbook, "--extra-vars", extraVars)
+	cmd.Env = os.Environ()
+	if pythonPath != "" {
+		cmd.Env = append(cmd.Env, "PYTHONPATH="+pythonPath)
+	}
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
