@@ -62,7 +62,8 @@ async function doSync(){
   pageError.value=''; flash.value=''; syncLoading.value=true
   try {
     const d = await api.syncAliyun(syncAccountID.value || undefined)
-    flash.value=d.message; closeSync(); await load()
+    if (d.ok) { flash.value=d.message } else { pageError.value=d.message }
+    closeSync(); await load()
   }
   catch(e:any){ pageError.value=e.message }
   finally { syncLoading.value=false }
