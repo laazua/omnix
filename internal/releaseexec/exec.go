@@ -61,6 +61,11 @@ func str(m map[string]any, k string) string {
 	return strings.TrimSpace(v)
 }
 
+func inventoryEscape(v string) string {
+	r := strings.NewReplacer(`\\`, `\\\\`, `'`, `\\'`, `"`, `\\"`, ` `, `\\ `, `\t`, `\\t`, `\n`, `\\n`, `\r`, `\\r`)
+	return r.Replace(v)
+}
+
 func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 	cred, err := store.GetReleaseCredential(task.CredentialID)
 	if err != nil || cred == nil {
@@ -122,11 +127,18 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 	}
 	defer os.RemoveAll(dir)
 
-	keyPath := filepath.Join(dir, "id_key")
-	if err := os.WriteFile(keyPath, []byte(secret+"\n"), 0600); err != nil {
-		return "", err
+	authLine := ""
+	if strings.Contains(secret, "PRIVATE KEY-----") {
+		keyPath := filepath.Join(dir, "id_key")
+		if err := os.WriteFile(keyPath, []byte(strings.TrimSpace(secret)+"\n"), 0600); err != nil {
+			return "", err
+		}
+		authLine = fmt.Sprintf("ansible_ssh_private_key_file=%s", keyPath)
+	} else {
+		// 密码认证：写入临时 inventory（0600，执行后删除）
+		authLine = "ansible_password=" + inventoryEscape(secret)
 	}
-	inventory := fmt.Sprintf("[targets]\n%s ansible_user=%s ansible_port=%d ansible_ssh_private_key_file=%s ansible_ssh_common_args='-o StrictHostKeyChecking=no'\n", host, cred.Username, cred.Port, keyPath)
+	inventory := fmt.Sprintf("[targets]\n%s ansible_user=%s ansible_port=%d %s ansible_ssh_common_args='-o StrictHostKeyChecking=no'\n", host, cred.Username, cred.Port, authLine)
 	invPath := filepath.Join(dir, "inventory.ini")
 	if err := os.WriteFile(invPath, []byte(inventory), 0600); err != nil {
 		return "", err
