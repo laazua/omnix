@@ -31,20 +31,23 @@ onMounted(async () => {
 </script>
 <template>
   <div>
-    <div class="page-head"><h1>首页</h1></div>
+    <div class="page-head"><div><h1>首页</h1><p class="muted" style="margin:6px 0 0">平台概览与最近活动</p></div></div>
     <p v-if="error" class="flash error">{{ error }}</p>
     <div class="home-stats">
       <div class="stat-card" @click="router.push('/resources')">
         <div class="stat-num">{{ stats.resources }}</div>
         <div class="stat-label">资源总数</div>
+        <div class="stat-hint">查看资源列表 →</div>
       </div>
       <div class="stat-card" @click="router.push('/tickets')">
         <div class="stat-num">{{ stats.tickets }}</div>
         <div class="stat-label">工单总数</div>
+        <div class="stat-hint">查看工单 →</div>
       </div>
       <div class="stat-card" v-if="auth.can('system.users')" @click="router.push('/users')">
         <div class="stat-num">{{ stats.users }}</div>
-        <div class="stat-label">用户数</div>
+        <div class="stat-label">用户总数</div>
+        <div class="stat-hint">查看用户管理 →</div>
       </div>
     </div>
 

@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, setCsrf } from '../api/client'
 import { auth } from '../store/auth'
+import { firstAllowedPath } from '../router'
 const router = useRouter()
 const username = ref('')
 const password = ref('')
@@ -15,7 +16,7 @@ async function submit(){
   try {
     await api.login(username.value, password.value)
     const d = await api.me(); auth.user = d.user; setCsrf(d.csrf); auth.loaded = true
-    router.push('/resources')
+    router.push(firstAllowedPath())
   } catch(e:any){ error.value = e.message || '登录失败' }
   finally { loading.value = false }
 }

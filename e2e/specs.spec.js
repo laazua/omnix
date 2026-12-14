@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-async function login(page, username, password, expected = /\/resources$/) {
+async function login(page, username, password, expected = /\/home$/) {
   await page.context().clearCookies();
   await page.goto('/login');
   await page.fill('input[name="username"]', username);
@@ -70,7 +70,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
 
   test('管理员创建运维与申请人账号', async ({ page }) => {
     await login(page, 'admin', 'adminpw123');
-    await expect(page.getByRole('heading', { name: '资源台账' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '首页' })).toBeVisible();
     await createUser(page, 'ops1', 'opspw123', 'ops');
     await createUser(page, 'req1', 'reqpw123', 'requester');
     await createUser(page, 'req2', 'reqpw123', 'requester');

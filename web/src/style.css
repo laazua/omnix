@@ -251,3 +251,11 @@ pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fon
   .user-menu-btn { padding: 4px; }
   .user-caret { display: none; }
 }
+
+/* home dashboard */
+.home-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 8px 0 28px; }
+.stat-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 22px 22px 18px; box-shadow: var(--shadow); cursor: pointer; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
+.stat-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); border-color: #99f6e4; }
+.stat-num { font-size: 34px; font-weight: 800; color: #0f172a; line-height: 1.1; letter-spacing: -0.02em; }
+.stat-label { margin-top: 10px; font-size: 14px; color: var(--muted); font-weight: 500; }
+.stat-hint { margin-top: 14px; font-size: 13px; color: var(--accent); font-weight: 500; }
