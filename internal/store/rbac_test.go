@@ -9,6 +9,8 @@ import (
 func setupStoreTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	DBPath = filepath.Join(t.TempDir(), "test.db")
+	DBDriver = "sqlite"
+	DBDSN = ""
 	if err := InitDB(); err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}
@@ -16,7 +18,7 @@ func setupStoreTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = CloseDB() })
 	return db
 }
 
@@ -38,7 +40,7 @@ func TestMigrateRBACSeedsAndBackfill(t *testing.T) {
 		t.Fatalf("expected system.users permission")
 	}
 	// create a legacy-style user then backfill
-	if _, err := db.Exec(`INSERT INTO user (username,password_hash,role) VALUES ('u1','h','ops')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO "user" (username,password_hash,role) VALUES ('u1','h','ops')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := backfillUserRoles(db); err != nil {

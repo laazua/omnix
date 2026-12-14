@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-var rbacSchema = []string{
+var rbacSchemaSQLite = []string{
 	`CREATE TABLE IF NOT EXISTS role (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name TEXT NOT NULL,
@@ -21,19 +21,50 @@ var rbacSchema = []string{
 		code TEXT NOT NULL UNIQUE,
 		name TEXT NOT NULL,
 		type TEXT NOT NULL CHECK (type IN ('group','page')),
-		parent_id INTEGER,
+		parent_id BIGINT,
 		sort INTEGER NOT NULL DEFAULT 0,
 		created_at TEXT NOT NULL,
 		updated_at TEXT NOT NULL
 	)`,
 	`CREATE TABLE IF NOT EXISTS user_role (
-		user_id INTEGER NOT NULL,
-		role_id INTEGER NOT NULL,
+		user_id BIGINT NOT NULL,
+		role_id BIGINT NOT NULL,
 		PRIMARY KEY (user_id, role_id)
 	)`,
 	`CREATE TABLE IF NOT EXISTS role_permission (
-		role_id INTEGER NOT NULL,
-		permission_id INTEGER NOT NULL,
+		role_id BIGINT NOT NULL,
+		permission_id BIGINT NOT NULL,
+		PRIMARY KEY (role_id, permission_id)
+	)`,
+}
+
+var rbacSchemaPostgres = []string{
+	`CREATE TABLE IF NOT EXISTS role (
+		id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		name TEXT NOT NULL,
+		code TEXT NOT NULL UNIQUE,
+		description TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS permission (
+		id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		code TEXT NOT NULL UNIQUE,
+		name TEXT NOT NULL,
+		type TEXT NOT NULL CHECK (type IN ('group','page')),
+		parent_id BIGINT,
+		sort INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS user_role (
+		user_id BIGINT NOT NULL,
+		role_id BIGINT NOT NULL,
+		PRIMARY KEY (user_id, role_id)
+	)`,
+	`CREATE TABLE IF NOT EXISTS role_permission (
+		role_id BIGINT NOT NULL,
+		permission_id BIGINT NOT NULL,
 		PRIMARY KEY (role_id, permission_id)
 	)`,
 }
@@ -76,7 +107,11 @@ func defaultRolePerms() map[string][]string {
 }
 
 func MigrateRBAC(db *sql.DB) error {
-	for _, stmt := range rbacSchema {
+	stmts := rbacSchemaSQLite
+	if IsPostgres() {
+		stmts = rbacSchemaPostgres
+	}
+	for _, stmt := range stmts {
 		if _, err := db.Exec(stmt); err != nil {
 			return err
 		}
@@ -93,14 +128,10 @@ func seedRBAC(db *sql.DB) error {
 	idByCode := map[string]int64{}
 	for _, p := range defaultPermissions() {
 		var id int64
-		err := db.QueryRow("SELECT id FROM permission WHERE code = ?", p.Code).Scan(&id)
+		err := db.QueryRow("SELECT id FROM permission WHERE code = $1", p.Code).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
-			res, err := db.Exec(`INSERT INTO permission (code,name,type,parent_id,sort,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
-				p.Code, p.Name, p.Type, nil, p.Sort, now, now)
-			if err != nil {
-				return err
-			}
-			id, err = res.LastInsertId()
+			err = db.QueryRow(`INSERT INTO permission (code,name,type,parent_id,sort,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+				p.Code, p.Name, p.Type, nil, p.Sort, now, now).Scan(&id)
 			if err != nil {
 				return err
 			}
@@ -118,7 +149,7 @@ func seedRBAC(db *sql.DB) error {
 		if !ok {
 			continue
 		}
-		if _, err := db.Exec("UPDATE permission SET parent_id = ? WHERE code = ? AND (parent_id IS NULL OR parent_id != ?)", pid, p.Code, pid); err != nil {
+		if _, err := db.Exec("UPDATE permission SET parent_id = $1 WHERE code = $2 AND (parent_id IS NULL OR parent_id != $3)", pid, p.Code, pid); err != nil {
 			return err
 		}
 	}
@@ -132,9 +163,9 @@ func seedRBAC(db *sql.DB) error {
 	}
 	for _, r := range defaultRoles {
 		var id int64
-		err := db.QueryRow("SELECT id FROM role WHERE code = ?", r.code).Scan(&id)
+		err := db.QueryRow("SELECT id FROM role WHERE code = $1", r.code).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
-			res, err := db.Exec(`INSERT INTO role (name,code,description,created_at,updated_at) VALUES (?,?,?,?,?)`,
+			res, err := db.Exec(`INSERT INTO role (name,code,description,created_at,updated_at) VALUES ($1,$2,$3,$4,$5)`,
 				r.name, r.code, r.desc, now, now)
 			if err != nil {
 				return err
@@ -157,7 +188,7 @@ func seedRBAC(db *sql.DB) error {
 			if !ok {
 				continue
 			}
-			if _, err := db.Exec(`INSERT OR IGNORE INTO role_permission (role_id, permission_id) VALUES (?,?)`, rid, pid); err != nil {
+			if _, err := db.Exec(`INSERT INTO role_permission (role_id, permission_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, rid, pid); err != nil {
 				return err
 			}
 		}
@@ -188,7 +219,7 @@ func backfillUserRoles(db *sql.DB) error {
 	}
 	for _, u := range users {
 		var n int
-		if err := db.QueryRow(`SELECT COUNT(1) FROM user_role WHERE user_id = ?`, u.id).Scan(&n); err != nil {
+		if err := db.QueryRow(`SELECT COUNT(1) FROM user_role WHERE user_id = $1`, u.id).Scan(&n); err != nil {
 			return err
 		}
 		if n > 0 {
@@ -199,7 +230,7 @@ func backfillUserRoles(db *sql.DB) error {
 			roleCode = "requester"
 		}
 		var rid int64
-		err := db.QueryRow(`SELECT id FROM role WHERE code = ?`, roleCode).Scan(&rid)
+		err := db.QueryRow(`SELECT id FROM role WHERE code = $1`, roleCode).Scan(&rid)
 		if errors.Is(err, sql.ErrNoRows) {
 			// unknown legacy role: skip binding (will have no perms)
 			continue
@@ -207,7 +238,7 @@ func backfillUserRoles(db *sql.DB) error {
 		if err != nil {
 			return err
 		}
-		if _, err := db.Exec(`INSERT OR IGNORE INTO user_role (user_id, role_id) VALUES (?,?)`, u.id, rid); err != nil {
+		if _, err := db.Exec(`INSERT INTO user_role (user_id, role_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, u.id, rid); err != nil {
 			return err
 		}
 	}

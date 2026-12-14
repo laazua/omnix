@@ -13,12 +13,20 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"golang.org/x/crypto/pbkdf2"
 	_ "modernc.org/sqlite"
 )
 
 var DBPath = EnvOr("OMNIX_DB", "omnix.db")
+var (
+	globalDB *sql.DB
+	DBDriver = strings.ToLower(EnvOr("OMNIX_DB_DRIVER", "sqlite"))
+	DBDSN    = EnvOr("OMNIX_DB_DSN", "")
+)
 
 func EnvOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -27,8 +35,37 @@ func EnvOr(key, fallback string) string {
 	return fallback
 }
 
-const schema = `
-CREATE TABLE IF NOT EXISTS user (
+func IsPostgres() bool { return DBDriver == "postgres" || DBDriver == "postgresql" || DBDriver == "pg" }
+
+func rebind(query string) string {
+	if !IsPostgres() {
+		return query
+	}
+	var b strings.Builder
+	n := 1
+	inSingle := false
+	for i := 0; i < len(query); i++ {
+		ch := query[i]
+		if ch == '\'' {
+			inSingle = !inSingle
+			b.WriteByte(ch)
+			continue
+		}
+		if ch == '?' && !inSingle {
+			b.WriteString("$")
+			b.WriteString(strconv.Itoa(n))
+			n++
+			continue
+		}
+		b.WriteByte(ch)
+	}
+	return b.String()
+}
+
+func rebindArgs(args ...any) []any { return args }
+
+const schemaSQLite = `
+CREATE TABLE IF NOT EXISTS "user" (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
@@ -110,8 +147,133 @@ CREATE TABLE IF NOT EXISTS action_log (
 );
 `
 
-func Open() (*sql.DB, error) {
-	db, err := sql.Open("sqlite", DBPath)
+const schemaPostgres = `
+CREATE TABLE IF NOT EXISTS "user" (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin', 'ops', 'requester'))
+);
+CREATE TABLE IF NOT EXISTS resource (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT '',
+  external_id TEXT NOT NULL DEFAULT '',
+  cloud_account_id BIGINT,
+  spec TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '',
+  private_ip TEXT NOT NULL DEFAULT '',
+  region TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  department TEXT NOT NULL,
+  business_system TEXT NOT NULL DEFAULT '',
+  cost_center TEXT NOT NULL DEFAULT '',
+  purchased_on TEXT NOT NULL DEFAULT '',
+  expires_on TEXT NOT NULL DEFAULT '',
+  billing_cycle TEXT NOT NULL DEFAULT '',
+  cost_amount TEXT NOT NULL DEFAULT '',
+  currency TEXT NOT NULL DEFAULT 'CNY',
+  released_at TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '[]',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS resource_log (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  resource_id BIGINT NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  changes TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ticket (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  type TEXT NOT NULL CHECK (type IN ('申请', '回收')),
+  title TEXT NOT NULL,
+  requester TEXT NOT NULL,
+  department TEXT NOT NULL DEFAULT '',
+  resource_type TEXT NOT NULL DEFAULT '',
+  spec TEXT NOT NULL DEFAULT '',
+  quantity INTEGER NOT NULL DEFAULT 1,
+  purpose TEXT NOT NULL DEFAULT '',
+  due_date TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  reject_reason TEXT NOT NULL DEFAULT '',
+  assignee TEXT NOT NULL DEFAULT '',
+  resource_id BIGINT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ticket_log (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  ticket_id BIGINT NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  changes TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS action_log (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  resource_id BIGINT NOT NULL,
+  actor TEXT NOT NULL,
+  action_id TEXT NOT NULL,
+  action_name TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT '',
+  connector TEXT NOT NULL,
+  target_url TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+`
+
+var dbMu sync.Mutex
+
+func InitDB() error {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	if globalDB != nil {
+		_ = globalDB.Close()
+		globalDB = nil
+	}
+	db, err := openDB()
+	if err != nil {
+		return err
+	}
+	globalDB = db
+	return migrateDB(globalDB)
+}
+
+func openDB() (*sql.DB, error) {
+	if IsPostgres() {
+		dsn := DBDSN
+		if dsn == "" {
+			dsn = os.Getenv("OMNIX_DB_DSN")
+		}
+		if dsn == "" {
+			return nil, errors.New("OMNIX_DB_DSN is required when OMNIX_DB_DRIVER=postgres")
+		}
+		db, err := sql.Open("pgx", dsn)
+		if err != nil {
+			return nil, err
+		}
+		db.SetMaxOpenConns(10)
+		db.SetMaxIdleConns(5)
+		db.SetConnMaxLifetime(30 * time.Minute)
+		if err := db.Ping(); err != nil {
+			db.Close()
+			return nil, err
+		}
+		return db, nil
+	}
+	path := DBDSN
+	if path == "" {
+		path = DBPath
+	}
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, err
 	}
@@ -127,12 +289,29 @@ func Open() (*sql.DB, error) {
 	return db, nil
 }
 
-func InitDB() error {
-	db, err := Open()
-	if err != nil {
-		return err
+func Open() (*sql.DB, error) {
+	if globalDB == nil {
+		return nil, errors.New("database not initialized")
 	}
-	defer db.Close()
+	return globalDB, nil
+}
+
+func CloseDB() error {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	if globalDB == nil {
+		return nil
+	}
+	err := globalDB.Close()
+	globalDB = nil
+	return err
+}
+
+func migrateDB(db *sql.DB) error {
+	schema := schemaSQLite
+	if IsPostgres() {
+		schema = schemaPostgres
+	}
 	if _, err := db.Exec(schema); err != nil {
 		return err
 	}
@@ -219,6 +398,19 @@ SELECT id, name, type, provider, external_id, NULL, spec, ip, private_ip, region
 }
 
 func MigrateActionLog(db *sql.DB) error {
+	if IsPostgres() {
+		stmts := []string{
+			`ALTER TABLE action_log ADD COLUMN IF NOT EXISTS callback_token TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE action_log ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS idx_action_log_callback_token ON action_log(callback_token) WHERE callback_token <> ''`,
+		}
+		for _, stmt := range stmts {
+			if _, err := db.Exec(stmt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	rows, err := db.Query("PRAGMA table_info(action_log)")
 	if err != nil {
 		return err
@@ -254,6 +446,9 @@ func MigrateActionLog(db *sql.DB) error {
 
 // migrateUserRole 旧库的 user 表把角色限制为 admin/ops，需重建以支持 requester。
 func MigrateUserRole(db *sql.DB) error {
+	if IsPostgres() {
+		return nil
+	}
 	var ddl string
 	err := db.QueryRow(
 		"SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user'",
@@ -265,14 +460,14 @@ func MigrateUserRole(db *sql.DB) error {
 		return err
 	}
 	_, err = db.Exec(`
-		ALTER TABLE user RENAME TO user_old;
-		CREATE TABLE user (
+		ALTER TABLE "user" RENAME TO user_old;
+		CREATE TABLE "user" (
 		  id INTEGER PRIMARY KEY AUTOINCREMENT,
 		  username TEXT NOT NULL UNIQUE,
 		  password_hash TEXT NOT NULL,
 		  role TEXT NOT NULL CHECK (role IN ('admin', 'ops', 'requester'))
 		);
-		INSERT INTO user (id, username, password_hash, role)
+		INSERT INTO "user" (id, username, password_hash, role)
 		  SELECT id, username, password_hash, role FROM user_old;
 		DROP TABLE user_old;
 	`)
@@ -324,27 +519,21 @@ func CreateUser(username, password, role string) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
-	res, err := tx.Exec(
-		"INSERT INTO user (username, password_hash, role) VALUES (?, ?, ?)",
+	var uid int64
+	if err := tx.QueryRow(
+		`INSERT INTO "user" (username, password_hash, role) VALUES ($1, $2, $3) RETURNING id`,
 		username, hash, role,
-	)
-	if err != nil {
-		tx.Rollback()
-		return err
-	}
-	uid, err := res.LastInsertId()
-	if err != nil {
+	).Scan(&uid); err != nil {
 		tx.Rollback()
 		return err
 	}
 	var rid int64
-	if err := tx.QueryRow("SELECT id FROM role WHERE code = ?", role).Scan(&rid); err == nil {
-		if _, err := tx.Exec("INSERT OR IGNORE INTO user_role (user_id, role_id) VALUES (?, ?)", uid, rid); err != nil {
+	if err := tx.QueryRow("SELECT id FROM role WHERE code = $1", role).Scan(&rid); err == nil {
+		if _, err := tx.Exec("INSERT INTO user_role (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", uid, rid); err != nil {
 			tx.Rollback()
 			return err
 		}
@@ -357,10 +546,9 @@ func GetUser(username string) (*domain.User, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	var u domain.User
 	err = db.QueryRow(
-		"SELECT id, username, password_hash, role FROM user WHERE username = ?", username,
+		"SELECT id, username, password_hash, role FROM \"user\" WHERE username = $1", username,
 	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -378,7 +566,7 @@ func loadUserRBAC(db *sql.DB, u *domain.User) error {
 	rows, err := db.Query(`
 		SELECT r.id, r.code FROM role r
 		JOIN user_role ur ON ur.role_id = r.id
-		WHERE ur.user_id = ? ORDER BY r.id`, u.ID)
+		WHERE ur.user_id = $1 ORDER BY r.id`, u.ID)
 	if err != nil {
 		return err
 	}
@@ -415,8 +603,7 @@ func ListUsers() ([]domain.User, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
-	rows, err := db.Query("SELECT id, username, role FROM user ORDER BY id")
+	rows, err := db.Query(`SELECT id, username, role FROM "user" ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -465,12 +652,11 @@ func InitAdmin(username, password string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer db.Close()
 	var id int64
-	err = db.QueryRow("SELECT id FROM user WHERE username = ?", username).Scan(&id)
+	err = db.QueryRow(`SELECT id FROM "user" WHERE username = $1`, username).Scan(&id)
 	if err == nil {
 		if _, err = db.Exec(
-			"UPDATE user SET password_hash = ?, role = 'admin' WHERE id = ?", hash, id,
+			"UPDATE \"user\" SET password_hash = $1, role = 'admin' WHERE id = $2", hash, id,
 		); err != nil {
 			return "", err
 		}
@@ -479,15 +665,10 @@ func InitAdmin(username, password string) (string, error) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	res, err := db.Exec(
-		"INSERT INTO user (username, password_hash, role) VALUES (?, ?, 'admin')",
+	if err := db.QueryRow(
+		`INSERT INTO "user" (username, password_hash, role) VALUES ($1, $2, 'admin') RETURNING id`,
 		username, hash,
-	)
-	if err != nil {
-		return "", err
-	}
-	id, err = res.LastInsertId()
-	if err != nil {
+	).Scan(&id); err != nil {
 		return "", err
 	}
 	return "created", bindAdminRole(db, id)
@@ -498,7 +679,7 @@ func bindAdminRole(db *sql.DB, userID int64) error {
 	if err := db.QueryRow("SELECT id FROM role WHERE code = 'admin'").Scan(&rid); err != nil {
 		return err
 	}
-	_, err := db.Exec("INSERT OR IGNORE INTO user_role (user_id, role_id) VALUES (?, ?)", userID, rid)
+	_, err := db.Exec("INSERT INTO user_role (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", userID, rid)
 	return err
 }
 
@@ -533,7 +714,7 @@ func AddLog(tx *sql.Tx, resourceID int64, actor, action string, changes map[stri
 	}
 	_, err = tx.Exec(
 		"INSERT INTO resource_log (resource_id, actor, action, changes, created_at)"+
-			" VALUES (?, ?, ?, ?, ?)",
+			" VALUES ($1, $2, $3, $4, $5)",
 		resourceID, actor, action, string(encoded), domain.Now(),
 	)
 	return err
@@ -567,17 +748,18 @@ func InsertResource(tx *sql.Tx, data map[string]string, actor string) (int64, er
 	timestamp := domain.Now()
 	values := ResourceValues(data)
 	values = append(values, timestamp, timestamp)
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",")
-	result, err := tx.Exec(
-		fmt.Sprintf("INSERT INTO resource (%s) VALUES (%s)", strings.Join(cols, ","), placeholders),
+	ph := make([]string, len(cols))
+	for i := range cols {
+		ph[i] = fmt.Sprintf("$%d", i+1)
+	}
+	placeholders := strings.Join(ph, ",")
+	var id int64
+	err := tx.QueryRow(
+		fmt.Sprintf("INSERT INTO resource (%s) VALUES (%s) RETURNING id", strings.Join(cols, ","), placeholders),
 		values...,
-	)
+	).Scan(&id)
 	if err != nil {
 		return 0, MapResourceWriteError(err, data)
-	}
-	id, err := result.LastInsertId()
-	if err != nil {
-		return 0, err
 	}
 	changes := map[string]any{}
 	for _, col := range domain.Columns {
@@ -610,7 +792,7 @@ func MapResourceWriteError(err error, data map[string]string) error {
 
 func NameWarningsTx(tx *sql.Tx, name string, excludeID int64) ([]string, error) {
 	var count int
-	err := tx.QueryRow("SELECT COUNT(1) FROM resource WHERE name = ? AND id <> ?", name, excludeID).Scan(&count)
+	err := tx.QueryRow("SELECT COUNT(1) FROM resource WHERE name = $1 AND id <> $2", name, excludeID).Scan(&count)
 	if err != nil {
 		return nil, err
 	}
@@ -629,7 +811,6 @@ func CreateResource(data map[string]string, actor string) (int64, []string, erro
 	if err != nil {
 		return 0, nil, err
 	}
-	defer db.Close()
 	tx, err := db.Begin()
 	if err != nil {
 		return 0, nil, err
@@ -656,12 +837,11 @@ func UpdateResource(resourceID int64, data map[string]string, actor string) (map
 	if err != nil {
 		return nil, nil, err
 	}
-	defer db.Close()
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, nil, err
 	}
-	old, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = ?", resourceID))
+	old, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = $1", resourceID))
 	if errors.Is(err, sql.ErrNoRows) {
 		tx.Rollback()
 		return nil, nil, nil
@@ -689,7 +869,7 @@ func UpdateResource(resourceID int64, data map[string]string, actor string) (map
 	}
 	values = append(values, domain.Now(), resourceID)
 	if _, err := tx.Exec(
-		"UPDATE resource SET "+strings.Join(assignments, ", ")+", updated_at = ? WHERE id = ?",
+		rebind("UPDATE resource SET "+strings.Join(assignments, ", ")+", updated_at = ? WHERE id = ?"),
 		values...,
 	); err != nil {
 		tx.Rollback()
@@ -759,12 +939,11 @@ func DeleteResource(resourceID int64, actor string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer db.Close()
 	tx, err := db.Begin()
 	if err != nil {
 		return false, err
 	}
-	old, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = ?", resourceID))
+	old, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = $1", resourceID))
 	if errors.Is(err, sql.ErrNoRows) {
 		tx.Rollback()
 		return false, nil
@@ -783,7 +962,7 @@ func DeleteResource(resourceID int64, actor string) (bool, error) {
 		tx.Rollback()
 		return false, err
 	}
-	if _, err := tx.Exec("DELETE FROM resource WHERE id = ?", resourceID); err != nil {
+	if _, err := tx.Exec("DELETE FROM resource WHERE id = $1", resourceID); err != nil {
 		tx.Rollback()
 		return false, err
 	}
@@ -795,8 +974,7 @@ func GetResource(resourceID int64) (*domain.Resource, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
-	r, err := ScanResource(db.QueryRow(ResourceSelect+" WHERE id = ?", resourceID))
+	r, err := ScanResource(db.QueryRow(ResourceSelect+" WHERE id = $1", resourceID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -811,8 +989,7 @@ func FindResourceByProviderExternal(provider, externalID string) (*domain.Resour
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
-	r, err := ScanResource(db.QueryRow(ResourceSelect+" WHERE provider = ? AND external_id = ?", provider, externalID))
+	r, err := ScanResource(db.QueryRow(ResourceSelect+" WHERE provider = $1 AND external_id = $2", provider, externalID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -827,8 +1004,7 @@ func FindResourceByAccountExternal(accountID int64, externalID string) (*domain.
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
-	row := db.QueryRow(ResourceSelect+" WHERE IFNULL(cloud_account_id,0)=? AND external_id=?", accountID, externalID)
+	row := db.QueryRow(ResourceSelect+" WHERE IFNULL(cloud_account_id,0)=$1 AND external_id=$2", accountID, externalID)
 	r, err := ScanResource(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -879,12 +1055,11 @@ func UpsertSyncedResourceForAccount(cloudAccountID int64, data map[string]string
 	if err != nil {
 		return "", err
 	}
-	defer db.Close()
 	tx, err := db.Begin()
 	if err != nil {
 		return "", err
 	}
-	old, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE IFNULL(cloud_account_id,0)=? AND external_id=?", cloudAccountID, cleaned["external_id"]))
+	old, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE IFNULL(cloud_account_id,0)=$1 AND external_id=$2", cloudAccountID, cleaned["external_id"]))
 	if errors.Is(err, sql.ErrNoRows) {
 		id, err := InsertResource(tx, cleaned, actor)
 		if err != nil {
@@ -915,7 +1090,7 @@ func UpsertSyncedResourceForAccount(cloudAccountID int64, data map[string]string
 		values = append(values, cleaned[col])
 	}
 	values = append(values, domain.Now(), old.ID)
-	if _, err := tx.Exec("UPDATE resource SET "+strings.Join(assignments, ", ")+", updated_at = ? WHERE id = ?", values...); err != nil {
+	if _, err := tx.Exec(rebind("UPDATE resource SET "+strings.Join(assignments, ", ")+", updated_at = ? WHERE id = ?"), values...); err != nil {
 		tx.Rollback()
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return "", domain.NewValidationError("云资源已存在: " + cleaned["external_id"])
@@ -929,11 +1104,11 @@ func UpsertSyncedResourceForAccount(cloudAccountID int64, data map[string]string
 	return "updated", tx.Commit()
 }
 
-func ListResources(q, rtype, status, department, holding, expiring string) ([]domain.Resource, error) {
+func ListResources(qs, rtype, status, department, holding, expiring string) ([]domain.Resource, error) {
 	sqlText := ResourceSelect + " WHERE 1 = 1"
 	var params []any
-	if q != "" {
-		like := "%" + q + "%"
+	if qs != "" {
+		like := "%" + qs + "%"
 		sqlText += " AND (name LIKE ? OR ip LIKE ? OR private_ip LIKE ?" +
 			" OR owner LIKE ? OR tags LIKE ? OR external_id LIKE ?)"
 		params = append(params, like, like, like, like, like, like)
@@ -959,15 +1134,18 @@ func ListResources(q, rtype, status, department, holding, expiring string) ([]do
 		// no filter
 	}
 	if expiring == "30" || expiring == "30d" {
-		sqlText += " AND released_at = '' AND expires_on <> '' AND expires_on >= date('now') AND expires_on <= date('now', '+30 day')"
+		if IsPostgres() {
+			sqlText += " AND released_at = '' AND expires_on <> '' AND expires_on >= to_char(CURRENT_DATE, 'YYYY-MM-DD') AND expires_on <= to_char(CURRENT_DATE + interval '30 day', 'YYYY-MM-DD')"
+		} else {
+			sqlText += " AND released_at = '' AND expires_on <> '' AND expires_on >= date('now') AND expires_on <= date('now', '+30 day')"
+		}
 	}
 	sqlText += " ORDER BY updated_at DESC, id DESC"
 	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
-	rows, err := db.Query(sqlText, params...)
+	rows, err := db.Query(rebind(sqlText), params...)
 	if err != nil {
 		return nil, err
 	}
@@ -988,7 +1166,6 @@ func ListDepartments() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	rows, err := db.Query(
 		"SELECT DISTINCT department FROM resource WHERE department <> '' ORDER BY department",
 	)
@@ -1012,10 +1189,9 @@ func ListLogs(resourceID int64) ([]domain.Log, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	rows, err := db.Query(
 		"SELECT id, actor, action, changes, created_at FROM resource_log"+
-			" WHERE resource_id = ? ORDER BY id DESC", resourceID,
+			" WHERE resource_id = $1 ORDER BY id DESC", resourceID,
 	)
 	if err != nil {
 		return nil, err
@@ -1067,7 +1243,6 @@ func ImportCSV(rows []map[string]string, actor string) (int, []string, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	defer db.Close()
 	existingIDs := map[string]bool{}
 	idRows, err := db.Query("SELECT COALESCE(cloud_account_id,0), external_id FROM resource WHERE external_id <> ''")
 	if err != nil {
@@ -1121,7 +1296,7 @@ func ImportCSV(rows []map[string]string, actor string) (int, []string, error) {
 		if data["name"] != "" && !seenNames[data["name"]] {
 			seenNames[data["name"]] = true
 			var count int
-			if err := tx.QueryRow("SELECT COUNT(1) FROM resource WHERE name = ?", data["name"]).Scan(&count); err != nil {
+			if err := tx.QueryRow("SELECT COUNT(1) FROM resource WHERE name = $1", data["name"]).Scan(&count); err != nil {
 				tx.Rollback()
 				return 0, nil, err
 			}
@@ -1197,7 +1372,7 @@ func AddTicketLog(tx *sql.Tx, ticketID int64, actor, action string, changes map[
 	}
 	_, err = tx.Exec(
 		"INSERT INTO ticket_log (ticket_id, actor, action, changes, created_at)"+
-			" VALUES (?, ?, ?, ?, ?)",
+			" VALUES ($1, $2, $3, $4, $5)",
 		ticketID, actor, action, string(encoded), domain.Now(),
 	)
 	return err
@@ -1208,8 +1383,7 @@ func GetTicket(ticketID int64) (*domain.Ticket, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
-	t, err := ScanTicket(db.QueryRow(ticketSelect+" WHERE id = ?", ticketID))
+	t, err := ScanTicket(db.QueryRow(ticketSelect+" WHERE id = $1", ticketID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1240,8 +1414,7 @@ func ListTickets(requester, status, ttype string) ([]domain.Ticket, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
-	rows, err := db.Query(sqlText, params...)
+	rows, err := db.Query(rebind(sqlText), params...)
 	if err != nil {
 		return nil, err
 	}
@@ -1262,10 +1435,9 @@ func ListTicketLogs(ticketID int64) ([]domain.Log, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	rows, err := db.Query(
 		"SELECT id, actor, action, changes, created_at FROM ticket_log"+
-			" WHERE ticket_id = ? ORDER BY id DESC", ticketID,
+			" WHERE ticket_id = $1 ORDER BY id DESC", ticketID,
 	)
 	if err != nil {
 		return nil, err
@@ -1315,24 +1487,18 @@ func CreateApplication(data map[string]string, requester string) (int64, error) 
 	if err != nil {
 		return 0, err
 	}
-	defer db.Close()
 	tx, err := db.Begin()
 	if err != nil {
 		return 0, err
 	}
-	result, err := tx.Exec(
+	var ticketID int64
+	if err := tx.QueryRow(
 		`INSERT INTO ticket (type, title, requester, department, resource_type,
 		 spec, quantity, purpose, due_date, status, created_at, updated_at)
-		 VALUES ('申请', ?, ?, ?, ?, ?, ?, ?, ?, '待审批', ?, ?)`,
+		 VALUES ('申请', $1, $2, $3, $4, $5, $6, $7, $8, '待审批', $9, $10) RETURNING id`,
 		title, requester, strings.TrimSpace(data["department"]), resourceType, spec,
 		quantity, purpose, strings.TrimSpace(data["due_date"]), timestamp, timestamp,
-	)
-	if err != nil {
-		tx.Rollback()
-		return 0, err
-	}
-	ticketID, err := result.LastInsertId()
-	if err != nil {
+	).Scan(&ticketID); err != nil {
 		tx.Rollback()
 		return 0, err
 	}
@@ -1350,12 +1516,11 @@ func CreateRelease(resourceID int64, requester string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer db.Close()
 	tx, err := db.Begin()
 	if err != nil {
 		return 0, err
 	}
-	resource, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = ?", resourceID))
+	resource, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = $1", resourceID))
 	if errors.Is(err, sql.ErrNoRows) {
 		tx.Rollback()
 		return 0, domain.NewValidationError("资源不存在")
@@ -1370,7 +1535,7 @@ func CreateRelease(resourceID int64, requester string) (int64, error) {
 	}
 	var pendingID int64
 	err = tx.QueryRow(
-		"SELECT id FROM ticket WHERE type = '回收' AND resource_id = ?"+
+		"SELECT id FROM ticket WHERE type = '回收' AND resource_id = $1"+
 			" AND status IN ('待处理', '处理中')", resourceID,
 	).Scan(&pendingID)
 	if err == nil {
@@ -1383,19 +1548,14 @@ func CreateRelease(resourceID int64, requester string) (int64, error) {
 	}
 	timestamp := domain.Now()
 	title := "回收 " + resource.Name
-	result, err := tx.Exec(
+	var ticketID int64
+	if err := tx.QueryRow(
 		`INSERT INTO ticket (type, title, requester, department, resource_type,
 		 resource_id, status, created_at, updated_at)
-		 VALUES ('回收', ?, ?, ?, ?, ?, '待处理', ?, ?)`,
+		 VALUES ('回收', $1, $2, $3, $4, $5, '待处理', $6, $7) RETURNING id`,
 		title, requester, resource.Department, resource.Type, resourceID,
 		timestamp, timestamp,
-	)
-	if err != nil {
-		tx.Rollback()
-		return 0, err
-	}
-	ticketID, err := result.LastInsertId()
-	if err != nil {
+	).Scan(&ticketID); err != nil {
 		tx.Rollback()
 		return 0, err
 	}
@@ -1414,7 +1574,7 @@ func ApproveTicket(ticketID int64, actor string) error {
 			return err
 		}
 		if _, err := tx.Exec(
-			"UPDATE ticket SET status = '待处理', updated_at = ? WHERE id = ?",
+			"UPDATE ticket SET status = '待处理', updated_at = $1 WHERE id = $2",
 			domain.Now(), ticketID,
 		); err != nil {
 			return err
@@ -1435,7 +1595,7 @@ func RejectTicket(ticketID int64, actor, reason string) error {
 			return err
 		}
 		if _, err := tx.Exec(
-			"UPDATE ticket SET status = '已驳回', reject_reason = ?, updated_at = ? WHERE id = ?",
+			"UPDATE ticket SET status = '已驳回', reject_reason = $1, updated_at = $2 WHERE id = $3",
 			reason, domain.Now(), ticketID,
 		); err != nil {
 			return err
@@ -1453,7 +1613,7 @@ func StartTicket(ticketID int64, actor string) error {
 			return err
 		}
 		if _, err := tx.Exec(
-			"UPDATE ticket SET status = '处理中', assignee = ?, updated_at = ? WHERE id = ?",
+			"UPDATE ticket SET status = '处理中', assignee = $1, updated_at = $2 WHERE id = $3",
 			actor, domain.Now(), ticketID,
 		); err != nil {
 			return err
@@ -1474,7 +1634,7 @@ func FulfillTicket(ticketID int64, actor string, resourceID *int64) error {
 			if resourceID == nil {
 				return domain.NewValidationError("请选择要分配的资源")
 			}
-			resource, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = ?", *resourceID))
+			resource, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = $1", *resourceID))
 			if errors.Is(err, sql.ErrNoRows) {
 				return domain.NewValidationError("资源不存在")
 			}
@@ -1485,13 +1645,13 @@ func FulfillTicket(ticketID int64, actor string, resourceID *int64) error {
 				return domain.NewValidationError("只能分配空闲资源")
 			}
 			if _, err := tx.Exec(
-				"UPDATE resource SET status = '在用', updated_at = ? WHERE id = ?",
+				"UPDATE resource SET status = '在用', updated_at = $1 WHERE id = $2",
 				domain.Now(), *resourceID,
 			); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(
-				"UPDATE ticket SET status = '已完成', resource_id = ?, updated_at = ? WHERE id = ?",
+				"UPDATE ticket SET status = '已完成', resource_id = $1, updated_at = $2 WHERE id = $3",
 				*resourceID, domain.Now(), ticketID,
 			); err != nil {
 				return err
@@ -1505,7 +1665,7 @@ func FulfillTicket(ticketID int64, actor string, resourceID *int64) error {
 		if !t.ResourceID.Valid {
 			return domain.NewValidationError("关联资源不存在")
 		}
-		resource, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = ?", t.ResourceID.Int64))
+		resource, err := ScanResource(tx.QueryRow(ResourceSelect+" WHERE id = $1", t.ResourceID.Int64))
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.NewValidationError("关联资源不存在")
 		}
@@ -1513,13 +1673,13 @@ func FulfillTicket(ticketID int64, actor string, resourceID *int64) error {
 			return err
 		}
 		if _, err := tx.Exec(
-			"UPDATE resource SET status = '空闲', updated_at = ? WHERE id = ?",
+			"UPDATE resource SET status = '空闲', updated_at = $1 WHERE id = $2",
 			domain.Now(), t.ResourceID.Int64,
 		); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(
-			"UPDATE ticket SET status = '已完成', updated_at = ? WHERE id = ?",
+			"UPDATE ticket SET status = '已完成', updated_at = $1 WHERE id = $2",
 			domain.Now(), ticketID,
 		); err != nil {
 			return err
@@ -1537,7 +1697,7 @@ func CancelTicket(ticketID int64, actor string) error {
 			return err
 		}
 		if _, err := tx.Exec(
-			"UPDATE ticket SET status = '已取消', updated_at = ? WHERE id = ?",
+			"UPDATE ticket SET status = '已取消', updated_at = $1 WHERE id = $2",
 			domain.Now(), ticketID,
 		); err != nil {
 			return err
@@ -1553,12 +1713,11 @@ func mutateTicket(ticketID int64, actor, action string, fn func(*sql.Tx, domain.
 	if err != nil {
 		return err
 	}
-	defer db.Close()
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
-	ticket, err := ScanTicket(tx.QueryRow(ticketSelect+" WHERE id = ?", ticketID))
+	ticket, err := ScanTicket(tx.QueryRow(ticketSelect+" WHERE id = $1", ticketID))
 	if errors.Is(err, sql.ErrNoRows) {
 		tx.Rollback()
 		return domain.NewValidationError("工单不存在")
@@ -1592,11 +1751,10 @@ func InsertActionLog(resourceID int64, actor, actionID, actionName, provider, co
 	if err != nil {
 		return 0, "", err
 	}
-	defer db.Close()
 	res, err := db.Exec(
 		`INSERT INTO action_log
 		(resource_id, actor, action_id, action_name, provider, connector, target_url, status, reason, callback_token, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 		resourceID, actor, actionID, actionName, provider, connector, targetURL, status, reason, callbackToken, domain.Now(), "",
 	)
 	if err != nil {
@@ -1614,8 +1772,7 @@ func UpdateActionLogStatus(id int64, status, reason string) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	_, err = db.Exec("UPDATE action_log SET status = ?, reason = ?, updated_at = ? WHERE id = ?", status, reason, domain.Now(), id)
+	_, err = db.Exec("UPDATE action_log SET status = $1, reason = $2, updated_at = $3 WHERE id = $4", status, reason, domain.Now(), id)
 	return err
 }
 
@@ -1624,11 +1781,10 @@ func GetActionLog(id int64) (*domain.ActionLog, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	var l domain.ActionLog
 	err = db.QueryRow(
 		`SELECT id, resource_id, actor, action_id, action_name, provider, connector, target_url, status, reason, callback_token, created_at, updated_at
-		FROM action_log WHERE id = ?`, id,
+		FROM action_log WHERE id = $1`, id,
 	).Scan(&l.ID, &l.ResourceID, &l.Actor, &l.ActionID, &l.ActionName, &l.Provider, &l.Connector, &l.TargetURL, &l.Status, &l.Reason, &l.CallbackToken, &l.CreatedAt, &l.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -1644,10 +1800,9 @@ func ListActionLogs(resourceID int64) ([]domain.ActionLog, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	rows, err := db.Query(
 		`SELECT id, resource_id, actor, action_id, action_name, provider, connector, target_url, status, reason, callback_token, created_at, updated_at
-		FROM action_log WHERE resource_id = ? ORDER BY id DESC`, resourceID,
+		FROM action_log WHERE resource_id = $1 ORDER BY id DESC`, resourceID,
 	)
 	if err != nil {
 		return nil, err
