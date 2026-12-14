@@ -102,6 +102,10 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 	if !safeName.MatchString(ansibleBin) {
 		return "", fmt.Errorf("ansible 执行路径无效")
 	}
+	pythonPath := str(cfg, "pythonpath")
+	if pythonPath != "" && !safeName.MatchString(pythonPath) {
+		return "", fmt.Errorf("PYTHONPATH 无效")
+	}
 	extraVars := str(cfg, "extra_vars")
 	if extraVars == "" {
 		extraVars = "{}"
@@ -131,6 +135,10 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, ansibleBin, "-i", invPath, playbook, "--extra-vars", extraVars)
+	cmd.Env = os.Environ()
+	if pythonPath != "" {
+		cmd.Env = append(cmd.Env, "PYTHONPATH="+pythonPath)
+	}
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
