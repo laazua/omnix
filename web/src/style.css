@@ -163,7 +163,7 @@ pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fon
 .nav-group-title:hover { background: rgba(255,255,255,.07); color: #fff; }
 .nav-group-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .nav-group-name { white-space: nowrap; }
-.nav-arrow { color: #64748b; font-size: 12px; }
+.nav-arrow { color: #94a3b8; font-size: 16px; line-height: 1; width: 16px; text-align: center; flex: 0 0 auto; }
 .nav-single { text-decoration: none; }
 .nav-single.active { background: rgba(20,184,166,.16); color: #5eead4; }
 .nav-items { padding: 4px 0 6px 0; display: none; }
