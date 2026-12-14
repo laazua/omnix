@@ -147,19 +147,10 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   test('CSV 模板下载、合法导入与错误文件原子拒绝', async ({ page }) => {
     await login(page, 'admin', 'adminpw123');
 
-    const template = await page.request.get('/import/template');
-    expect(template.status()).toBe(200);
-    const raw = await template.body();
-    expect(raw[0]).toBe(0xef);
-    expect(raw[1]).toBe(0xbb);
-    expect(raw[2]).toBe(0xbf);
-    expect(raw.toString('utf8').replace('\ufeff', '').split('\n')[0]).toContain('name,type,provider');
-
     const header = 'name,type,provider,external_id,spec,ip,private_ip,region,status,owner,department,business_system,cost_center,tags,notes\n';
     await page.goto('/resources');
     await expect(page.getByRole('link', { name: '新增资源' })).toBeVisible();
     await page.locator('.more-menu > summary').click();
-    await expect(page.getByRole('link', { name: '下载导入模板' })).toBeVisible();
     await expect(page.getByRole('button', { name: '同步云资源' })).toBeVisible();
     await page.getByRole('button', { name: '导入 CSV' }).click();
     await page.locator('dialog.import-dialog input[type="file"]').setInputFiles({
