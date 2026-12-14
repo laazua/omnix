@@ -327,3 +327,33 @@ func MarkReleaseTaskRunning(id int64) (bool, error) {
 func FinishReleaseTask(id int64, status, logText string) error {
 	return UpdateReleaseTaskStatus(id, status, logText, "", domain.Now())
 }
+
+func UpdateReleaseTask(id int64, name, typ string, credentialID, resourceID int64, config map[string]any) error {
+	name = strings.TrimSpace(name)
+	typ = strings.TrimSpace(typ)
+	if name == "" {
+		return &domain.ValidationError{Messages: []string{"缺少必填字段: name"}}
+	}
+	if !domain.Contains(domain.ReleaseTaskTypes, typ) {
+		return &domain.ValidationError{Messages: []string{"type 无效"}}
+	}
+	if credentialID <= 0 {
+		return &domain.ValidationError{Messages: []string{"缺少必填字段: credential_id"}}
+	}
+	b, _ := json.Marshal(config)
+	db, err := Open()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	res, err := db.Exec(`UPDATE release_task SET name=?, type=?, credential_id=?, resource_id=?, config_json=?, updated_at=? WHERE id=? AND status <> 'running'`,
+		name, typ, credentialID, resourceID, string(b), domain.Now(), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("任务不存在或正在执行中")
+	}
+	return nil
+}

@@ -73,6 +73,7 @@ func NewApp(actions []Action, syncer *cloud.Syncer) http.Handler {
 	mux.HandleFunc("GET /api/release/tasks", app.apiReleaseTasks)
 	mux.HandleFunc("POST /api/release/tasks", app.apiReleaseTaskCreate)
 	mux.HandleFunc("GET /api/release/tasks/{id}", app.apiReleaseTaskDetail)
+	mux.HandleFunc("PUT /api/release/tasks/{id}", app.apiReleaseTaskUpdate)
 	mux.HandleFunc("POST /api/release/tasks/{id}/run", app.apiReleaseTaskRun)
 	mux.HandleFunc("GET /api/export", app.exportCSV)
 	mux.HandleFunc("POST /api/import", app.apiImport)

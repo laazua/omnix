@@ -150,6 +150,35 @@ func (a *App) apiReleaseTaskDetail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, t)
 }
 
+func (a *App) apiReleaseTaskUpdate(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.tasks") == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Name         string         `json:"name"`
+		Type         string         `json:"type"`
+		CredentialID int64          `json:"credential_id"`
+		ResourceID   int64          `json:"resource_id"`
+		Config       map[string]any `json:"config"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if in.Config == nil {
+		in.Config = map[string]any{}
+	}
+	if err := store.UpdateReleaseTask(id, in.Name, in.Type, in.CredentialID, in.ResourceID, in.Config); err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (a *App) apiReleaseTaskRun(w http.ResponseWriter, r *http.Request) {
 	if apiRequirePermission(w, r, "release.tasks") == nil {
 		return
