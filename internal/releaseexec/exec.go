@@ -116,8 +116,79 @@ func str(m map[string]any, k string) string {
 }
 
 func inventoryEscape(v string) string {
-	r := strings.NewReplacer(`\\`, `\\\\`, `'`, `\\'`, `"`, `\\"`, ` `, `\\ `, "\t", `\\t`, "\n", `\\n`, "\r", `\\r`)
+	r := strings.NewReplacer(`\`, `\\`, `'`, `\'`, `"`, `\"`, ` `, `\ `, "\t", `\t`, "\n", `\n`, "\r", `\r`)
 	return r.Replace(v)
+}
+
+func splitKeyAndCert(secret string) (string, string) {
+	s := strings.TrimSpace(secret)
+	key := s
+	cert := ""
+	// PEM 格式证书块
+	if strings.Contains(s, "-----BEGIN") && strings.Contains(s, "CERTIFICATE-----") {
+		var keyParts, certParts []string
+		rest := s
+		for {
+			start := strings.Index(rest, "-----BEGIN ")
+			if start < 0 {
+				left := strings.TrimSpace(rest)
+				if left != "" {
+					keyParts = append(keyParts, left)
+				}
+				break
+			}
+			if start > 0 {
+				left := strings.TrimSpace(rest[:start])
+				if left != "" {
+					keyParts = append(keyParts, left)
+				}
+			}
+			endMarkerIdx := strings.Index(rest[start:], "-----END ")
+			if endMarkerIdx < 0 {
+				keyParts = append(keyParts, strings.TrimSpace(rest[start:]))
+				break
+			}
+			endMarkerIdx = start + endMarkerIdx
+			afterEndPrefix := rest[endMarkerIdx+len("-----END "):]
+			closeIdx := strings.Index(afterEndPrefix, "-----")
+			if closeIdx < 0 {
+				keyParts = append(keyParts, strings.TrimSpace(rest[start:]))
+				break
+			}
+			blockEnd := endMarkerIdx + len("-----END ") + closeIdx + len("-----")
+			block := strings.TrimSpace(rest[start:blockEnd])
+			rest = rest[blockEnd:]
+			if strings.Contains(block, "CERTIFICATE-----") {
+				certParts = append(certParts, block)
+			} else {
+				keyParts = append(keyParts, block)
+			}
+		}
+		if len(keyParts) > 0 {
+			key = strings.Join(keyParts, "\n")
+		}
+		if len(certParts) > 0 {
+			cert = strings.Join(certParts, "\n")
+		}
+		return strings.TrimSpace(key), strings.TrimSpace(cert)
+	}
+	// OpenSSH 单行证书格式（ssh-xxx-cert-v01@openssh.com AAAA...）
+	var keyLines, certLines []string
+	for _, line := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" {
+			continue
+		}
+		if strings.Contains(t, "-cert-v01@openssh.com ") || strings.HasPrefix(t, "@cert-authority ") {
+			certLines = append(certLines, t)
+		} else {
+			keyLines = append(keyLines, line)
+		}
+	}
+	if len(certLines) > 0 && len(keyLines) > 0 {
+		return strings.TrimSpace(strings.Join(keyLines, "\n")), strings.TrimSpace(strings.Join(certLines, "\n"))
+	}
+	return s, ""
 }
 
 func runCmd(ctx context.Context, name string, args []string, env []string, sink *logSink) (string, error) {
@@ -236,8 +307,14 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (str
 		authLine = "ansible_password=" + inventoryEscape(secret)
 	case "private_key", "ssh_cert":
 		keyPath := filepath.Join(dir, "id_key")
-		if err := os.WriteFile(keyPath, []byte(strings.TrimSpace(secret)+"\n"), 0600); err != nil {
+		keyContent, certContent := splitKeyAndCert(secret)
+		if err := os.WriteFile(keyPath, []byte(strings.TrimSpace(keyContent)+"\n"), 0600); err != nil {
 			return "", err
+		}
+		if certContent != "" {
+			if err := os.WriteFile(keyPath+"-cert.pub", []byte(strings.TrimSpace(certContent)+"\n"), 0600); err != nil {
+				return "", err
+			}
 		}
 		authLine = fmt.Sprintf("ansible_ssh_private_key_file=%s", keyPath)
 	default:
