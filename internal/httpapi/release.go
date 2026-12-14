@@ -146,8 +146,21 @@ func (a *App) apiReleaseTaskDetail(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "任务不存在")
 		return
 	}
-	// hide credential secrets; config is safe
-	writeJSON(w, http.StatusOK, t)
+	runs, err := store.ListReleaseTaskRuns(id, 0)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if runs == nil {
+		runs = []domain.ReleaseTaskRun{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id": t.ID, "name": t.Name, "type": t.Type, "status": t.Status,
+		"credential_id": t.CredentialID, "resource_id": t.ResourceID, "config": t.Config,
+		"log_text": t.LogText, "created_by": t.CreatedBy, "started_at": t.StartedAt,
+		"finished_at": t.FinishedAt, "created_at": t.CreatedAt, "updated_at": t.UpdatedAt,
+		"runs": runs,
+	})
 }
 
 func (a *App) apiReleaseTaskUpdate(w http.ResponseWriter, r *http.Request) {

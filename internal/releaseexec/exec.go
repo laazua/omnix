@@ -1,10 +1,12 @@
 package releaseexec
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"omnix/internal/domain"
 	"omnix/internal/store"
 	"os"
@@ -12,11 +14,53 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
 var safeName = regexp.MustCompile(`^[a-zA-Z0-9./_~][a-zA-Z0-9._:/~@-]{0,200}$`)
 var safeSimple = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$`)
+
+type logSink struct {
+	taskID int64
+	runID  int64
+	mu     sync.Mutex
+	buf    strings.Builder
+	last   time.Time
+}
+
+func (l *logSink) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, _ = l.buf.Write(p)
+	if time.Since(l.last) >= 1*time.Second || l.buf.Len() >= 4096 {
+		l.flushLocked()
+	}
+	return len(p), nil
+}
+
+func (l *logSink) flushLocked() {
+	if l.buf.Len() == 0 {
+		return
+	}
+	chunk := l.buf.String()
+	l.buf.Reset()
+	l.last = time.Now()
+	_ = store.AppendReleaseTaskRunLog(l.taskID, l.runID, chunk)
+}
+
+func (l *logSink) Flush() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.flushLocked()
+}
+
+func (l *logSink) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	// final text comes from DB; this is fallback
+	return ""
+}
 
 func Run(taskID int64) {
 	task, err := store.GetReleaseTask(taskID)
@@ -28,11 +72,21 @@ func Run(taskID int64) {
 	if err != nil || !ok {
 		return
 	}
-	logText, runErr := runTask(*task)
+	runID, _ := store.CreateReleaseTaskRun(taskID, task.Name, task.CreatedBy)
+	sink := &logSink{taskID: taskID, runID: runID, last: time.Now()}
+	logText, runErr := runTask(*task, sink)
+	sink.Flush()
+	// ensure final log includes captured tail
+	if strings.TrimSpace(logText) == "" {
+		// read back from task
+		if t2, err2 := store.GetReleaseTask(taskID); err2 == nil && t2 != nil {
+			logText = t2.LogText
+		}
+	}
 	status := "success"
 	if runErr != nil {
 		status = "failed"
-		if logText != "" {
+		if logText != "" && !strings.HasSuffix(logText, "\n") {
 			logText += "\n"
 		}
 		logText += "ERROR: " + runErr.Error()
@@ -40,17 +94,17 @@ func Run(taskID int64) {
 	if len(logText) > 256000 {
 		logText = logText[:256000] + "\n...(truncated)"
 	}
-	_ = store.FinishReleaseTask(taskID, status, logText)
+	_ = store.FinishReleaseTaskRun(taskID, runID, status, logText)
 }
 
-func runTask(task domain.ReleaseTask) (string, error) {
+func runTask(task domain.ReleaseTask, sink *logSink) (string, error) {
 	var cfg map[string]any
 	_ = json.Unmarshal([]byte(task.Config), &cfg)
 	switch task.Type {
 	case "ansible_host":
-		return runAnsible(task, cfg)
+		return runAnsible(task, cfg, sink)
 	case "kubernetes":
-		return runKubernetes(task, cfg)
+		return runKubernetes(task, cfg, sink)
 	default:
 		return "", fmt.Errorf("不支持的发布类型")
 	}
@@ -62,11 +116,54 @@ func str(m map[string]any, k string) string {
 }
 
 func inventoryEscape(v string) string {
-	r := strings.NewReplacer(`\\`, `\\\\`, `'`, `\\'`, `"`, `\\"`, ` `, `\\ `, `\t`, `\\t`, `\n`, `\\n`, `\r`, `\\r`)
+	r := strings.NewReplacer(`\\`, `\\\\`, `'`, `\\'`, `"`, `\\"`, ` `, `\\ `, "\t", `\\t`, "\n", `\\n`, "\r", `\\r`)
 	return r.Replace(v)
 }
 
-func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
+func runCmd(ctx context.Context, name string, args []string, env []string, sink *logSink) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	if len(env) > 0 {
+		cmd.Env = env
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return "", err
+	}
+	var all bytes.Buffer
+	mw := io.MultiWriter(&all, sink)
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	var wg sync.WaitGroup
+	copyFn := func(r io.Reader) {
+		defer wg.Done()
+		sc := bufio.NewScanner(r)
+		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+		for sc.Scan() {
+			_, _ = mw.Write(append(sc.Bytes(), '\n'))
+		}
+		if err := sc.Err(); err != nil {
+			// fallback copy
+			_, _ = io.Copy(mw, r)
+		}
+	}
+	wg.Add(2)
+	go copyFn(stdout)
+	go copyFn(stderr)
+	wg.Wait()
+	err = cmd.Wait()
+	out := all.String()
+	if ctx.Err() == context.DeadlineExceeded {
+		return out, fmt.Errorf("执行超时")
+	}
+	return out, err
+}
+
+func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (string, error) {
 	cred, err := store.GetReleaseCredential(task.CredentialID)
 	if err != nil || cred == nil {
 		return "", fmt.Errorf("凭证不存在")
@@ -80,7 +177,6 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 	}
 	resID := task.ResourceID
 	if resID <= 0 {
-		// allow resource_id in config
 		if v, ok := cfg["resource_id"].(float64); ok {
 			resID = int64(v)
 		}
@@ -115,7 +211,6 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 	if extraVars == "" {
 		extraVars = "{}"
 	}
-	// validate json
 	var tmp any
 	if err := json.Unmarshal([]byte(extraVars), &tmp); err != nil {
 		return "", fmt.Errorf("extra_vars 必须是 JSON")
@@ -135,7 +230,6 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 		}
 		authLine = fmt.Sprintf("ansible_ssh_private_key_file=%s", keyPath)
 	} else {
-		// 密码认证：写入临时 inventory（0600，执行后删除）
 		authLine = "ansible_password=" + inventoryEscape(secret)
 	}
 	inventory := fmt.Sprintf("[targets]\n%s ansible_user=%s ansible_port=%d %s ansible_ssh_common_args='-o StrictHostKeyChecking=no'\n", host, cred.Username, cred.Port, authLine)
@@ -146,23 +240,14 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ansibleBin, "-i", invPath, playbook, "--extra-vars", extraVars)
-	cmd.Env = os.Environ()
+	env := os.Environ()
 	if pythonPath != "" {
-		cmd.Env = append(cmd.Env, "PYTHONPATH="+pythonPath)
+		env = append(env, "PYTHONPATH="+pythonPath)
 	}
-	var buf bytes.Buffer
-	cmd.Stdout = &buf
-	cmd.Stderr = &buf
-	err = cmd.Run()
-	out := buf.String()
-	if ctx.Err() == context.DeadlineExceeded {
-		return out, fmt.Errorf("执行超时")
-	}
-	return out, err
+	return runCmd(ctx, ansibleBin, []string{"-i", invPath, playbook, "--extra-vars", extraVars}, env, sink)
 }
 
-func runKubernetes(task domain.ReleaseTask, cfg map[string]any) (string, error) {
+func runKubernetes(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (string, error) {
 	cred, err := store.GetReleaseCredential(task.CredentialID)
 	if err != nil || cred == nil {
 		return "", fmt.Errorf("凭证不存在")
@@ -208,14 +293,5 @@ func runKubernetes(task domain.ReleaseTask, cfg map[string]any) (string, error) 
 	containerArg := fmt.Sprintf("%s=%s", container, imageRef)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, kubectlBin, "--kubeconfig", kubePath, "-n", namespace, "set", "image", target, containerArg)
-	var buf bytes.Buffer
-	cmd.Stdout = &buf
-	cmd.Stderr = &buf
-	err = cmd.Run()
-	out := buf.String()
-	if ctx.Err() == context.DeadlineExceeded {
-		return out, fmt.Errorf("执行超时")
-	}
-	return out, err
+	return runCmd(ctx, kubectlBin, []string{"--kubeconfig", kubePath, "-n", namespace, "set", "image", target, containerArg}, os.Environ(), sink)
 }
