@@ -2,7 +2,7 @@
 
 ## Purpose
 
-基于系统内已配置的云账号，对阿里云/腾讯云/AWS 等多厂商资源执行手动与定时同步，将实例归一化后写入资源台账，并保持本地维护字段不被覆盖。
+基于系统内已配置的云账号，对阿里云/腾讯云/AWS 等多厂商资源执行手动同步，将实例归一化后写入资源台账，并保持本地维护字段不被覆盖。
 
 ## Requirements
 
@@ -28,23 +28,23 @@
 #### Scenario: 停用账号不参与同步
 
 - **WHEN** 云账号被停用
-- **THEN** 手动/定时同步均跳过该账号
+- **THEN** 手动同步跳过该账号
 
-### Requirement: 同步触发与状态
+### Requirement: 手动同步触发与状态
 
-系统 SHALL 提供手动同步入口并支持按间隔自动同步。手动同步接口 MUST 仅允许 admin/ops 触发。
+系统 SHALL 提供手动同步入口，仅允许具备 `resource.manage` 权限码的用户显式触发，并记录最近一次同步状态。系统 MUST NOT 自动执行云资源同步。
 
 #### Scenario: 手动同步
 
-- **WHEN** admin 或 ops 触发同步
+- **WHEN** 具备 `resource.manage` 权限的用户触发同步
 - **THEN** 系统执行一次全量云账号同步并返回汇总（总数/新增/更新/失败）
 
-#### Scenario: 非 staff 禁止同步
+#### Scenario: 无权限用户禁止同步
 
-- **WHEN** requester 触发同步
+- **WHEN** 不具备 `resource.manage` 权限的用户触发同步
 - **THEN** 系统拒绝并返回权限不足
 
-#### Scenario: 定时同步
+#### Scenario: 不自动同步
 
-- **WHEN** `OMNIX_CLOUD_SYNC_INTERVAL_MINUTES`（或兼容旧变量）配置为大于 0 的分钟数
-- **THEN** 系统按该间隔自动执行同步；配置为 0 时不启动定时同步
+- **WHEN** 服务启动并持续运行
+- **THEN** 系统不按任何时间间隔自动执行云资源同步
