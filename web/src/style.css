@@ -231,3 +231,23 @@ pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fon
 .perm-item input[type="checkbox"] { width: 16px !important; height: 16px; margin: 0 !important; padding: 0; display: inline-block !important; flex: 0 0 auto; accent-color: #0f766e; }
 .card .perm-item { display: flex; margin: 0; }
 .card .perm-item input { width: 16px; display: inline-block; margin-top: 0; }
+
+/* header user menu */
+.user-menu { position: relative; }
+.user-menu-btn { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; border: 1px solid var(--line); background: #fff; border-radius: 999px; cursor: pointer; color: var(--fg); font-size: 14px; }
+.user-menu-btn:hover { border-color: #99f6e4; background: #f8fafc; }
+.user-avatar { width: 30px; height: 30px; border-radius: 999px; background: linear-gradient(135deg, #14b8a6 0%, #0f766e 100%); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; flex: 0 0 auto; }
+.user-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.user-caret { color: #94a3b8; font-size: 12px; }
+.user-dropdown { position: absolute; right: 0; top: calc(100% + 10px); z-index: 30; min-width: 180px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg); padding: 6px; }
+.user-dropdown-meta { padding: 10px 10px 12px; border-bottom: 1px solid var(--line-light); margin-bottom: 4px; }
+.user-dropdown-name { font-size: 14px; font-weight: 600; color: var(--fg); }
+.user-dropdown-role { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.user-dropdown-item { display: block; width: 100%; padding: 10px; border-radius: 8px; color: var(--fg); text-decoration: none; font-size: 14px; }
+.user-dropdown-item:hover { background: #f8fafc; }
+.danger-link:hover { background: #fef2f2; color: #dc2626; }
+@media (max-width: 900px) {
+  .user-name { display: none; }
+  .user-menu-btn { padding: 4px; }
+  .user-caret { display: none; }
+}
