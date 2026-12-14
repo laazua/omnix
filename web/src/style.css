@@ -213,3 +213,21 @@ pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fon
   .app-header { padding: 0 16px; }
   .header-right .who { display: none; }
 }
+
+/* permission / role picker */
+.collapse-picker { border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; overflow: hidden; }
+.collapse-picker-head { width: 100%; padding: 12px 14px; border: none; background: #f8fafc; color: var(--fg); display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; font-size: 14px; font-weight: 500; text-align: left; }
+.collapse-picker-head:hover { background: #f1f5f9; }
+.collapse-picker-body { padding: 12px; border-top: 1px solid var(--line); background: #fff; }
+.perm-groups { display: grid; gap: 10px; }
+.perm-group { border: 1px solid var(--line-light); border-radius: 8px; overflow: hidden; background: #fff; }
+.perm-group-head { width: 100%; padding: 10px 12px; border: none; background: #fbfcfd; color: var(--fg); display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; font-size: 14px; text-align: left; }
+.perm-group-head:hover { background: #f8fafc; }
+.perm-group-title { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
+.perm-arrow { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; color: #64748b; font-size: 14px; transition: transform .15s ease; flex: 0 0 auto; }
+.perm-arrow.open { transform: rotate(90deg); }
+.perm-group-body { padding: 10px 12px 12px 38px; border-top: 1px solid var(--line-light); display: grid; gap: 8px; background: #fff; }
+.perm-item { display: flex !important; align-items: center; gap: 8px; margin: 0 !important; font-size: 14px; color: var(--fg); font-weight: 400 !important; cursor: pointer; }
+.perm-item input[type="checkbox"] { width: 16px !important; height: 16px; margin: 0 !important; padding: 0; display: inline-block !important; flex: 0 0 auto; accent-color: #0f766e; }
+.card .perm-item { display: flex; margin: 0; }
+.card .perm-item input { width: 16px; display: inline-block; margin-top: 0; }

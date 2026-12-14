@@ -11,3 +11,6 @@ e2e/test-results/
 .env
 .sandbox-cloud/
 cloud-sandbox.db
+
+omnix.db-shm
+omnix.db-wal
