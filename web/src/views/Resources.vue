@@ -102,7 +102,6 @@ watch(() => route.fullPath, load)
           <summary class="btn ghost">更多</summary>
           <div class="more-items">
             <button type="button" @click="openImport">导入 CSV</button>
-            <a :href="api.importTemplateUrl()">下载导入模板</a>
             <button type="button" @click="doSync">同步云资源</button>
           </div>
         </details>
@@ -179,7 +178,7 @@ watch(() => route.fullPath, load)
 
   <dialog ref="importDialog" class="import-dialog">
     <h2>导入 CSV</h2>
-    <p class="muted">先通过“更多 → 下载导入模板”获取格式，再选择 CSV 文件导入；文件有误时不会写入任何数据。</p>
+    <p class="muted">选择合法列头的 CSV 文件导入；文件有误时不会写入任何数据。</p>
     <form ref="importForm" class="import-form" @submit.prevent="doImport">
       <input type="file" name="file" accept=".csv" @change="(e:any)=>file=e.target.files[0]">
       <div class="dialog-actions">

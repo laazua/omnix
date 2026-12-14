@@ -331,27 +331,6 @@ func TestSearchAndCombinationFilter(t *testing.T) {
 	}
 }
 
-func TestTemplateColumns(t *testing.T) {
-	env := newTestEnv(t)
-	env.mustLogin("admin", "adminpw")
-	resp, body := env.get("/import/template")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status=%d", resp.StatusCode)
-	}
-	raw := []byte(body)
-	if !bytes.HasPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) {
-		t.Fatal("missing UTF-8 BOM")
-	}
-	reader := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})))
-	records, err := reader.ReadAll()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(records[0], ",") != strings.Join(domain.Columns, ",") {
-		t.Fatalf("header = %v", records[0])
-	}
-}
-
 func TestImportValidAndAtomic(t *testing.T) {
 	env := newTestEnv(t)
 	env.mustLogin("admin", "adminpw")

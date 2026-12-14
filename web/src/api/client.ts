@@ -33,7 +33,6 @@ export const api = {
   runAction: (id: any, actionID: string) => req(`/api/resources/${id}/actions/${actionID}`, { method: 'POST' }),
   syncAliyun: () => req('/api/sync/aliyun-ecs', { method: 'POST' }),
   exportUrl: (q: string) => '/api/export' + q,
-  importTemplateUrl: () => '/api/import/template',
   importCSV: async (file: File) => {
     const fd = new FormData(); fd.append('file', file)
     const headers: Record<string, string> = {}

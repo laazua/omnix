@@ -67,10 +67,8 @@ func NewApp(actions []Action, syncer *cloud.Syncer) http.Handler {
 	mux.HandleFunc("PUT /api/cloud-accounts/{id}", app.apiCloudAccountUpdate)
 	mux.HandleFunc("DELETE /api/cloud-accounts/{id}", app.apiCloudAccountDelete)
 	mux.HandleFunc("GET /api/export", app.exportCSV)
-	mux.HandleFunc("GET /api/import/template", app.importTemplate)
 	mux.HandleFunc("POST /api/import", app.apiImport)
-	// 兼容下载/上传路径（E2E/外部调用）
-	mux.HandleFunc("GET /import/template", app.importTemplate)
+	// 兼容上传路径（E2E/外部调用）
 	mux.HandleFunc("POST /import", app.importUpload)
 	mux.HandleFunc("GET /export", app.exportCSV)
 	mux.HandleFunc("POST /action-callbacks/{id}", app.actionCallback)
@@ -165,24 +163,6 @@ func (a *App) actionCallback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte("ok"))
-}
-
-func (a *App) importTemplate(w http.ResponseWriter, r *http.Request) {
-	if u := currentUser(r); u == nil || !userHas(u, "resource.manage") {
-		http.Error(w, "权限不足", http.StatusForbidden)
-		return
-	}
-	var buf bytes.Buffer
-	writer := csv.NewWriter(&buf)
-	writer.Write(domain.Columns)
-	writer.Write([]string{
-		"srv-example", "物理服务器", "IDC", "", "", "2C4G", "10.0.0.1", "",
-		"北京", "在用", "张三", "基础设施", "订单系统", "CC-01",
-		"2026-01-01", "2027-01-01", "年付", "12000", "CNY", "",
-		"web;prod", "示例行，导入前可删除",
-	})
-	writer.Flush()
-	csvDownload(w, buf.String(), "resource-template.csv")
 }
 
 func (a *App) importUpload(w http.ResponseWriter, r *http.Request) {
