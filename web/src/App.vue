@@ -22,13 +22,13 @@ function closeUserMenu(e: MouseEvent) {
   const t = e.target as HTMLElement
   if (!t.closest('.user-menu')) userMenuOpen.value = false
 }
-const openGroups = ref<Record<string, boolean>>({ '首页': true, '系统管理': false, '资源管理': false, '流水线管理': false, 'AI助手': false })
+const openGroups = ref<Record<string, boolean>>({ '首页': true, '系统管理': false, '资源管理': false, '发版管理': false, 'AI助手': false })
 function toggleGroup(name: string) {
   const next = !openGroups.value[name]
   for (const k of Object.keys(openGroups.value)) openGroups.value[k] = false
   openGroups.value[name] = next
 }
-function isOpen(name: string) { return openGroups.value[name] !== false }
+function isOpen(name: string) { return openGroups.value[name] === true }
 async function doLogout(){ await auth.logout(); router.push('/login') }
 
 type Item = { label: string; to: string; icon: string; permission: string }
