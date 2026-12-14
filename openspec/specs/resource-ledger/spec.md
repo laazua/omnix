@@ -98,13 +98,13 @@
 - **WHEN** 用户点击某条资源
 - **THEN** 系统展示该资源的全部字段（含生命周期与成本字段）和操作日志
 
-### Requirement: CSV 批量导入与导出
+### Requirement: CSV 批量导入
 
-系统 SHALL 支持通过 CSV 批量导入资源，并在导入前逐行校验；系统 SHALL 支持将当前筛选结果导出为 CSV，并 SHALL 提供可下载的导入模板。模板与导入导出 SHALL 包含生命周期/成本字段以及 `provider`、`external_id`、`cloud_account_id` 分类列。
+系统 SHALL 支持通过 CSV 批量导入资源，并在导入前逐行校验。导入 SHALL 支持生命周期/成本字段以及 `provider`、`external_id`、`cloud_account_id` 分类列。
 
 #### Scenario: 导入合法文件
 
-- **WHEN** 用户上传列名与模板一致、每行数据合法的 CSV
+- **WHEN** 用户上传列名合法、每行数据完整的 CSV
 - **THEN** 系统一次性导入全部行，并报告成功行数
 
 #### Scenario: 导入含错误行
@@ -112,15 +112,14 @@
 - **WHEN** 上传的 CSV 存在云资源身份重复、缺失必填字段或字段格式非法的行
 - **THEN** 系统不导入任何行，并逐行列出错误原因和行号
 
+### Requirement: CSV 导出
+
+系统 SHALL 支持将当前筛选结果导出为 CSV，导出内容 SHALL 包含生命周期/成本字段以及 `provider`、`external_id`、`cloud_account_id` 分类列。
+
 #### Scenario: 导出筛选结果
 
 - **WHEN** 用户在已应用筛选的列表页点击导出
 - **THEN** 系统下载包含当前筛选结果的 CSV 文件，且包含新增字段列
-
-#### Scenario: 下载导入模板
-
-- **WHEN** 用户请求导入模板
-- **THEN** 系统返回包含全部支持列（含生命周期/成本/分类列）及一行示例数据的 CSV
 
 ### Requirement: 操作日志
 
