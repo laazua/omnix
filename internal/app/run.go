@@ -31,6 +31,10 @@ func Run() error {
 		return err
 	}
 	syncer := cloud.NewSyncer()
+	if cloud.SandboxModeEnabled() {
+		syncer = cloud.NewSyncerWithRegistry(cloud.NewSandboxProviderRegistry())
+		log.Printf("Omnix cloud sandbox mode enabled")
+	}
 	notify.StartScheduler()
 	return http.ListenAndServe(addr, httpapi.NewApp(actions, syncer))
 }
