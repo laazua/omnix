@@ -147,3 +147,27 @@
 
 - **WHEN** 用户具备 `resource.manage` 权限但不具备 `resource.cloud_accounts` 权限
 - **THEN** 页面仍可发起同步，默认按全部启用账号执行
+
+### Requirement: 发版管理页面
+
+系统 SHALL 提供发版管理前端页面，替换现有占位页，并按权限展示认证管理、发布任务、日志管理。
+
+#### Scenario: 发布任务页面
+
+- **WHEN** 具备 `release.tasks` 权限的用户进入发布任务页面
+- **THEN** 页面可创建、查看并触发 Ansible 主机或 Kubernetes 发布任务
+
+#### Scenario: 认证管理页面
+
+- **WHEN** 具备 `release.auth` 权限的用户进入认证管理页面
+- **THEN** 页面可管理 SSH/Kubernetes 发布凭证，敏感信息不回显明文
+
+#### Scenario: 日志管理页面
+
+- **WHEN** 具备 `release.logs` 权限的用户进入日志管理页面
+- **THEN** 页面可查看发布任务执行日志与状态
+
+#### Scenario: 无权限隐藏入口
+
+- **WHEN** 用户不具备对应 release 权限
+- **THEN** 菜单不显示对应页面入口，直访被拒绝
