@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SANDBOX="$ROOT/.sandbox-cloud"
 PORT="${OMNIX_SANDBOX_PORT:-8792}"
-ADDR="127.0.0.1:$PORT"
-BASE="http://$ADDR"
+ADDR="0.0.0.0:$PORT"
+BASE="http://127.0.0.1:$PORT"
 
 mkdir -p "$SANDBOX"
 cp -r "$ROOT/web/dist" "$SANDBOX/web"

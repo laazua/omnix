@@ -22,7 +22,7 @@ make build
 make sandbox
 ```
 
-- 地址：`http://127.0.0.1:8792`（可用 `OMNIX_SANDBOX_PORT` 覆盖）
+- 地址：`http://0.0.0.0:8792`（可用 `OMNIX_SANDBOX_PORT` 覆盖；本机访问 `http://127.0.0.1:8792`）
 - 账号：`admin / admin123`
 - 数据目录：`.sandbox-cloud/`（独立 DB，不影响现有数据）
 - 启动后会预置三家云账号并执行一次全量同步，可在资源台账中按账号再次手动同步
