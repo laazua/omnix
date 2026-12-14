@@ -3,6 +3,7 @@ package cloud
 import (
 	"context"
 	"fmt"
+	"omnix/internal/domain"
 	"omnix/internal/store"
 	"strings"
 	"sync"
@@ -164,6 +165,10 @@ func NewSyncer() *Syncer {
 }
 
 func (s *Syncer) Sync(source string) (SyncSummary, error) {
+	return s.SyncAccount(source, 0)
+}
+
+func (s *Syncer) SyncAccount(source string, cloudAccountID int64) (SyncSummary, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if source == "" {
@@ -179,11 +184,35 @@ func (s *Syncer) Sync(source string) (SyncSummary, error) {
 		s.last, s.hasLast = st, true
 		return SyncSummary{}, err
 	}
-	var sum SyncSummary
+	var targets []domain.CloudAccount
 	for _, acc := range accounts {
-		if !acc.Enabled {
+		if cloudAccountID > 0 {
+			if acc.ID == cloudAccountID {
+				targets = append(targets, acc)
+				break
+			}
 			continue
 		}
+		if acc.Enabled {
+			targets = append(targets, acc)
+		}
+	}
+	if cloudAccountID > 0 {
+		if len(targets) == 0 {
+			err := fmt.Errorf("云账号不存在")
+			st := SyncStatus{At: time.Now(), OK: false, Message: err.Error(), Source: source}
+			s.last, s.hasLast = st, true
+			return SyncSummary{}, err
+		}
+		if !targets[0].Enabled {
+			err := fmt.Errorf("云账号已停用")
+			st := SyncStatus{At: time.Now(), OK: false, Message: err.Error(), Source: source}
+			s.last, s.hasLast = st, true
+			return SyncSummary{}, err
+		}
+	}
+	var sum SyncSummary
+	for _, acc := range targets {
 		items, errs := DiscoverAccountInstances(context.Background(), reg, acc)
 		for _, e := range errs {
 			sum.Failed++

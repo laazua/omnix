@@ -170,6 +170,11 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await expect(page.getByRole('link', { name: '新增资源' })).toBeVisible();
     await page.locator('.more-menu > summary').click();
     await expect(page.getByRole('button', { name: '同步云资源' })).toBeVisible();
+    await page.getByRole('button', { name: '同步云资源' }).click();
+    await expect(page.getByRole('heading', { name: '同步云资源' })).toBeVisible();
+    await expect(page.locator('dialog.import-dialog select')).toContainText('全部启用账号');
+    await page.getByRole('button', { name: '取消' }).click();
+    await page.locator('.more-menu > summary').click();
     await page.getByRole('button', { name: '导入 CSV' }).click();
     await page.locator('dialog.import-dialog input[type="file"]').setInputFiles({
       name: 'ok.csv', mimeType: 'text/csv',

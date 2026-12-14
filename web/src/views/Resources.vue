@@ -19,6 +19,10 @@ const file = ref<File|null>(null)
 const moreMenu = ref<HTMLDetailsElement|null>(null)
 const importDialog = ref<HTMLDialogElement|null>(null)
 const importForm = ref<HTMLFormElement|null>(null)
+const syncDialog = ref<HTMLDialogElement|null>(null)
+const cloudAccounts = ref<any[]>([])
+const syncAccountID = ref<number>(0)
+const syncLoading = ref(false)
 
 async function load(){
   q.value = String(route.query.q||''); type.value = String(route.query.type||'')
@@ -41,11 +45,27 @@ function applyFilters(){
   router.push({ path:'/resources', query })
 }
 function closeMoreMenu(){ if(moreMenu.value) moreMenu.value.open = false }
-async function doSync(){
+async function openSync(){
   closeMoreMenu()
   pageError.value=''; flash.value=''
-  try { const d = await api.syncAliyun(); flash.value=d.message; await load() }
+  syncAccountID.value = 0
+  if (auth.can('resource.cloud_accounts')) {
+    try { const d = await api.cloudAccounts(); cloudAccounts.value = (d.items || []).filter((a:any)=>a.enabled) }
+    catch { cloudAccounts.value = [] }
+  } else {
+    cloudAccounts.value = []
+  }
+  syncDialog.value?.showModal()
+}
+function closeSync(){ syncDialog.value?.close() }
+async function doSync(){
+  pageError.value=''; flash.value=''; syncLoading.value=true
+  try {
+    const d = await api.syncAliyun(syncAccountID.value || undefined)
+    flash.value=d.message; closeSync(); await load()
+  }
   catch(e:any){ pageError.value=e.message }
+  finally { syncLoading.value=false }
 }
 const importWarnings = ref<string[]>([])
 function openImport(){
@@ -102,7 +122,7 @@ watch(() => route.fullPath, load)
           <summary class="btn ghost">更多</summary>
           <div class="more-items">
             <button type="button" @click="openImport">导入 CSV</button>
-            <button type="button" @click="doSync">同步云资源</button>
+            <button type="button" @click="openSync">同步云资源</button>
           </div>
         </details>
       </template>
@@ -191,5 +211,22 @@ watch(() => route.fullPath, load)
       <thead><tr><th>行</th><th>名称</th><th>错误</th></tr></thead>
       <tbody><tr v-for="e in importErrors" :key="e.row"><td>{{e.row}}</td><td>{{e.name}}</td><td>{{(e.errors||[]).join('；')}}</td></tr></tbody>
     </table>
+  </dialog>
+
+  <dialog ref="syncDialog" class="import-dialog">
+    <h2>同步云资源</h2>
+    <p class="muted">选择要同步的云账号；不选择时同步全部启用账号。</p>
+    <form class="import-form" @submit.prevent="doSync">
+      <label>云账号
+        <select v-model.number="syncAccountID">
+          <option :value="0">全部启用账号</option>
+          <option v-for="a in cloudAccounts" :key="a.id" :value="a.id">{{ a.name }} ({{ a.provider }})</option>
+        </select>
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" :disabled="syncLoading">{{ syncLoading ? '同步中...' : '开始同步' }}</button>
+        <button type="button" class="btn ghost" @click="closeSync">取消</button>
+      </div>
+    </form>
   </dialog>
 </template>
