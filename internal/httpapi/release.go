@@ -1,0 +1,185 @@
+package httpapi
+
+import (
+	"net/http"
+	"omnix/internal/domain"
+	"omnix/internal/releaseexec"
+	"omnix/internal/store"
+	"strings"
+)
+
+func (a *App) apiReleaseCredentials(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.auth") == nil {
+		return
+	}
+	items, err := store.ListReleaseCredentials()
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if items == nil {
+		items = []domain.ReleaseCredential{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *App) apiReleaseCredentialCreate(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.auth") == nil {
+		return
+	}
+	var in struct {
+		Name     string `json:"name"`
+		Type     string `json:"type"`
+		Username string `json:"username"`
+		Port     int    `json:"port"`
+		Secret   string `json:"secret"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	id, err := store.CreateReleaseCredential(in.Name, in.Type, in.Username, in.Port, in.Secret, "{}")
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+}
+
+func (a *App) apiReleaseCredentialUpdate(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.auth") == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Name     string `json:"name"`
+		Type     string `json:"type"`
+		Username string `json:"username"`
+		Port     int    `json:"port"`
+		Secret   string `json:"secret"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if err := store.UpdateReleaseCredential(id, in.Name, in.Type, in.Username, in.Port, in.Secret, "{}"); err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (a *App) apiReleaseCredentialDelete(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.auth") == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	if err := store.DeleteReleaseCredential(id); err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (a *App) apiReleaseTasks(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.tasks") == nil {
+		return
+	}
+	items, err := store.ListReleaseTasks()
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if items == nil {
+		items = []domain.ReleaseTask{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *App) apiReleaseTaskCreate(w http.ResponseWriter, r *http.Request) {
+	u := apiRequirePermission(w, r, "release.tasks")
+	if u == nil {
+		return
+	}
+	var in struct {
+		Name         string         `json:"name"`
+		Type         string         `json:"type"`
+		CredentialID int64          `json:"credential_id"`
+		ResourceID   int64          `json:"resource_id"`
+		Config       map[string]any `json:"config"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if in.Config == nil {
+		in.Config = map[string]any{}
+	}
+	id, err := store.CreateReleaseTask(in.Name, in.Type, in.CredentialID, in.ResourceID, in.Config, u.Username)
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+}
+
+func (a *App) apiReleaseTaskDetail(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.tasks") == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	t, err := store.GetReleaseTask(id)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if t == nil {
+		writeAPIError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	// hide credential secrets; config is safe
+	writeJSON(w, http.StatusOK, t)
+}
+
+func (a *App) apiReleaseTaskRun(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.tasks") == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	t, err := store.GetReleaseTask(id)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if t == nil {
+		writeAPIError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	// basic validation before async run
+	if strings.TrimSpace(t.Name) == "" {
+		writeAPIError(w, http.StatusBadRequest, "任务无效")
+		return
+	}
+	go releaseexec.Run(id)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "任务已开始执行"})
+}
+
+func writeStoreErr(w http.ResponseWriter, err error) {
+	if ve, ok := err.(*domain.ValidationError); ok {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": strings.Join(ve.Messages, "；"), "errors": ve.Messages})
+		return
+	}
+	writeAPIError(w, http.StatusBadRequest, err.Error())
+}

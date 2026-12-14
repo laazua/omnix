@@ -151,6 +151,9 @@ func InitDB() error {
 	if err := MigrateNotificationSent(db); err != nil {
 		return err
 	}
+	if err := MigrateRelease(db); err != nil {
+		return err
+	}
 	return MigrateRBAC(db)
 }
 

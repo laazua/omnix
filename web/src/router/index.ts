@@ -31,9 +31,9 @@ const routes = [
   { path: '/cloud-accounts', component: CloudAccounts, meta: { title: '云账号', permission: 'resource.cloud_accounts' } },
   { path: '/roles', component: Roles, meta: { title: '角色管理', permission: 'system.roles' } },
   { path: '/permissions', component: Permissions, meta: { title: '权限管理', permission: 'system.permissions' } },
-  { path: '/pipelines', component: Placeholder, props: { title: '发布任务', desc: '发版/发布任务功能规划中，即将上线。' }, meta: { title: '发布任务', permission: 'release.tasks' } },
-  { path: '/pipeline-logs', component: Placeholder, props: { title: '日志管理', desc: '发版日志管理功能规划中，即将上线。' }, meta: { title: '日志管理', permission: 'release.logs' } },
-  { path: '/pipeline-auth', component: Placeholder, props: { title: '认证管理', desc: '发版认证管理功能规划中，即将上线。' }, meta: { title: '认证管理', permission: 'release.auth' } },
+  { path: '/pipelines', component: () => import('../views/ReleaseTasks.vue'), meta: { title: '发布任务', permission: 'release.tasks' } },
+  { path: '/pipeline-logs', component: () => import('../views/ReleaseLogs.vue'), meta: { title: '日志管理', permission: 'release.logs' } },
+  { path: '/pipeline-auth', component: () => import('../views/ReleaseAuth.vue'), meta: { title: '认证管理', permission: 'release.auth' } },
   { path: '/assistant', component: Placeholder, props: { title: 'AI助手', desc: 'AI助手功能规划中，即将上线。' }, meta: { title: 'AI助手', permission: 'assistant' } },
 ]
 
