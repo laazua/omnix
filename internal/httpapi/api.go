@@ -412,7 +412,16 @@ func (a *App) apiSyncAliyun(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "同步未配置")
 		return
 	}
-	sum, err := a.syncer.Sync("manual")
+	var in struct {
+		CloudAccountID int64 `json:"cloud_account_id"`
+	}
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := readJSON(r, &in); err != nil && !errors.Is(err, io.EOF) {
+			writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+			return
+		}
+	}
+	sum, err := a.syncer.SyncAccount("manual", in.CloudAccountID)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return

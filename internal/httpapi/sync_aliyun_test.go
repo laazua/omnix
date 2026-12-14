@@ -169,3 +169,72 @@ func TestSyncCloudHandler(t *testing.T) {
 		t.Fatalf("status=%d", resp3.StatusCode)
 	}
 }
+
+func TestSyncCloudSelectedAccount(t *testing.T) {
+	setupSyncTestDB(t)
+	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
+	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
+	acc1, err := store.CreateCloudAccount("a1", "aliyun", "AK1", "SK1", []string{"cn-hz"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc2, err := store.CreateCloudAccount("a2", "aliyun", "AK2", "SK2", []string{"cn-sh"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := cloud.NewProviderRegistry(fakeProvider{name: "aliyun", items: []cloud.CloudInstance{
+		{ExternalID: "i-a1", Name: "one", Region: "cn-hz", Status: "在用"},
+	}})
+	syncer := cloud.NewSyncerWithRegistry(reg)
+
+	sum, err := syncer.SyncAccount("manual", acc1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Created != 1 {
+		t.Fatalf("sum=%+v", sum)
+	}
+	if r, _ := store.FindResourceByAccountExternal(acc1, "i-a1"); r == nil {
+		t.Fatal("acc1 resource missing")
+	}
+	// acc2 不应被同步出记录（同一 fake provider 会返回同一条实例，但我们只同步 acc1）
+	if r, _ := store.FindResourceByAccountExternal(acc2, "i-a1"); r != nil {
+		t.Fatalf("acc2 should not be synced: %+v", r)
+	}
+
+	_, err = syncer.SyncAccount("manual", 99999)
+	if err == nil || !strings.Contains(err.Error(), "不存在") {
+		t.Fatalf("err=%v", err)
+	}
+
+	if _, err := store.UpdateCloudAccount(acc2, "a2", "aliyun", "AK2", "", []string{"cn-sh"}, false); err != nil {
+		t.Fatal(err)
+	}
+	_, err = syncer.SyncAccount("manual", acc2)
+	if err == nil || !strings.Contains(err.Error(), "停用") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestSyncCloudHandlerSelectedAccount(t *testing.T) {
+	env := newSyncTestEnv(t, cloud.NewSyncerWithRegistry(cloud.NewProviderRegistry(fakeProvider{name: "aliyun", items: []cloud.CloudInstance{{ExternalID: "i-sel", Name: "sel", Region: "cn", Status: "在用"}}})))
+	env.mustLogin("admin", "adminpw")
+	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
+	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
+	accID, err := store.CreateCloudAccount("a1", "aliyun", "AK", "SK", []string{"cn-hz"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body := env.postJSON("/api/sync/aliyun-ecs", map[string]any{"cloud_account_id": accID})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "新增 1") {
+		t.Fatalf("body=%s", body)
+	}
+
+	resp2, body2 := env.postJSON("/api/sync/aliyun-ecs", map[string]any{"cloud_account_id": 99999})
+	if resp2.StatusCode != http.StatusBadRequest || !strings.Contains(body2, "不存在") {
+		t.Fatalf("status=%d body=%s", resp2.StatusCode, body2)
+	}
+}
