@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-var safeName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,200}$`)
+var safeName = regexp.MustCompile(`^[a-zA-Z0-9./_~][a-zA-Z0-9._:/~@-]{0,200}$`)
 var safeSimple = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$`)
 
 func Run(taskID int64) {
