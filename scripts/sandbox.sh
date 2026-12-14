@@ -40,7 +40,8 @@ fi
 cd "$SANDBOX"
 ./omnix >"$SANDBOX/omnix.log" 2>&1 &
 PID=$!
-trap 'kill $PID 2>/dev/null || true' EXIT INT TERM
+trap 'kill $PID 2>/dev/null || true' EXIT
+trap 'kill $PID 2>/dev/null || true; exit 0' INT TERM
 
 for i in $(seq 1 80); do
   curl -fsS "$BASE/login" >/dev/null 2>&1 && break
@@ -72,4 +73,4 @@ echo "账号: admin / admin123"
 echo "模式: OMNIX_CLOUD_MODE=sandbox (阿里云/腾讯云/AWS mock 同步)"
 echo "日志: $SANDBOX/omnix.log"
 echo "按 Ctrl+C 停止"
-wait $PID
+wait $PID || exit 0

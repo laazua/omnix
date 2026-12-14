@@ -20,7 +20,8 @@ dev:
 	@$(GO) run ./cmd/omnix & \
 	pid=$$!; \
 	trap 'kill $$pid 2>/dev/null' EXIT INT TERM; \
-	cd web && $(NPM) run dev -- --host 0.0.0.0
+	cd web && $(NPM) run dev -- --host 0.0.0.0; \
+	code=$$?; [ $$code -eq 0 ] || [ $$code -eq 130 ] || [ $$code -eq 143 ] && exit 0; exit $$code
 
 fmt:
 	test -z "$$(gofmt -l .)"
@@ -47,7 +48,7 @@ e2e: web
 	cd e2e && (test -d node_modules || $(NPM) ci) && $(NPM) test
 
 cloud-sandbox:
-	go run ./cmd/cloud-sandbox
+	@$(GO) run ./cmd/cloud-sandbox; code=$$?; [ $$code -eq 0 ] || [ $$code -eq 130 ] || [ $$code -eq 143 ] && exit 0; exit $$code
 
 clean:
 	rm -f $(BIN)
