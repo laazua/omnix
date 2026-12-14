@@ -2,7 +2,7 @@ BIN ?= omnix
 GO ?= go
 NPM ?= npm
 
-.PHONY: all build dev web backend fmt vet test race bench fuzz e2e clean help
+.PHONY: all build dev web backend fmt vet test race bench fuzz e2e sandbox clean help
 .NOTPARALLEL:
 
 all: build
@@ -46,6 +46,9 @@ fuzz:
 e2e: web
 	cd e2e && (test -d node_modules || $(NPM) ci) && $(NPM) test
 
+sandbox: web
+	bash scripts/sandbox.sh
+
 clean:
 	rm -f $(BIN)
 	rm -rf web/dist
@@ -62,4 +65,5 @@ help:
 	@echo "bench    go benchmark ./internal/app"
 	@echo "fuzz     go fuzz smoke ./internal/app"
 	@echo "e2e      Playwright 端到端测试（需已安装 Chromium）"
+	@echo "sandbox  启动本地三云沙盒（mock 阿里云/腾讯云/AWS）"
 	@echo "clean    删除 $(BIN) 与 web/dist"
