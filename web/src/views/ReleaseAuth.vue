@@ -17,14 +17,14 @@ function startEdit(c:any){ editing.value=c; form.value={name:c.name,type:c.type,
 function secretLabel(){
   if(form.value.type==='kubernetes') return 'kubeconfig（敏感）'
   if(form.value.auth_type==='password') return '密码（敏感）'
-  if(form.value.auth_type==='ssh_cert') return '私钥/证书内容（敏感）'
+  if(form.value.auth_type==='ssh_cert') return '私钥+CA证书（敏感）'
   return '私钥（敏感）'
 }
 function secretPlaceholder(){
   if(editing.value) return '留空则不修改'
   if(form.value.type==='kubernetes') return '粘贴 kubeconfig 内容'
   if(form.value.auth_type==='password') return '输入 SSH 密码'
-  if(form.value.auth_type==='ssh_cert') return '粘贴 CA 签名对应的私钥内容'
+  if(form.value.auth_type==='ssh_cert') return '粘贴私钥，并附上CA签名证书内容（id_xxx-cert.pub）'
   return '粘贴私钥内容（含 BEGIN ... PRIVATE KEY）'
 }
 function authTypeText(c:any){
