@@ -30,14 +30,24 @@
 - **WHEN** 云账号被停用
 - **THEN** 手动同步跳过该账号
 
-### Requirement: 手动同步触发与状态
+### Requirement: 手动同步支持选择云账号
 
-系统 SHALL 提供手动同步入口，仅允许具备 `resource.manage` 权限码的用户显式触发，并记录最近一次同步状态。系统 MUST NOT 自动执行云资源同步。
+系统 SHALL 提供手动同步入口，仅允许具备 `resource.manage` 权限码的用户显式触发，并记录最近一次同步状态。系统 MUST NOT 自动执行云资源同步。手动同步 MAY 指定单个云账号；指定时仅同步该账号，未指定时同步所有启用云账号。
 
-#### Scenario: 手动同步
+#### Scenario: 手动同步全部启用账号
 
-- **WHEN** 具备 `resource.manage` 权限的用户触发同步
+- **WHEN** 具备 `resource.manage` 权限的用户触发同步且未指定云账号
 - **THEN** 系统执行一次全量云账号同步并返回汇总（总数/新增/更新/失败）
+
+#### Scenario: 手动同步指定云账号
+
+- **WHEN** 具备 `resource.manage` 权限的用户触发同步并指定一个云账号
+- **THEN** 系统仅同步该云账号下的资源并返回汇总（总数/新增/更新/失败）
+
+#### Scenario: 指定不存在或停用账号
+
+- **WHEN** 用户指定的云账号不存在或已停用
+- **THEN** 系统拒绝同步并返回可理解错误
 
 #### Scenario: 无权限用户禁止同步
 
@@ -48,3 +58,31 @@
 
 - **WHEN** 服务启动并持续运行
 - **THEN** 系统不按任何时间间隔自动执行云资源同步
+
+### Requirement: 沙盒模式复用同步语义
+
+系统 SHALL 在沙盒模式下复用现有手动同步语义，包括权限校验、指定账号同步、停用账号跳过和最近同步状态展示。
+
+#### Scenario: 沙盒模式下全量同步
+
+- **WHEN** 用户在沙盒模式下触发未指定账号的手动同步
+- **THEN** 系统同步所有启用云账号的 mock 实例并返回汇总
+
+#### Scenario: 沙盒模式下停用账号跳过
+
+- **WHEN** 沙盒模式中某云账号被停用
+- **THEN** 手动全量同步跳过该账号，指定该账号同步时返回可理解错误
+
+### Requirement: endpoint 云账号同步
+
+系统 SHALL 在云账号配置 endpoint 时，通过 endpoint 拉取实例数据；未配置 endpoint 时保持原真实 provider 行为。
+
+#### Scenario: 通过沙盒 endpoint 同步
+
+- **WHEN** 用户同步配置了 endpoint 的云账号
+- **THEN** 系统从 endpoint 拉取该 provider/region 的实例并按现有 upsert 规则写入资源台账
+
+#### Scenario: 未配置 endpoint 保持真实同步
+
+- **WHEN** 用户同步未配置 endpoint 的云账号
+- **THEN** 系统按原有真实云 provider 执行同步
