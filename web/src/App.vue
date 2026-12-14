@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { auth } from './store/auth'
 import Icon from './components/Icon.vue'
@@ -8,6 +8,14 @@ const route = useRoute()
 const router = useRouter()
 const collapsed = ref(localStorage.getItem('omnix_sidebar') === '1')
 function toggle() { collapsed.value = !collapsed.value; localStorage.setItem('omnix_sidebar', collapsed.value ? '1' : '0') }
+const isFullscreen = ref(false)
+function syncFullscreen() { isFullscreen.value = !!document.fullscreenElement }
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  } catch { /* 浏览器拒绝时保持当前状态 */ }
+}
 const openGroups = ref<Record<string, boolean>>({ '首页': true, '系统管理': false, '资源管理': false, '流水线管理': false, 'AI助手': false })
 function toggleGroup(name: string) {
   const next = !openGroups.value[name]
@@ -55,6 +63,8 @@ function active(to: string) {
 const title = computed(() => (route.meta.title as string) || 'Omnix 运维管理平台')
 const roleLabels: Record<string, string> = { admin: '管理员', ops: '运维', requester: '申请人' }
 const roleText = computed(() => (auth.user?.roles || [auth.user?.role || '']).filter(Boolean).map((r) => roleLabels[r] || r).join(' / '))
+onMounted(() => { syncFullscreen(); document.addEventListener('fullscreenchange', syncFullscreen) })
+onUnmounted(() => { document.removeEventListener('fullscreenchange', syncFullscreen) })
 </script>
 <template>
   <div v-if="route.path !== '/login'" class="app-shell" :class="{ collapsed }">
@@ -95,6 +105,7 @@ const roleText = computed(() => (auth.user?.roles || [auth.user?.role || '']).fi
           <span class="page-title">{{ title }}</span>
         </div>
         <div class="header-right" v-if="auth.user">
+          <button class="btn ghost header-btn" type="button" @click="toggleFullscreen" :title="isFullscreen ? '退出全屏' : '全屏'">{{ isFullscreen ? '退出全屏' : '全屏' }}</button>
           <span class="who">{{ auth.user.username }} · {{ roleText }}</span>
           <a href="/logout" @click.prevent="doLogout">退出</a>
         </div>

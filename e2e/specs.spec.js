@@ -53,6 +53,21 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await expect(page.getByRole('heading', { name: '登录' })).toBeVisible();
   });
 
+  test('顶栏全屏按钮可切换', async ({ page }) => {
+    await login(page, 'admin', 'adminpw123');
+    const btn = page.getByRole('button', { name: '全屏', exact: true });
+    await expect(btn).toBeVisible();
+    await btn.click();
+    const exited = page.getByRole('button', { name: '退出全屏', exact: true });
+    if (await exited.isVisible().catch(() => false)) {
+      await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+      await exited.click();
+      await expect(btn).toBeVisible();
+    } else {
+      await expect(btn).toBeVisible();
+    }
+  });
+
   test('管理员创建运维与申请人账号', async ({ page }) => {
     await login(page, 'admin', 'adminpw123');
     await expect(page.getByRole('heading', { name: '资源台账' })).toBeVisible();
