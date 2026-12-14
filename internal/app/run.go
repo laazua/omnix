@@ -31,7 +31,6 @@ func Run() error {
 		return err
 	}
 	syncer := cloud.NewSyncer()
-	cloud.StartCloudSyncScheduler(syncer, cloud.CloudSyncInterval())
 	notify.StartScheduler()
 	return http.ListenAndServe(addr, httpapi.NewApp(actions, syncer))
 }

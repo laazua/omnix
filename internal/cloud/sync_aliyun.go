@@ -3,10 +3,7 @@ package cloud
 import (
 	"context"
 	"fmt"
-	"log"
 	"omnix/internal/store"
-	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -225,39 +222,4 @@ func (s *Syncer) LastStatus() (SyncStatus, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.last, s.hasLast
-}
-
-func CloudSyncInterval() time.Duration {
-	v := strings.TrimSpace(os.Getenv("OMNIX_CLOUD_SYNC_INTERVAL_MINUTES"))
-	if v == "" {
-		v = strings.TrimSpace(os.Getenv("OMNIX_ALIYUN_SYNC_INTERVAL_MINUTES"))
-	}
-	if v == "" {
-		return 30 * time.Minute
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n < 0 {
-		log.Printf("无效 OMNIX_CLOUD_SYNC_INTERVAL_MINUTES=%q，使用默认 30", v)
-		return 30 * time.Minute
-	}
-	return time.Duration(n) * time.Minute
-}
-
-func StartCloudSyncScheduler(syncer *Syncer, interval time.Duration) {
-	if interval <= 0 || syncer == nil {
-		return
-	}
-	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for range ticker.C {
-			sum, err := syncer.Sync("scheduled")
-			if err != nil {
-				log.Printf("cloud sync failed: %v", err)
-				continue
-			}
-			log.Printf("cloud sync: %s", sum.Message())
-		}
-	}()
-	log.Printf("cloud sync scheduler enabled: every %s", interval)
 }
