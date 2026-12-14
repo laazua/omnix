@@ -5,13 +5,14 @@ import { api } from '../api/client'
 const tasks = ref<any[]>([])
 const detail = ref<any>(null)
 const error = ref('')
+const showLog = ref(true)
 
 async function load(){
   error.value=''
   try{ const d = await api.releaseTasks(); tasks.value=d.items||[] }catch(e:any){ error.value=e.message }
 }
 async function openDetail(id:number){
-  try{ detail.value = await api.releaseTask(id) }catch(e:any){ error.value=e.message }
+  try{ detail.value = await api.releaseTask(id); showLog.value = true }catch(e:any){ error.value=e.message }
 }
 onMounted(load)
 </script>
@@ -36,11 +37,11 @@ onMounted(load)
     </table>
   </section>
   <section v-if="detail" class="card">
-    <h2>日志 #{{detail.id}} - {{detail.name}}</h2>
+    <h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>日志 #{{detail.id}} - {{detail.name}}</span><button class="btn ghost" type="button" @click="showLog=!showLog">{{showLog ? '折叠日志' : '展开日志'}}</button></h2>
     <p class="muted">状态：{{detail.status}} · 开始：{{detail.started_at||'—'}} · 结束：{{detail.finished_at||'—'}}</p>
     <div v-if="(detail.runs||[]).length" style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap">
-      <button v-for="r in detail.runs" :key="r.id" class="btn ghost" @click="detail._runId=r.id; detail._log=r.log_text; detail._status=r.status">{{'#'+r.id+' '+r.status+' '+(r.started_at||r.created_at)}}</button>
+      <button v-for="r in detail.runs" :key="r.id" class="btn ghost" @click="detail._runId=r.id; detail._log=r.log_text; detail._status=r.status; showLog=true">{{'#'+r.id+' '+r.status+' '+(r.started_at||r.created_at)}}</button>
     </div>
-    <pre style="white-space:pre-wrap;background:#111;color:#eee;padding:12px;border-radius:8px;max-height:500px;overflow:auto">{{detail._log || detail.log_text || '暂无日志'}}</pre>
+    <pre v-if="showLog" style="white-space:pre-wrap;background:#111;color:#eee;padding:12px;border-radius:8px;max-height:500px;overflow:auto">{{detail._log || detail.log_text || '暂无日志'}}</pre>
   </section>
 </template>

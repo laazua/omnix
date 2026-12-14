@@ -194,6 +194,31 @@ func (a *App) apiReleaseTaskUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (a *App) apiReleaseSettings(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.tasks") == nil {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"keep_runs": store.ReleaseKeepRuns()})
+}
+
+func (a *App) apiReleaseSettingsUpdate(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.tasks") == nil {
+		return
+	}
+	var in struct {
+		KeepRuns int `json:"keep_runs"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if err := store.SetReleaseKeepRuns(in.KeepRuns); err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "keep_runs": store.ReleaseKeepRuns()})
+}
+
 func (a *App) apiReleaseTaskRun(w http.ResponseWriter, r *http.Request) {
 	if apiRequirePermission(w, r, "release.tasks") == nil {
 		return

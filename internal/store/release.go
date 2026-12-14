@@ -49,6 +49,10 @@ func MigrateRelease(db *sql.DB) error {
   finished_at TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );`,
+		`CREATE TABLE IF NOT EXISTS release_setting (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);`,
 	}
 	for _, s := range stmts {
 		if _, err := db.Exec(s); err != nil {
@@ -358,13 +362,42 @@ func FinishReleaseTask(id int64, status, logText string) error {
 }
 
 func ReleaseKeepRuns() int {
-	v := strings.TrimSpace(EnvOr("OMNIX_RELEASE_KEEP_RUNS", "10"))
 	n := 10
-	fmt.Sscanf(v, "%d", &n)
+	if db, err := Open(); err == nil {
+		var v string
+		_ = db.QueryRow(`SELECT value FROM release_setting WHERE key='keep_runs'`).Scan(&v)
+		db.Close()
+		v = strings.TrimSpace(v)
+		if v != "" {
+			fmt.Sscanf(v, "%d", &n)
+		}
+	}
+	if n <= 0 {
+		v := strings.TrimSpace(EnvOr("OMNIX_RELEASE_KEEP_RUNS", "10"))
+		fmt.Sscanf(v, "%d", &n)
+	}
 	if n <= 0 {
 		n = 10
 	}
+	if n > 100 {
+		n = 100
+	}
 	return n
+}
+
+func GetReleaseKeepRuns() (int, error) { return ReleaseKeepRuns(), nil }
+
+func SetReleaseKeepRuns(n int) error {
+	if n <= 0 || n > 100 {
+		return &domain.ValidationError{Messages: []string{"保留次数需在 1-100 之间"}}
+	}
+	db, err := Open()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec(`INSERT INTO release_setting(key,value) VALUES('keep_runs',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, fmt.Sprintf("%d", n))
+	return err
 }
 
 func CreateReleaseTaskRun(taskID int64, taskName, createdBy string) (int64, error) {
