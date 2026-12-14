@@ -4,8 +4,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SANDBOX="$ROOT/.sandbox-cloud"
 PORT="${OMNIX_SANDBOX_PORT:-8792}"
-ADDR="127.0.0.1:$PORT"
-BASE="http://$ADDR"
+ADDR="${OMNIX_SANDBOX_ADDR:-0.0.0.0:$PORT}"
+BASE="http://127.0.0.1:$PORT"
+ADMIN_USER="${OMNIX_SANDBOX_ADMIN_USER:-admin}"
+ADMIN_PASSWORD="${OMNIX_SANDBOX_ADMIN_PASSWORD:-admin123}"
 
 mkdir -p "$SANDBOX"
 cp -r "$ROOT/web/dist" "$SANDBOX/web"
@@ -34,7 +36,7 @@ export OMNIX_CLOUD_MODE="sandbox"
 export OMNIX_ENCRYPTION_KEY="${OMNIX_SANDBOX_ENCRYPTION_KEY:-sandbox-encryption-key}"
 
 if [ ! -f "$OMNIX_DB" ]; then
-  (cd "$SANDBOX" && ./omnix init-admin admin admin123 >/dev/null)
+  (cd "$SANDBOX" && ./omnix init-admin "$ADMIN_USER" "$ADMIN_PASSWORD" >/dev/null)
 fi
 
 cd "$SANDBOX"
@@ -50,7 +52,7 @@ done
 
 COOKIE="$SANDBOX/cookies.txt"
 curl -sS -c "$COOKIE" -b "$COOKIE" -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"admin123"}' "$BASE/api/login" >/dev/null || true
+  -d "{\"username\":\"$ADMIN_USER\",\"password\":\"$ADMIN_PASSWORD\"}" "$BASE/api/login" >/dev/null || true
 CSRF=$(curl -sS -c "$COOKIE" -b "$COOKIE" "$BASE/api/me" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("csrf",""))' 2>/dev/null || echo "")
 
 seed_account() {
@@ -69,7 +71,7 @@ curl -sS -c "$COOKIE" -b "$COOKIE" -H 'Content-Type: application/json' -H "X-CSR
   -d '{}' "$BASE/api/sync/aliyun-ecs" >/dev/null || true
 
 echo "Omnix sandbox 已启动: $BASE"
-echo "账号: admin / admin123"
+echo "账号: $ADMIN_USER / $ADMIN_PASSWORD"
 echo "模式: OMNIX_CLOUD_MODE=sandbox (阿里云/腾讯云/AWS mock 同步)"
 echo "日志: $SANDBOX/omnix.log"
 echo "按 Ctrl+C 停止"
