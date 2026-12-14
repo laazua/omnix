@@ -10,6 +10,60 @@ import (
 )
 
 func MigrateRelease(db *sql.DB) error {
+	if IsPostgres() {
+		stmts := []string{
+			`CREATE TABLE IF NOT EXISTS release_credential (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  type TEXT NOT NULL,
+  auth_type TEXT NOT NULL DEFAULT '',
+  username TEXT NOT NULL DEFAULT '',
+  port INTEGER NOT NULL DEFAULT 22,
+  secret_ciphertext TEXT NOT NULL DEFAULT '',
+  secret_nonce TEXT NOT NULL DEFAULT '',
+  meta_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);`,
+			`CREATE TABLE IF NOT EXISTS release_task (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  status TEXT NOT NULL,
+  credential_id BIGINT NOT NULL DEFAULT 0,
+  resource_id BIGINT NOT NULL DEFAULT 0,
+  config_json TEXT NOT NULL DEFAULT '{}',
+  log_text TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  started_at TEXT NOT NULL DEFAULT '',
+  finished_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);`,
+			`CREATE TABLE IF NOT EXISTS release_task_run (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  task_id BIGINT NOT NULL,
+  task_name TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  log_text TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  started_at TEXT NOT NULL DEFAULT '',
+  finished_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);`,
+			`CREATE TABLE IF NOT EXISTS release_setting (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);`,
+		}
+		for _, stmt := range stmts {
+			if _, err := db.Exec(stmt); err != nil {
+				return err
+			}
+		}
+		_, _ = db.Exec(`ALTER TABLE release_credential ADD COLUMN IF NOT EXISTS auth_type TEXT NOT NULL DEFAULT ''`)
+		return nil
+	}
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS release_credential (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -54,8 +108,8 @@ func MigrateRelease(db *sql.DB) error {
   value TEXT NOT NULL DEFAULT ''
 );`,
 	}
-	for _, s := range stmts {
-		if _, err := db.Exec(s); err != nil {
+	for _, st := range stmts {
+		if _, err := db.Exec(st); err != nil {
 			return err
 		}
 	}
@@ -130,9 +184,8 @@ func CreateReleaseCredential(name, typ, authType, username string, port int, sec
 	if err != nil {
 		return 0, err
 	}
-	defer db.Close()
 	now := domain.Now()
-	res, err := db.Exec(`INSERT INTO release_credential(name,type,auth_type,username,port,secret_ciphertext,secret_nonce,meta_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+	res, err := db.Exec(`INSERT INTO release_credential(name,type,auth_type,username,port,secret_ciphertext,secret_nonce,meta_json,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
 		name, typ, authType, username, port, ct, nonce, metaJSON, now, now)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -148,7 +201,6 @@ func ListReleaseCredentials() ([]domain.ReleaseCredential, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	rows, err := db.Query(`SELECT id,name,type,auth_type,username,port,secret_ciphertext,meta_json,created_at,updated_at FROM release_credential ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
@@ -175,10 +227,9 @@ func GetReleaseCredential(id int64) (*domain.ReleaseCredential, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	var c domain.ReleaseCredential
 	var ct string
-	err = db.QueryRow(`SELECT id,name,type,auth_type,username,port,secret_ciphertext,meta_json,created_at,updated_at FROM release_credential WHERE id=?`, id).
+	err = db.QueryRow(`SELECT id,name,type,auth_type,username,port,secret_ciphertext,meta_json,created_at,updated_at FROM release_credential WHERE id=$1`, id).
 		Scan(&c.ID, &c.Name, &c.Type, &c.AuthType, &c.Username, &c.Port, &ct, &c.Meta, &c.CreatedAt, &c.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -198,9 +249,8 @@ func GetReleaseCredentialSecret(id int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer db.Close()
 	var ct, nonce string
-	err = db.QueryRow(`SELECT secret_ciphertext,secret_nonce FROM release_credential WHERE id=?`, id).Scan(&ct, &nonce)
+	err = db.QueryRow(`SELECT secret_ciphertext,secret_nonce FROM release_credential WHERE id=$1`, id).Scan(&ct, &nonce)
 	if err != nil {
 		return "", err
 	}
@@ -228,18 +278,17 @@ func UpdateReleaseCredential(id int64, name, typ, authType, username string, por
 	if err != nil {
 		return err
 	}
-	defer db.Close()
 	now := domain.Now()
 	if strings.TrimSpace(secret) != "" {
 		ct, nonce, err := EncryptSecret(secret)
 		if err != nil {
 			return err
 		}
-		_, err = db.Exec(`UPDATE release_credential SET name=?,type=?,auth_type=?,username=?,port=?,secret_ciphertext=?,secret_nonce=?,meta_json=?,updated_at=? WHERE id=?`,
+		_, err = db.Exec(`UPDATE release_credential SET name=$1,type=$2,auth_type=$3,username=$4,port=$5,secret_ciphertext=$6,secret_nonce=$7,meta_json=$8,updated_at=$9 WHERE id=$10`,
 			name, typ, authType, username, port, ct, nonce, metaJSON, now, id)
 		return err
 	}
-	_, err = db.Exec(`UPDATE release_credential SET name=?,type=?,auth_type=?,username=?,port=?,meta_json=?,updated_at=? WHERE id=?`,
+	_, err = db.Exec(`UPDATE release_credential SET name=$1,type=$2,auth_type=$3,username=$4,port=$5,meta_json=$6,updated_at=$7 WHERE id=$8`,
 		name, typ, authType, username, port, metaJSON, now, id)
 	return err
 }
@@ -249,8 +298,7 @@ func DeleteReleaseCredential(id int64) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	_, err = db.Exec(`DELETE FROM release_credential WHERE id=?`, id)
+	_, err = db.Exec(`DELETE FROM release_credential WHERE id=$1`, id)
 	return err
 }
 
@@ -271,10 +319,9 @@ func CreateReleaseTask(name, typ string, credentialID, resourceID int64, config 
 	if err != nil {
 		return 0, err
 	}
-	defer db.Close()
 	now := domain.Now()
 	res, err := db.Exec(`INSERT INTO release_task(name,type,status,credential_id,resource_id,config_json,log_text,created_by,started_at,finished_at,created_at,updated_at)
-VALUES(?,?,?,?,?,?,?, ?,?,?,?,?)`, name, typ, "pending", credentialID, resourceID, string(b), "", createdBy, "", "", now, now)
+VALUES($1,$2,$3,$4,$5,$6,$7, $8,$9,$10,$11,$12)`, name, typ, "pending", credentialID, resourceID, string(b), "", createdBy, "", "", now, now)
 	if err != nil {
 		return 0, err
 	}
@@ -286,7 +333,6 @@ func ListReleaseTasks() ([]domain.ReleaseTask, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	rows, err := db.Query(`SELECT id,name,type,status,credential_id,resource_id,config_json,created_by,started_at,finished_at,created_at,updated_at FROM release_task ORDER BY id DESC LIMIT 200`)
 	if err != nil {
 		return nil, err
@@ -308,9 +354,8 @@ func GetReleaseTask(id int64) (*domain.ReleaseTask, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	var t domain.ReleaseTask
-	err = db.QueryRow(`SELECT id,name,type,status,credential_id,resource_id,config_json,log_text,created_by,started_at,finished_at,created_at,updated_at FROM release_task WHERE id=?`, id).
+	err = db.QueryRow(`SELECT id,name,type,status,credential_id,resource_id,config_json,log_text,created_by,started_at,finished_at,created_at,updated_at FROM release_task WHERE id=$1`, id).
 		Scan(&t.ID, &t.Name, &t.Type, &t.Status, &t.CredentialID, &t.ResourceID, &t.Config, &t.LogText, &t.CreatedBy, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -326,8 +371,7 @@ func UpdateReleaseTaskStatus(id int64, status, logText, startedAt, finishedAt st
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	_, err = db.Exec(`UPDATE release_task SET status=?, log_text=?, started_at=CASE WHEN ?!='' THEN ? ELSE started_at END, finished_at=?, updated_at=? WHERE id=?`,
+	_, err = db.Exec(`UPDATE release_task SET status=$1, log_text=$2, started_at=CASE WHEN $3!='' THEN $4 ELSE started_at END, finished_at=$5, updated_at=$6 WHERE id=$7`,
 		status, logText, startedAt, startedAt, finishedAt, domain.Now(), id)
 	return err
 }
@@ -337,8 +381,7 @@ func AppendReleaseTaskLog(id int64, chunk string) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	_, err = db.Exec(`UPDATE release_task SET log_text = CASE WHEN length(log_text) > 256000 THEN log_text ELSE log_text || ? END, updated_at=? WHERE id=?`, chunk, domain.Now(), id)
+	_, err = db.Exec(`UPDATE release_task SET log_text = CASE WHEN length(log_text) > 256000 THEN log_text ELSE log_text || $1 END, updated_at=$2 WHERE id=$3`, chunk, domain.Now(), id)
 	return err
 }
 
@@ -347,9 +390,8 @@ func MarkReleaseTaskRunning(id int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer db.Close()
 	now := domain.Now()
-	res, err := db.Exec(`UPDATE release_task SET status='running', log_text='', started_at=?, finished_at='', updated_at=? WHERE id=? AND status IN ('pending','failed','success')`, now, now, id)
+	res, err := db.Exec(`UPDATE release_task SET status='running', log_text='', started_at=$1, finished_at='', updated_at=$2 WHERE id=$3 AND status IN ('pending','failed','success')`, now, now, id)
 	if err != nil {
 		return false, err
 	}
@@ -395,8 +437,7 @@ func SetReleaseKeepRuns(n int) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	_, err = db.Exec(`INSERT INTO release_setting(key,value) VALUES('keep_runs',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, fmt.Sprintf("%d", n))
+	_, err = db.Exec(`INSERT INTO release_setting(key,value) VALUES('keep_runs',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, fmt.Sprintf("%d", n))
 	return err
 }
 
@@ -405,14 +446,14 @@ func CreateReleaseTaskRun(taskID int64, taskName, createdBy string) (int64, erro
 	if err != nil {
 		return 0, err
 	}
-	defer db.Close()
 	now := domain.Now()
-	res, err := db.Exec(`INSERT INTO release_task_run(task_id,task_name,status,log_text,created_by,started_at,finished_at,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		taskID, taskName, "running", "", createdBy, now, "", now)
+	var id int64
+	err = db.QueryRow(`INSERT INTO release_task_run(task_id,task_name,status,log_text,created_by,started_at,finished_at,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+		taskID, taskName, "running", "", createdBy, now, "", now).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	return id, nil
 }
 
 func AppendReleaseTaskRunLog(taskID, runID int64, chunk string) error {
@@ -423,12 +464,11 @@ func AppendReleaseTaskRunLog(taskID, runID int64, chunk string) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
 	now := domain.Now()
 	if runID > 0 {
-		_, _ = db.Exec(`UPDATE release_task_run SET log_text = CASE WHEN length(log_text) > 256000 THEN log_text ELSE log_text || ? END WHERE id=? AND task_id=?`, chunk, runID, taskID)
+		_, _ = db.Exec(`UPDATE release_task_run SET log_text = CASE WHEN length(log_text) > 256000 THEN log_text ELSE log_text || $1 END WHERE id=$2 AND task_id=$3`, chunk, runID, taskID)
 	}
-	_, err = db.Exec(`UPDATE release_task SET log_text = CASE WHEN length(log_text) > 256000 THEN log_text ELSE log_text || ? END, updated_at=? WHERE id=?`, chunk, now, taskID)
+	_, err = db.Exec(`UPDATE release_task SET log_text = CASE WHEN length(log_text) > 256000 THEN log_text ELSE log_text || $1 END, updated_at=$2 WHERE id=$3`, chunk, now, taskID)
 	return err
 }
 
@@ -437,12 +477,11 @@ func FinishReleaseTaskRun(taskID, runID int64, status, logText string) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
 	now := domain.Now()
 	if runID > 0 {
-		_, _ = db.Exec(`UPDATE release_task_run SET status=?, log_text=?, finished_at=? WHERE id=? AND task_id=?`, status, logText, now, runID, taskID)
+		_, _ = db.Exec(`UPDATE release_task_run SET status=$1, log_text=$2, finished_at=$3 WHERE id=$4 AND task_id=$5`, status, logText, now, runID, taskID)
 	}
-	_, err = db.Exec(`UPDATE release_task SET status=?, log_text=?, finished_at=?, updated_at=? WHERE id=?`, status, logText, now, now, taskID)
+	_, err = db.Exec(`UPDATE release_task SET status=$1, log_text=$2, finished_at=$3, updated_at=$4 WHERE id=$5`, status, logText, now, now, taskID)
 	if err != nil {
 		return err
 	}
@@ -451,7 +490,7 @@ func FinishReleaseTaskRun(taskID, runID int64, status, logText string) error {
 
 func cleanupReleaseTaskRuns(db *sql.DB, taskID int64) error {
 	keep := ReleaseKeepRuns()
-	_, err := db.Exec(`DELETE FROM release_task_run WHERE task_id=? AND id NOT IN (SELECT id FROM release_task_run WHERE task_id=? ORDER BY id DESC LIMIT ?)`, taskID, taskID, keep)
+	_, err := db.Exec(`DELETE FROM release_task_run WHERE task_id=$1 AND id NOT IN (SELECT id FROM release_task_run WHERE task_id=$2 ORDER BY id DESC LIMIT $3)`, taskID, taskID, keep)
 	return err
 }
 
@@ -463,8 +502,7 @@ func ListReleaseTaskRuns(taskID int64, limit int) ([]domain.ReleaseTaskRun, erro
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
-	rows, err := db.Query(`SELECT id,task_id,task_name,status,log_text,created_by,started_at,finished_at,created_at FROM release_task_run WHERE task_id=? ORDER BY id DESC LIMIT ?`, taskID, limit)
+	rows, err := db.Query(`SELECT id,task_id,task_name,status,log_text,created_by,started_at,finished_at,created_at FROM release_task_run WHERE task_id=$1 ORDER BY id DESC LIMIT $2`, taskID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -497,8 +535,7 @@ func UpdateReleaseTask(id int64, name, typ string, credentialID, resourceID int6
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	res, err := db.Exec(`UPDATE release_task SET name=?, type=?, credential_id=?, resource_id=?, config_json=?, updated_at=? WHERE id=? AND status <> 'running'`,
+	res, err := db.Exec(`UPDATE release_task SET name=$1, type=$2, credential_id=$3, resource_id=$4, config_json=$5, updated_at=$6 WHERE id=$7 AND status <> 'running'`,
 		name, typ, credentialID, resourceID, string(b), domain.Now(), id)
 	if err != nil {
 		return err

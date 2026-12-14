@@ -16,6 +16,27 @@ import (
 )
 
 func MigrateCloudAccount(db *sql.DB) error {
+	if IsPostgres() {
+		_, err := db.Exec(`
+CREATE TABLE IF NOT EXISTS cloud_account (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  provider TEXT NOT NULL,
+  access_key_id TEXT NOT NULL DEFAULT '',
+  secret_ciphertext TEXT NOT NULL DEFAULT '',
+  secret_nonce TEXT NOT NULL DEFAULT '',
+  regions TEXT NOT NULL DEFAULT '[]',
+  endpoint TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);`)
+		if err != nil {
+			return err
+		}
+		_, err = db.Exec(`ALTER TABLE cloud_account ADD COLUMN IF NOT EXISTS endpoint TEXT NOT NULL DEFAULT ''`)
+		return err
+	}
 	_, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS cloud_account (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -185,13 +206,12 @@ func CreateCloudAccount(name, provider, accessKeyID, secret, endpoint string, re
 	if err != nil {
 		return 0, err
 	}
-	defer db.Close()
 	en := 0
 	if enabled {
 		en = 1
 	}
 	res, err := db.Exec(`INSERT INTO cloud_account (name, provider, access_key_id, secret_ciphertext, secret_nonce, regions, endpoint, enabled, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, name, provider, accessKeyID, ct, nonce, MarshalRegions(regions), endpoint, en, domain.Now(), domain.Now())
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, name, provider, accessKeyID, ct, nonce, MarshalRegions(regions), endpoint, en, domain.Now(), domain.Now())
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return 0, domain.NewValidationError("名称已存在: " + name)
@@ -206,7 +226,6 @@ func ListCloudAccounts() ([]domain.CloudAccount, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	rows, err := db.Query(`SELECT id, name, provider, access_key_id, secret_ciphertext, regions, endpoint, enabled, created_at, updated_at FROM cloud_account ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
@@ -234,11 +253,10 @@ func GetCloudAccount(id int64) (*domain.CloudAccount, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	var a domain.CloudAccount
 	var ct, regions string
 	var enabled int
-	err = db.QueryRow(`SELECT id, name, provider, access_key_id, secret_ciphertext, regions, endpoint, enabled, created_at, updated_at FROM cloud_account WHERE id=?`, id).
+	err = db.QueryRow(`SELECT id, name, provider, access_key_id, secret_ciphertext, regions, endpoint, enabled, created_at, updated_at FROM cloud_account WHERE id=$1`, id).
 		Scan(&a.ID, &a.Name, &a.Provider, &a.AccessKeyID, &ct, &regions, &a.Endpoint, &enabled, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -258,9 +276,8 @@ func GetCloudAccountSecret(id int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer db.Close()
 	var ct, nonce string
-	err = db.QueryRow(`SELECT secret_ciphertext, secret_nonce FROM cloud_account WHERE id=?`, id).Scan(&ct, &nonce)
+	err = db.QueryRow(`SELECT secret_ciphertext, secret_nonce FROM cloud_account WHERE id=$1`, id).Scan(&ct, &nonce)
 	if err != nil {
 		return "", err
 	}
@@ -280,7 +297,6 @@ func UpdateCloudAccount(id int64, name, provider, accessKeyID, secret, endpoint 
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	en := 0
 	if enabled {
 		en = 1
@@ -290,13 +306,13 @@ func UpdateCloudAccount(id int64, name, provider, accessKeyID, secret, endpoint 
 		if err != nil {
 			return nil, err
 		}
-		_, err = db.Exec(`UPDATE cloud_account SET name=?, provider=?, access_key_id=?, secret_ciphertext=?, secret_nonce=?, regions=?, endpoint=?, enabled=?, updated_at=? WHERE id=?`,
+		_, err = db.Exec(`UPDATE cloud_account SET name=$1, provider=$2, access_key_id=$3, secret_ciphertext=$4, secret_nonce=$5, regions=$6, endpoint=$7, enabled=$8, updated_at=$9 WHERE id=$10`,
 			name, provider, accessKeyID, ct, nonce, MarshalRegions(regions), endpoint, en, domain.Now(), id)
 		if err != nil {
 			return nil, MapCloudAccountWriteErr(err, name)
 		}
 	} else {
-		_, err = db.Exec(`UPDATE cloud_account SET name=?, provider=?, access_key_id=?, regions=?, endpoint=?, enabled=?, updated_at=? WHERE id=?`,
+		_, err = db.Exec(`UPDATE cloud_account SET name=$1, provider=$2, access_key_id=$3, regions=$4, endpoint=$5, enabled=$6, updated_at=$7 WHERE id=$8`,
 			name, provider, accessKeyID, MarshalRegions(regions), endpoint, en, domain.Now(), id)
 		if err != nil {
 			return nil, MapCloudAccountWriteErr(err, name)
@@ -317,7 +333,6 @@ func DeleteCloudAccount(id int64) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	_, err = db.Exec(`DELETE FROM cloud_account WHERE id=?`, id)
+	_, err = db.Exec(`DELETE FROM cloud_account WHERE id=$1`, id)
 	return err
 }

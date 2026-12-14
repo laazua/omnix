@@ -59,7 +59,6 @@ func ListExpiryBuckets() ([]ExpiryBucket, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 	buckets := []ExpiryBucket{{Days: 30, Label: "30天后到期"}, {Days: 7, Label: "7天后到期"}, {Days: 1, Label: "1天后到期"}}
 	for i := range buckets {
 		date := DatePlus(buckets[i].Days)
@@ -110,9 +109,8 @@ func HasNotificationSent(day, kind string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer db.Close()
 	var n int
-	err = db.QueryRow(`SELECT COUNT(1) FROM notification_sent WHERE day=? AND kind=?`, day, kind).Scan(&n)
+	err = db.QueryRow(`SELECT COUNT(1) FROM notification_sent WHERE day=$1 AND kind=$2`, day, kind).Scan(&n)
 	return n > 0, err
 }
 
@@ -121,8 +119,7 @@ func MarkNotificationSent(day, kind string) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	_, err = db.Exec(`INSERT OR IGNORE INTO notification_sent(day, kind, sent_at) VALUES(?,?,?)`, day, kind, domain.Now())
+	_, err = db.Exec(`INSERT INTO notification_sent(day, kind, sent_at) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, day, kind, domain.Now())
 	return err
 }
 
