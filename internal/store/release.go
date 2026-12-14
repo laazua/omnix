@@ -55,6 +55,7 @@ func MigrateRelease(db *sql.DB) error {
 			return err
 		}
 	}
+	_, _ = db.Exec(`ALTER TABLE release_credential ADD COLUMN auth_type TEXT NOT NULL DEFAULT ''`)
 	return nil
 }
 
@@ -69,7 +70,7 @@ func maskSecret(s string) string {
 	return "****" + s[len(s)-4:]
 }
 
-func ValidateReleaseCredential(name, typ, username string, port int) []string {
+func ValidateReleaseCredential(name, typ, authType, username string, port int) []string {
 	var msgs []string
 	if strings.TrimSpace(name) == "" {
 		msgs = append(msgs, "缺少必填字段: name")
@@ -77,18 +78,27 @@ func ValidateReleaseCredential(name, typ, username string, port int) []string {
 	if !domain.Contains(domain.ReleaseCredentialTypes, typ) {
 		msgs = append(msgs, "type 无效")
 	}
-	if typ == "ssh" && strings.TrimSpace(username) == "" {
-		msgs = append(msgs, "缺少必填字段: username")
-	}
-	if typ == "ssh" && (port <= 0 || port > 65535) {
-		msgs = append(msgs, "port 无效")
+	if typ == "ssh" {
+		if authType == "" {
+			authType = "password"
+		}
+		if !domain.Contains([]string{"password", "private_key", "ssh_cert"}, authType) {
+			msgs = append(msgs, "auth_type 无效")
+		}
+		if strings.TrimSpace(username) == "" {
+			msgs = append(msgs, "缺少必填字段: username")
+		}
+		if port <= 0 || port > 65535 {
+			msgs = append(msgs, "port 无效")
+		}
 	}
 	return msgs
 }
 
-func CreateReleaseCredential(name, typ, username string, port int, secret, metaJSON string) (int64, error) {
+func CreateReleaseCredential(name, typ, authType, username string, port int, secret, metaJSON string) (int64, error) {
 	name = strings.TrimSpace(name)
 	typ = strings.TrimSpace(typ)
+	authType = strings.TrimSpace(authType)
 	username = strings.TrimSpace(username)
 	if typ == "kubernetes" && port == 0 {
 		port = 0
@@ -96,7 +106,10 @@ func CreateReleaseCredential(name, typ, username string, port int, secret, metaJ
 	if typ == "ssh" && port == 0 {
 		port = 22
 	}
-	if msgs := ValidateReleaseCredential(name, typ, username, port); len(msgs) > 0 {
+	if typ == "ssh" && authType == "" {
+		authType = "password"
+	}
+	if msgs := ValidateReleaseCredential(name, typ, authType, username, port); len(msgs) > 0 {
 		return 0, &domain.ValidationError{Messages: msgs}
 	}
 	if strings.TrimSpace(secret) == "" {
@@ -115,8 +128,8 @@ func CreateReleaseCredential(name, typ, username string, port int, secret, metaJ
 	}
 	defer db.Close()
 	now := domain.Now()
-	res, err := db.Exec(`INSERT INTO release_credential(name,type,username,port,secret_ciphertext,secret_nonce,meta_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-		name, typ, username, port, ct, nonce, metaJSON, now, now)
+	res, err := db.Exec(`INSERT INTO release_credential(name,type,auth_type,username,port,secret_ciphertext,secret_nonce,meta_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		name, typ, authType, username, port, ct, nonce, metaJSON, now, now)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return 0, fmt.Errorf("凭证名称已存在")
@@ -132,7 +145,7 @@ func ListReleaseCredentials() ([]domain.ReleaseCredential, error) {
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT id,name,type,username,port,secret_ciphertext,created_at,updated_at FROM release_credential ORDER BY id DESC`)
+	rows, err := db.Query(`SELECT id,name,type,auth_type,username,port,secret_ciphertext,meta_json,created_at,updated_at FROM release_credential ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +154,7 @@ func ListReleaseCredentials() ([]domain.ReleaseCredential, error) {
 	for rows.Next() {
 		var c domain.ReleaseCredential
 		var ct string
-		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.Username, &c.Port, &ct, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.AuthType, &c.Username, &c.Port, &ct, &c.Meta, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
 		c.HasSecret = ct != ""
@@ -161,8 +174,8 @@ func GetReleaseCredential(id int64) (*domain.ReleaseCredential, error) {
 	defer db.Close()
 	var c domain.ReleaseCredential
 	var ct string
-	err = db.QueryRow(`SELECT id,name,type,username,port,secret_ciphertext,created_at,updated_at FROM release_credential WHERE id=?`, id).
-		Scan(&c.ID, &c.Name, &c.Type, &c.Username, &c.Port, &ct, &c.CreatedAt, &c.UpdatedAt)
+	err = db.QueryRow(`SELECT id,name,type,auth_type,username,port,secret_ciphertext,meta_json,created_at,updated_at FROM release_credential WHERE id=?`, id).
+		Scan(&c.ID, &c.Name, &c.Type, &c.AuthType, &c.Username, &c.Port, &ct, &c.Meta, &c.CreatedAt, &c.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -190,14 +203,18 @@ func GetReleaseCredentialSecret(id int64) (string, error) {
 	return DecryptSecret(ct, nonce)
 }
 
-func UpdateReleaseCredential(id int64, name, typ, username string, port int, secret, metaJSON string) error {
+func UpdateReleaseCredential(id int64, name, typ, authType, username string, port int, secret, metaJSON string) error {
 	name = strings.TrimSpace(name)
 	typ = strings.TrimSpace(typ)
+	authType = strings.TrimSpace(authType)
 	username = strings.TrimSpace(username)
 	if typ == "ssh" && port == 0 {
 		port = 22
 	}
-	if msgs := ValidateReleaseCredential(name, typ, username, port); len(msgs) > 0 {
+	if typ == "ssh" && authType == "" {
+		authType = "password"
+	}
+	if msgs := ValidateReleaseCredential(name, typ, authType, username, port); len(msgs) > 0 {
 		return &domain.ValidationError{Messages: msgs}
 	}
 	if strings.TrimSpace(metaJSON) == "" {
@@ -214,12 +231,12 @@ func UpdateReleaseCredential(id int64, name, typ, username string, port int, sec
 		if err != nil {
 			return err
 		}
-		_, err = db.Exec(`UPDATE release_credential SET name=?,type=?,username=?,port=?,secret_ciphertext=?,secret_nonce=?,meta_json=?,updated_at=? WHERE id=?`,
-			name, typ, username, port, ct, nonce, metaJSON, now, id)
+		_, err = db.Exec(`UPDATE release_credential SET name=?,type=?,auth_type=?,username=?,port=?,secret_ciphertext=?,secret_nonce=?,meta_json=?,updated_at=? WHERE id=?`,
+			name, typ, authType, username, port, ct, nonce, metaJSON, now, id)
 		return err
 	}
-	_, err = db.Exec(`UPDATE release_credential SET name=?,type=?,username=?,port=?,meta_json=?,updated_at=? WHERE id=?`,
-		name, typ, username, port, metaJSON, now, id)
+	_, err = db.Exec(`UPDATE release_credential SET name=?,type=?,auth_type=?,username=?,port=?,meta_json=?,updated_at=? WHERE id=?`,
+		name, typ, authType, username, port, metaJSON, now, id)
 	return err
 }
 

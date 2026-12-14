@@ -223,14 +223,25 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (str
 	defer os.RemoveAll(dir)
 
 	authLine := ""
-	if strings.Contains(secret, "PRIVATE KEY-----") {
+	authType := strings.TrimSpace(cred.AuthType)
+	if authType == "" { // 兼容旧数据
+		if strings.Contains(secret, "PRIVATE KEY-----") {
+			authType = "private_key"
+		} else {
+			authType = "password"
+		}
+	}
+	switch authType {
+	case "password":
+		authLine = "ansible_password=" + inventoryEscape(secret)
+	case "private_key", "ssh_cert":
 		keyPath := filepath.Join(dir, "id_key")
 		if err := os.WriteFile(keyPath, []byte(strings.TrimSpace(secret)+"\n"), 0600); err != nil {
 			return "", err
 		}
 		authLine = fmt.Sprintf("ansible_ssh_private_key_file=%s", keyPath)
-	} else {
-		authLine = "ansible_password=" + inventoryEscape(secret)
+	default:
+		return "", fmt.Errorf("不支持的 SSH 认证方式")
 	}
 	inventory := fmt.Sprintf("[targets]\n%s ansible_user=%s ansible_port=%d %s ansible_ssh_common_args='-o StrictHostKeyChecking=no'\n", host, cred.Username, cred.Port, authLine)
 	invPath := filepath.Join(dir, "inventory.ini")

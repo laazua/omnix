@@ -10,10 +10,12 @@ type ReleaseCredential struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
 	Type       string `json:"type"`
+	AuthType   string `json:"auth_type,omitempty"`
 	Username   string `json:"username,omitempty"`
 	Port       int    `json:"port,omitempty"`
 	HasSecret  bool   `json:"has_secret"`
 	SecretMask string `json:"secret_masked,omitempty"`
+	Meta       string `json:"meta_json,omitempty"`
 	CreatedAt  string `json:"created_at"`
 	UpdatedAt  string `json:"updated_at"`
 }
