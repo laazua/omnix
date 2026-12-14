@@ -8,6 +8,7 @@ const resources = ref<any[]>([])
 const error = ref('')
 const flash = ref('')
 const detail = ref<any>(null)
+const editing = ref<any>(null)
 const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_id:0, playbook:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'' })
 
 async function load(){
@@ -22,13 +23,38 @@ function buildConfig(){
   if(form.value.type==='ansible_host') return { playbook: form.value.playbook, extra_vars: form.value.extra_vars }
   return { namespace: form.value.namespace, deployment: form.value.deployment, container: form.value.container, image: form.value.image, tag: form.value.tag }
 }
-async function createTask(){
+function resetForm(){
+  editing.value=null
+  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_id:0, playbook:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'' }
+}
+async function saveTask(){
   error.value=''; flash.value=''
   try{
-    const d = await api.createReleaseTask({ name: form.value.name, type: form.value.type, credential_id: Number(form.value.credential_id), resource_id: Number(form.value.resource_id)||0, config: buildConfig() })
-    flash.value = `任务已创建 #${d.id}`
-    form.value.name=''
+    const payload = { name: form.value.name, type: form.value.type, credential_id: Number(form.value.credential_id), resource_id: Number(form.value.resource_id)||0, config: buildConfig() }
+    if(editing.value){
+      await api.updateReleaseTask(editing.value.id, payload)
+      flash.value = `任务已更新 #${editing.value.id}`
+    } else {
+      const d = await api.createReleaseTask(payload)
+      flash.value = `任务已创建 #${d.id}`
+    }
+    resetForm()
     await load()
+  }catch(e:any){ error.value=e.message }
+}
+async function startEdit(id:number){
+  error.value=''; flash.value=''
+  try{
+    const t = await api.releaseTask(id)
+    editing.value = t
+    let cfg:any = {}
+    try{ cfg = JSON.parse(t.config || '{}') }catch{ cfg = {} }
+    form.value = {
+      name: t.name || '', type: t.type || 'ansible_host', credential_id: t.credential_id || 0, resource_id: t.resource_id || 0,
+      playbook: cfg.playbook || '', extra_vars: cfg.extra_vars || '{}',
+      namespace: cfg.namespace || 'default', deployment: cfg.deployment || '', container: cfg.container || '', image: cfg.image || '', tag: cfg.tag || ''
+    }
+    window.scrollTo({top:0, behavior:'smooth'})
   }catch(e:any){ error.value=e.message }
 }
 async function runTask(t:any){
@@ -46,8 +72,8 @@ onMounted(load)
   <div v-if="error" class="flash error">{{error}}</div>
 
   <section class="card">
-    <h2>新建发布任务</h2>
-    <form class="form-grid" @submit.prevent="createTask">
+    <h2>{{editing ? `编辑发布任务 #${editing.id}` : '新建发布任务'}}</h2>
+    <form class="form-grid" @submit.prevent="saveTask">
       <label>任务名称<input v-model="form.name" required placeholder="发布-xxx"></label>
       <label>类型
         <select v-model="form.type">
@@ -76,7 +102,10 @@ onMounted(load)
       <label v-if="form.type==='kubernetes'">Image<input v-model="form.image" placeholder="registry.example.com/app" required></label>
       <label v-if="form.type==='kubernetes'">Tag<input v-model="form.tag" placeholder="v1.0.0" required></label>
 
-      <div class="form-actions"><button type="submit">创建任务</button></div>
+      <div class="form-actions">
+        <button type="submit">{{editing ? '保存修改' : '创建任务'}}</button>
+        <button v-if="editing" type="button" class="btn ghost" @click="resetForm">取消编辑</button>
+      </div>
     </form>
   </section>
 
@@ -87,7 +116,7 @@ onMounted(load)
       <tbody>
         <tr v-for="t in tasks" :key="t.id">
           <td>{{t.id}}</td>
-          <td><a href="#" @click.prevent="openDetail(t.id)">{{t.name}}</a></td>
+          <td><a href="#" @click.prevent="startEdit(t.id)">{{t.name}}</a></td>
           <td>{{t.type}}</td>
           <td>{{t.status}}</td>
           <td>{{t.created_by}}</td>

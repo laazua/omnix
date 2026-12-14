@@ -73,5 +73,6 @@ export const api = {
   releaseTasks: () => req('/api/release/tasks'),
   createReleaseTask: (d: any) => req('/api/release/tasks', { method: 'POST', body: JSON.stringify(d) }),
   releaseTask: (id: any) => req(`/api/release/tasks/${id}`),
+  updateReleaseTask: (id: any, d: any) => req(`/api/release/tasks/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
   runReleaseTask: (id: any) => req(`/api/release/tasks/${id}/run`, { method: 'POST' }),
 }
