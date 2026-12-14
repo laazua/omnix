@@ -157,15 +157,22 @@ test.describe.serial('Omnix 资源台账与工单', () => {
 
     const header = 'name,type,provider,external_id,spec,ip,private_ip,region,status,owner,department,business_system,cost_center,tags,notes\n';
     await page.goto('/resources');
-    await page.locator('form.import input[type="file"]').setInputFiles({
+    await expect(page.getByRole('link', { name: '新增资源' })).toBeVisible();
+    await page.locator('.more-menu > summary').click();
+    await expect(page.getByRole('link', { name: '下载导入模板' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '同步云资源' })).toBeVisible();
+    await page.getByRole('button', { name: '导入 CSV' }).click();
+    await page.locator('dialog.import-dialog input[type="file"]').setInputFiles({
       name: 'ok.csv', mimeType: 'text/csv',
       buffer: Buffer.from(header + 'csv-a,物理服务器,,,,,,,在用,张三,基础设施,,,,,\n'),
     });
-    await page.getByRole('button', { name: '导入 CSV' }).click();
+    await page.getByRole('button', { name: '确认导入' }).click();
     await expect(page.getByText('成功导入 1 条资源')).toBeVisible();
 
     await page.goto('/resources');
-    await page.locator('form.import input[type="file"]').setInputFiles({
+    await page.locator('.more-menu > summary').click();
+    await page.getByRole('button', { name: '导入 CSV' }).click();
+    await page.locator('dialog.import-dialog input[type="file"]').setInputFiles({
       name: 'bad.csv', mimeType: 'text/csv',
       buffer: Buffer.from(
         header +
@@ -174,10 +181,10 @@ test.describe.serial('Omnix 资源台账与工单', () => {
         'csv-c,物理服务器,,,,,,,,基础设施,,,,,\n'
       ),
     });
-    await page.getByRole('button', { name: '导入 CSV' }).click();
+    await page.getByRole('button', { name: '确认导入' }).click();
     await expect(page.getByText('导入失败，未写入任何数据。')).toBeVisible();
-    await expect(page.locator('table.logs')).toContainText('云资源重复');
-    await expect(page.locator('table.logs')).toContainText('缺少必填字段');
+    await expect(page.locator('dialog.import-dialog table.logs')).toContainText('云资源重复');
+    await expect(page.locator('dialog.import-dialog table.logs')).toContainText('缺少必填字段');
 
     await page.goto('/resources?q=csv-b');
     await expect(page.getByText('没有符合条件的资源')).toBeVisible();
@@ -260,6 +267,8 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await login(page, 'req1', 'reqpw123');
     await page.goto('/resources');
     await expect(page.getByRole('link', { name: '新增资源' })).toHaveCount(0);
+    await expect(page.locator('.more-menu')).toHaveCount(0);
+    await expect(page.getByText(/最近同步/)).toHaveCount(0);
     const forbidden = await page.request.post('/api/resources', { data: {name:'x',type:'物理服务器',status:'空闲',owner:'o',department:'d'} });
     expect(forbidden.status()).toBe(403);
 
