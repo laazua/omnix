@@ -248,3 +248,16 @@ tbody tr:last-child td { border-bottom: none; }
 .stat-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,.06); }
 .stat-num { font-size: 30px; font-weight: 700; color: #304156; }
 .stat-label { margin-top: 6px; color: var(--muted); font-size: 14px; }
+
+/* rbac pickers */
+.field-label { display: block; margin-bottom: 6px; font-size: 14px; }
+.perm-groups { display: flex; flex-direction: column; gap: 8px; }
+.perm-group { border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.perm-group-head, .collapse-picker-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: none; background: none; color: var(--fg); font: inherit; cursor: pointer; text-align: left; }
+.perm-group-head:hover, .collapse-picker-head:hover { background: #f9fafb; }
+.perm-group-title { display: inline-flex; align-items: center; gap: 8px; }
+.perm-arrow { display: inline-block; color: var(--muted); transition: transform .15s; }
+.perm-arrow.open { transform: rotate(90deg); }
+.perm-group-body, .collapse-picker-body { padding: 0 12px 12px; display: flex; flex-wrap: wrap; gap: 10px 16px; border-top: 1px solid var(--line); }
+.perm-item { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.collapse-picker { border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; }

@@ -13,6 +13,7 @@ const flash = ref('')
 const username = ref('')
 const password = ref('')
 const selected = ref<number[]>([])
+const rolesOpen = ref(false)
 const editing = ref<UserRow | null>(null)
 
 function toggle(id: number) {
@@ -26,6 +27,7 @@ function startEdit(u: UserRow) {
   username.value = u.username
   password.value = ''
   selected.value = [...(u.role_ids || [])]
+  rolesOpen.value = false
   error.value = ''
   flash.value = ''
 }
@@ -35,6 +37,7 @@ function reset() {
   username.value = ''
   password.value = ''
   selected.value = []
+  rolesOpen.value = false
 }
 
 async function load() {
@@ -80,6 +83,11 @@ function roleNames(u: UserRow) {
   const codes = u.roles?.length ? u.roles : [u.role]
   return codes.map((c) => roleLabels[c] || c).join(' / ')
 }
+function selectedRoleSummary() {
+  const names = roles.value.filter((r) => selected.value.includes(r.id)).map((r) => r.name)
+  if (!names.length) return '未选择角色'
+  return `已选 ${names.length} 个：${names.join('、')}`
+}
 
 onMounted(load)
 </script>
@@ -93,14 +101,21 @@ onMounted(load)
     <div class="grid-form">
       <label>用户名<input name="username" v-model="username" :disabled="!!editing" required /></label>
       <label>{{ editing ? '新密码（留空不变）' : '密码' }}<input name="password" v-model="password" type="password" :required="!editing" /></label>
-      <label class="wide">角色
-        <span style="display: flex; flex-wrap: wrap; gap: 12px">
-          <label v-for="r in roles" :key="r.id" style="display: inline-flex; gap: 6px; align-items: center; flex-direction: row">
-            <input type="checkbox" name="roles" :value="r.code" :checked="selected.includes(r.id)" @change="toggle(r.id)" />
-            {{ r.name }} <span class="muted">{{ r.code }}</span>
-          </label>
-        </span>
-      </label>
+      <div class="wide">
+        <span class="field-label">角色</span>
+        <div class="collapse-picker">
+          <button type="button" class="collapse-picker-head" @click="rolesOpen = !rolesOpen">
+            <span>{{ selectedRoleSummary() }}</span>
+            <span class="perm-arrow" :class="{ open: rolesOpen }">▸</span>
+          </button>
+          <div v-if="rolesOpen" class="collapse-picker-body">
+            <label v-for="r in roles" :key="r.id" class="perm-item">
+              <input type="checkbox" name="roles" :value="r.code" :checked="selected.includes(r.id)" @change="toggle(r.id)" />
+              {{ r.name }} <span class="muted">{{ r.code }}</span>
+            </label>
+          </div>
+        </div>
+      </div>
     </div>
     <div style="margin-top: 16px; display: flex; gap: 8px">
       <button class="btn" @click="save">{{ editing ? '保存' : '创建' }}</button>
