@@ -21,6 +21,9 @@ type AWSProvider struct {
 func (AWSProvider) Provider() string { return "aws" }
 
 func (p AWSProvider) ListInstances(ctx context.Context, account domain.CloudAccount, region string) ([]CloudInstance, error) {
+	if strings.TrimSpace(account.Endpoint) != "" {
+		return listInstancesFromEndpoint(ctx, account, "aws", region)
+	}
 	secret, err := store.GetCloudAccountSecret(account.ID)
 	if err != nil {
 		return nil, err

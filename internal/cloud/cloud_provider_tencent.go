@@ -18,7 +18,10 @@ type TencentProvider struct {
 
 func (TencentProvider) Provider() string { return "tencent" }
 
-func (p TencentProvider) ListInstances(_ context.Context, account domain.CloudAccount, region string) ([]CloudInstance, error) {
+func (p TencentProvider) ListInstances(ctx context.Context, account domain.CloudAccount, region string) ([]CloudInstance, error) {
+	if strings.TrimSpace(account.Endpoint) != "" {
+		return listInstancesFromEndpoint(ctx, account, "tencent", region)
+	}
 	secret, err := store.GetCloudAccountSecret(account.ID)
 	if err != nil {
 		return nil, err

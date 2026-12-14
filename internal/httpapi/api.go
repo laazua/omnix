@@ -667,12 +667,13 @@ func (a *App) apiTicketFulfill(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-func cloudAccountPayload(r *http.Request) (name, provider, accessKeyID, secret string, regions []string, enabled bool, err error) {
+func cloudAccountPayload(r *http.Request) (name, provider, accessKeyID, secret, endpoint string, regions []string, enabled bool, err error) {
 	var in struct {
 		Name        string   `json:"name"`
 		Provider    string   `json:"provider"`
 		AccessKeyID string   `json:"access_key_id"`
 		Secret      string   `json:"secret"`
+		Endpoint    string   `json:"endpoint"`
 		Regions     []string `json:"regions"`
 		RegionsText string   `json:"regions_text"`
 		Enabled     *bool    `json:"enabled"`
@@ -684,6 +685,7 @@ func cloudAccountPayload(r *http.Request) (name, provider, accessKeyID, secret s
 	provider = in.Provider
 	accessKeyID = in.AccessKeyID
 	secret = in.Secret
+	endpoint = in.Endpoint
 	regions = in.Regions
 	if len(regions) == 0 && in.RegionsText != "" {
 		regions = strings.Split(in.RegionsText, ",")
@@ -714,12 +716,12 @@ func (a *App) apiCloudAccountCreate(w http.ResponseWriter, r *http.Request) {
 	if apiRequirePermission(w, r, "resource.cloud_accounts") == nil {
 		return
 	}
-	name, provider, accessKeyID, secret, regions, enabled, err := cloudAccountPayload(r)
+	name, provider, accessKeyID, secret, endpoint, regions, enabled, err := cloudAccountPayload(r)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	id, err := store.CreateCloudAccount(name, provider, accessKeyID, secret, regions, enabled)
+	id, err := store.CreateCloudAccount(name, provider, accessKeyID, secret, endpoint, regions, enabled)
 	if err != nil {
 		var ve *domain.ValidationError
 		if errors.As(err, &ve) {
@@ -760,12 +762,12 @@ func (a *App) apiCloudAccountUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	name, provider, accessKeyID, secret, regions, enabled, err := cloudAccountPayload(r)
+	name, provider, accessKeyID, secret, endpoint, regions, enabled, err := cloudAccountPayload(r)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	item, err := store.UpdateCloudAccount(id, name, provider, accessKeyID, secret, regions, enabled)
+	item, err := store.UpdateCloudAccount(id, name, provider, accessKeyID, secret, endpoint, regions, enabled)
 	if err != nil {
 		var ve *domain.ValidationError
 		if errors.As(err, &ve) {

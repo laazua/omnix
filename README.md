@@ -14,17 +14,25 @@ make build
 
 `make help` 查看全部目标。
 
-## 本地三云沙盒
+## 模拟云平台沙盒
 
-用于本机演示阿里云/腾讯云/AWS 资源管理流程（不调用真实云 SDK）。
+用于本地模拟阿里云/腾讯云/AWS 控制台，配合 Omnix 演示“云账号同步 → 资源管理”链路（不调用真实云 SDK）。
+
+1. 启动模拟云平台（独立服务）：
 
 ```bash
-make sandbox
+make cloud-sandbox
+# 默认监听 0.0.0.0:8793，账号 admin / admin123
+# 可用 CLOUD_SANDBOX_ADDR / CLOUD_SANDBOX_DB / CLOUD_SANDBOX_USER / CLOUD_SANDBOX_PASSWORD 覆盖
 ```
 
-- 地址：`http://127.0.0.1:8792`（可用 `OMNIX_SANDBOX_PORT` 覆盖）
-- 账号：`admin / admin123`
-- 数据目录：`.sandbox-cloud/`（独立 DB，不影响现有数据）
-- 启动后会预置三家云账号并执行一次全量同步，可在资源台账中按账号再次手动同步
+2. 打开 `http://127.0.0.1:8793` 登录，在阿里云/腾讯云/AWS 页签下创建测试实例。
 
-说明：沙盒为固定样例数据，仅用于本地演示；真实云凭证/限流/分页异常仍需真实环境验证。
+3. 启动 Omnix（正常模式），进入“资源管理 → 云账号”新增账号：
+   - Provider 选 `aliyun` / `tencent` / `aws`
+   - Endpoint 填 `http://127.0.0.1:8793`（模拟云平台地址）
+   - AK/SK/区域按需填写（endpoint 模式下不会调用真实云）
+
+4. 在“资源台账”点击“同步云资源”，选择全部或指定账号同步，即可把模拟云平台中的实例同步到 Omnix，再进行资源/工单/RBAC/动作等操作。
+
+说明：模拟云平台数据存放在独立 `cloud-sandbox.db`；Omnix 数据仍在自己的 `omnix.db`，两者隔离。

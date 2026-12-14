@@ -49,7 +49,7 @@ func TestCloudAccountCRUDAndMask(t *testing.T) {
 	setupSyncTestDB(t)
 	os.Setenv("OMNIX_ENCRYPTION_KEY", "k1")
 	defer os.Unsetenv("OMNIX_ENCRYPTION_KEY")
-	id, err := store.CreateCloudAccount("a1", "aliyun", "AKIA12345678", "secret", []string{"cn-hangzhou"}, true)
+	id, err := store.CreateCloudAccount("a1", "aliyun", "AKIA12345678", "secret", "", []string{"cn-hangzhou"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,10 +61,10 @@ func TestCloudAccountCRUDAndMask(t *testing.T) {
 	if got == nil || got.Name != "a1" || got.Provider != "aliyun" {
 		t.Fatalf("got=%+v", got)
 	}
-	if _, err := store.CreateCloudAccount("a1", "aliyun", "AK", "s", []string{"r"}, true); err == nil {
+	if _, err := store.CreateCloudAccount("a1", "aliyun", "AK", "s", "", []string{"r"}, true); err == nil {
 		t.Fatal("expected dup error")
 	}
-	_, err = store.UpdateCloudAccount(id, "a2", "aliyun", "AKIA99999999", "", []string{"cn-beijing"}, false)
+	_, err = store.UpdateCloudAccount(id, "a2", "aliyun", "AKIA99999999", "", "", []string{"cn-beijing"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
