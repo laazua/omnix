@@ -67,6 +67,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await page.goto('/roles');
     await page.getByLabel('角色名称').fill('仅首页');
     await page.getByLabel('角色编码').fill('homeonly');
+    await page.locator('.collapse-picker-head', { hasText: '未选择权限' }).click();
     await page.locator('.perm-group-head', { hasText: 'home' }).first().click();
     await page.locator('input[name="permissions"][value="home"]').check();
     await page.getByRole('button', { name: '创建' }).click();

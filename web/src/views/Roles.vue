@@ -15,6 +15,7 @@ const code = ref('')
 const description = ref('')
 const selected = ref<number[]>([])
 const openGroups = ref<number[]>([])
+const permsOpen = ref(false)
 
 const editing = ref<Role | null>(null)
 
@@ -33,6 +34,10 @@ function groupCount(id: number) {
   const ids = [id, ...childrenOf(id).map((c) => c.id)]
   const picked = ids.filter((x) => selected.value.includes(x)).length
   return { picked, total: ids.length }
+}
+function selectedPermSummary() {
+  if (!selected.value.length) return '未选择权限'
+  return `已选 ${selected.value.length} 个权限`
 }
 
 async function load() {
@@ -54,6 +59,7 @@ function startEdit(role: Role) {
   description.value = role.description || ''
   selected.value = [...(role.permission_ids || [])]
   openGroups.value = []
+  permsOpen.value = false
   error.value = ''
   flash.value = ''
 }
@@ -65,6 +71,7 @@ function reset() {
   description.value = ''
   selected.value = []
   openGroups.value = []
+  permsOpen.value = false
 }
 
 async function save() {
@@ -123,25 +130,33 @@ onMounted(load)
       <label class="wide">描述<input v-model="description" /></label>
     </div>
     <h3 style="margin: 16px 0 8px">权限</h3>
-    <div class="perm-groups">
-      <div v-for="p in rootPermissions" :key="p.id" class="perm-group">
-        <button type="button" class="perm-group-head" @click="toggleGroup(p.id)">
-          <span class="perm-group-title">
-            <span class="perm-arrow" :class="{ open: isOpen(p.id) }">▸</span>
-            {{ p.name }}
-            <span class="muted">{{ p.code }}</span>
-          </span>
-          <span class="muted">已选 {{ groupCount(p.id).picked }}/{{ groupCount(p.id).total }}</span>
-        </button>
-        <div v-if="isOpen(p.id)" class="perm-group-body">
-          <label class="perm-item">
-            <input type="checkbox" name="permissions" :value="p.code" :checked="selected.includes(p.id)" @change="toggle(p.id)" />
-            {{ p.name }} <span class="muted">(本组)</span>
-          </label>
-          <label v-for="c in childrenOf(p.id)" :key="c.id" class="perm-item">
-            <input type="checkbox" name="permissions" :value="c.code" :checked="selected.includes(c.id)" @change="toggle(c.id)" />
-            {{ c.name }} <span class="muted">{{ c.code }}</span>
-          </label>
+    <div class="collapse-picker">
+      <button type="button" class="collapse-picker-head" @click="permsOpen = !permsOpen">
+        <span>{{ selectedPermSummary() }}</span>
+        <span class="perm-arrow" :class="{ open: permsOpen }">▸</span>
+      </button>
+      <div v-if="permsOpen" class="collapse-picker-body" style="display: block; padding-top: 12px">
+        <div class="perm-groups">
+          <div v-for="p in rootPermissions" :key="p.id" class="perm-group">
+            <button type="button" class="perm-group-head" @click="toggleGroup(p.id)">
+              <span class="perm-group-title">
+                <span class="perm-arrow" :class="{ open: isOpen(p.id) }">▸</span>
+                {{ p.name }}
+                <span class="muted">{{ p.code }}</span>
+              </span>
+              <span class="muted">已选 {{ groupCount(p.id).picked }}/{{ groupCount(p.id).total }}</span>
+            </button>
+            <div v-if="isOpen(p.id)" class="perm-group-body">
+              <label class="perm-item">
+                <input type="checkbox" name="permissions" :value="p.code" :checked="selected.includes(p.id)" @change="toggle(p.id)" />
+                {{ p.name }} <span class="muted">(本组)</span>
+              </label>
+              <label v-for="c in childrenOf(p.id)" :key="c.id" class="perm-item">
+                <input type="checkbox" name="permissions" :value="c.code" :checked="selected.includes(c.id)" @change="toggle(c.id)" />
+                {{ c.name }} <span class="muted">{{ c.code }}</span>
+              </label>
+            </div>
+          </div>
         </div>
       </div>
     </div>
