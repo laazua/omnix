@@ -242,7 +242,8 @@ func (s *Syncer) SyncAccount(source string, cloudAccountID int64) (SyncSummary, 
 	if len(sum.Errors) > 5 {
 		sum.Errors = append(sum.Errors[:5], fmt.Sprintf("...还有 %d 条错误", len(sum.Errors)-5))
 	}
-	st := SyncStatus{At: time.Now(), OK: true, Message: sum.Message(), Source: source}
+	ok := sum.Failed == 0
+	st := SyncStatus{At: time.Now(), OK: ok, Message: sum.Message(), Source: source}
 	s.last, s.hasLast = st, true
 	return sum, nil
 }

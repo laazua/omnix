@@ -426,7 +426,7 @@ func (a *App) apiSyncAliyun(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": sum.Message(), "summary": sum})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": sum.Failed == 0, "message": sum.Message(), "summary": sum})
 }
 
 func (a *App) apiRunExpiryNotification(w http.ResponseWriter, r *http.Request) {
