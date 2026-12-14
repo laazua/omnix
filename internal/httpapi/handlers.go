@@ -49,6 +49,18 @@ func NewApp(actions []Action, syncer *cloud.Syncer) http.Handler {
 	mux.HandleFunc("POST /api/tickets/{id}/cancel", app.apiTicketCancel)
 	mux.HandleFunc("GET /api/users", app.apiUsers)
 	mux.HandleFunc("POST /api/users", app.apiUserCreate)
+	mux.HandleFunc("PUT /api/users/{id}", app.apiUserUpdate)
+	mux.HandleFunc("DELETE /api/users/{id}", app.apiUserDelete)
+	mux.HandleFunc("GET /api/roles", app.apiRoles)
+	mux.HandleFunc("POST /api/roles", app.apiRoleCreate)
+	mux.HandleFunc("GET /api/roles/{id}", app.apiRoleDetail)
+	mux.HandleFunc("PUT /api/roles/{id}", app.apiRoleUpdate)
+	mux.HandleFunc("DELETE /api/roles/{id}", app.apiRoleDelete)
+	mux.HandleFunc("GET /api/permissions", app.apiPermissions)
+	mux.HandleFunc("POST /api/permissions", app.apiPermissionCreate)
+	mux.HandleFunc("GET /api/permissions/{id}", app.apiPermissionDetail)
+	mux.HandleFunc("PUT /api/permissions/{id}", app.apiPermissionUpdate)
+	mux.HandleFunc("DELETE /api/permissions/{id}", app.apiPermissionDelete)
 	mux.HandleFunc("GET /api/cloud-accounts", app.apiCloudAccounts)
 	mux.HandleFunc("POST /api/cloud-accounts", app.apiCloudAccountCreate)
 	mux.HandleFunc("GET /api/cloud-accounts/{id}", app.apiCloudAccountDetail)
@@ -120,10 +132,6 @@ func currentUser(r *http.Request) *domain.User {
 	return user
 }
 
-func isStaff(user *domain.User) bool {
-	return user != nil && (user.Role == "admin" || user.Role == "ops")
-}
-
 func (a *App) internalError(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
@@ -160,7 +168,7 @@ func (a *App) actionCallback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) importTemplate(w http.ResponseWriter, r *http.Request) {
-	if !isStaff(currentUser(r)) {
+	if u := currentUser(r); u == nil || !userHas(u, "resource.manage") {
 		http.Error(w, "权限不足", http.StatusForbidden)
 		return
 	}
@@ -179,7 +187,7 @@ func (a *App) importTemplate(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) importUpload(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
-	if !isStaff(user) {
+	if user == nil || !userHas(user, "resource.manage") {
 		http.Error(w, "权限不足", http.StatusForbidden)
 		return
 	}

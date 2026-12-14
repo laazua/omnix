@@ -1,19 +1,19 @@
 const { test, expect } = require('@playwright/test');
 
-async function login(page, username, password) {
+async function login(page, username, password, expected = /\/resources$/) {
   await page.context().clearCookies();
   await page.goto('/login');
   await page.fill('input[name="username"]', username);
   await page.fill('input[name="password"]', password);
   await page.getByRole('button', { name: '登录' }).click();
-  await page.waitForURL(/\/resources$/);
+  await page.waitForURL(expected);
 }
 
-async function createUser(page, username, password, roleLabel) {
+async function createUser(page, username, password, roleCode) {
   await page.goto('/users');
-  await page.locator('form[action="/users"] input[name="username"]').fill(username);
-  await page.locator('form[action="/users"] input[name="password"]').fill(password);
-  await page.locator('form[action="/users"] select[name="role"]').selectOption({ label: roleLabel });
+  await page.locator('input[name="username"]').fill(username);
+  await page.locator('input[name="password"]').fill(password);
+  await page.locator(`input[name="roles"][value="${roleCode}"]`).check();
   await page.getByRole('button', { name: '创建' }).click();
   await expect(page.getByRole('cell', { name: username })).toBeVisible();
 }
@@ -55,10 +55,28 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   test('管理员创建运维与申请人账号', async ({ page }) => {
     await login(page, 'admin', 'adminpw123');
     await expect(page.getByRole('heading', { name: '资源台账' })).toBeVisible();
-    await createUser(page, 'ops1', 'opspw123', '运维');
-    await createUser(page, 'req1', 'reqpw123', '申请人');
-    await createUser(page, 'req2', 'reqpw123', '申请人');
+    await createUser(page, 'ops1', 'opspw123', 'ops');
+    await createUser(page, 'req1', 'reqpw123', 'requester');
+    await createUser(page, 'req2', 'reqpw123', 'requester');
     await expect(page.getByRole('cell', { name: '运维', exact: true })).toHaveCount(1);
+  });
+
+  test('角色权限配置生效：仅首页角色隐藏菜单并拦截直访', async ({ page }) => {
+    await login(page, 'admin', 'adminpw123');
+    await page.goto('/roles');
+    await page.getByLabel('角色名称').fill('仅首页');
+    await page.getByLabel('角色编码').fill('homeonly');
+    await page.locator('input[name="permissions"][value="home"]').check();
+    await page.getByRole('button', { name: '创建' }).click();
+    await expect(page.getByRole('cell', { name: 'homeonly' })).toBeVisible();
+
+    await createUser(page, 'limited', 'limitedpw', 'homeonly');
+    await login(page, 'limited', 'limitedpw', /\/home$/);
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(page.getByText('资源管理')).toHaveCount(0);
+    await expect(page.getByText('系统管理')).toHaveCount(0);
+    await page.goto('/resources');
+    await expect(page).toHaveURL(/\/home$/);
   });
 
   test('新增资源、重复名称提示与缺失字段校验', async ({ page }) => {

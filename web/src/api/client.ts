@@ -1,4 +1,4 @@
-export type User = { username: string; role: string }
+export type User = { id?: number; username: string; role: string; roles?: string[]; role_ids?: number[]; permissions?: string[] }
 let csrf = ''
 
 export function setCsrf(t: string) { csrf = t }
@@ -53,6 +53,16 @@ export const api = {
   ticketCancel: (id: any) => req(`/api/tickets/${id}/cancel`, { method: 'POST', body: '{}' }),
   users: () => req('/api/users'),
   createUser: (d: any) => req('/api/users', { method: 'POST', body: JSON.stringify(d) }),
+  updateUser: (id: any, d: any) => req(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
+  deleteUser: (id: any) => req(`/api/users/${id}`, { method: 'DELETE' }),
+  roles: () => req('/api/roles'),
+  createRole: (d: any) => req('/api/roles', { method: 'POST', body: JSON.stringify(d) }),
+  updateRole: (id: any, d: any) => req(`/api/roles/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
+  deleteRole: (id: any) => req(`/api/roles/${id}`, { method: 'DELETE' }),
+  permissions: () => req('/api/permissions'),
+  createPermission: (d: any) => req('/api/permissions', { method: 'POST', body: JSON.stringify(d) }),
+  updatePermission: (id: any, d: any) => req(`/api/permissions/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
+  deletePermission: (id: any) => req(`/api/permissions/${id}`, { method: 'DELETE' }),
   cloudAccounts: () => req('/api/cloud-accounts'),
   createCloudAccount: (d: any) => req('/api/cloud-accounts', { method: 'POST', body: JSON.stringify(d) }),
   updateCloudAccount: (id: any, d: any) => req(`/api/cloud-accounts/${id}`, { method: 'PUT', body: JSON.stringify(d) }),

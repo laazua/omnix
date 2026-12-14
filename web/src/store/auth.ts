@@ -4,6 +4,8 @@ import { api, setCsrf, type User } from '../api/client'
 export const auth = reactive({
   user: null as User | null,
   loaded: false,
+  can(code: string) { return !!this.user?.permissions?.includes(code) },
+  canAny(...codes: string[]) { return codes.some((c) => this.can(c)) },
   async fetch() {
     try {
       const d = await api.me()

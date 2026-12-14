@@ -37,7 +37,7 @@ onMounted(async()=>{ await load(); if(route.query.flash) flash.value=String(rout
   <div class="page-head">
     <h1>{{r.name}}</h1>
     <div class="actions">
-      <template v-if="auth.user?.role!=='requester'">
+      <template v-if="auth.can('resource.manage')">
         <a class="btn" :href="`/resources/${r.id}/edit`" @click.prevent="router.push(`/resources/${r.id}/edit`)">编辑</a>
         <form style="display:inline" @submit.prevent="doDelete"><button class="btn danger" type="submit">删除</button></form>
       </template>
@@ -80,7 +80,7 @@ onMounted(async()=>{ await load(); if(route.query.flash) flash.value=String(rout
     <tbody>
       <tr v-for="l in actionLogs" :key="l.ID||l.id">
         <td>{{l.CreatedAt||l.created_at}}</td><td>{{l.UpdatedAt||l.updated_at}}</td><td>{{l.Actor||l.actor}}</td><td>{{l.ActionName||l.action_name}}</td><td>{{l.Status||l.status}}</td>
-        <td><div v-if="l.TargetURL||l.target_url">{{l.TargetURL||l.target_url}}</div><div v-if="l.Reason||l.reason">{{l.Reason||l.reason}}</div><div v-if="(l.CallbackToken||l.callback_token) && auth.user?.role!=='requester'"><code>POST /action-callbacks/{{l.ID||l.id}} token={{l.CallbackToken||l.callback_token}}</code></div></td>
+        <td><div v-if="l.TargetURL||l.target_url">{{l.TargetURL||l.target_url}}</div><div v-if="l.Reason||l.reason">{{l.Reason||l.reason}}</div><div v-if="(l.CallbackToken||l.callback_token) && auth.can('resource.manage')"><code>POST /action-callbacks/{{l.ID||l.id}} token={{l.CallbackToken||l.callback_token}}</code></div></td>
       </tr>
     </tbody>
   </table>

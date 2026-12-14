@@ -28,7 +28,7 @@ onMounted(load)
 </script>
 <template>
   <div class="page-head"><h1>云账号</h1></div>
-  <div v-if="auth.user?.role!=='admin'" class="flash error">无权限</div>
+  <div v-if="!auth.can('resource.cloud_accounts')" class="flash error">无权限</div>
   <template v-else>
     <div v-if="flash" class="flash">{{flash}}</div>
     <div v-if="error" class="flash error">{{error}}</div>

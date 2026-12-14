@@ -11,13 +11,18 @@ const error = ref('')
 
 onMounted(async () => {
   try {
-    const [res, tickets] = await Promise.all([api.resources(''), api.tickets('')])
-    const r = Array.isArray(res) ? res : (res?.items || [])
-    const t = Array.isArray(tickets) ? tickets : (tickets?.items || [])
-    stats.value.resources = r.length
-    stats.value.tickets = t.length
-    recentTickets.value = t.slice(0, 5)
-    if (auth.user?.role === 'admin') {
+    if (auth.can('resource.list')) {
+      const res = await api.resources('')
+      const r = Array.isArray(res) ? res : (res?.items || [])
+      stats.value.resources = r.length
+    }
+    if (auth.can('resource.tickets')) {
+      const tickets = await api.tickets('')
+      const t = Array.isArray(tickets) ? tickets : (tickets?.items || [])
+      stats.value.tickets = t.length
+      recentTickets.value = t.slice(0, 5)
+    }
+    if (auth.can('system.users')) {
       try { const u = await api.users(); stats.value.users = Array.isArray(u) ? u.length : (u?.items?.length || 0) } catch {}
     }
   } catch (e:any) { error.value = e.message || '加载失败' }
@@ -37,7 +42,7 @@ onMounted(async () => {
         <div class="stat-num">{{ stats.tickets }}</div>
         <div class="stat-label">工单总数</div>
       </div>
-      <div class="stat-card" v-if="auth.user?.role==='admin'" @click="router.push('/users')">
+      <div class="stat-card" v-if="auth.can('system.users')" @click="router.push('/users')">
         <div class="stat-num">{{ stats.users }}</div>
         <div class="stat-label">用户数</div>
       </div>

@@ -48,10 +48,13 @@ type ImportValidationError struct {
 func (e *ImportValidationError) Error() string { return "导入校验失败" }
 
 type User struct {
-	ID           int64
-	Username     string
-	PasswordHash string
-	Role         string
+	ID           int64    `json:"id"`
+	Username     string   `json:"username"`
+	PasswordHash string   `json:"-"`
+	Role         string   `json:"role,omitempty"`
+	Roles        []string `json:"roles,omitempty"`
+	RoleIDs      []int64  `json:"role_ids,omitempty"`
+	Permissions  []string `json:"permissions,omitempty"`
 }
 
 type Resource struct {

@@ -41,6 +41,7 @@ fuzz:
 	$(GO) test -run '^$$' -fuzz=FuzzCleanValidate -fuzztime=3s ./internal/app
 	$(GO) test -run '^$$' -fuzz=FuzzParseRegionsJSON -fuzztime=3s ./internal/app
 	$(GO) test -run '^$$' -fuzz=FuzzIsValidAmount -fuzztime=3s ./internal/app
+	$(GO) test -run '^$$' -fuzz=FuzzValidatePermissionCode -fuzztime=3s ./internal/domain
 
 e2e: web
 	cd e2e && (test -d node_modules || $(NPM) ci) && $(NPM) test
