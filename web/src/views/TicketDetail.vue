@@ -32,15 +32,15 @@ onMounted(load)
   <p v-if="resource"><a :href="`/resources/${resource.id}`" @click.prevent="router.push(`/resources/${resource.id}`)">资源 #{{resource.id}} {{resource.name}}</a></p>
 
   <div class="actions" style="margin:12px 0">
-    <form v-if="auth.user?.role==='admin' && t.status==='待审批'" style="display:inline" @submit.prevent="act(()=>api.ticketApprove(t.id),'已通过审批')"><button type="submit">通过审批</button></form>
-    <form v-if="auth.user?.role==='admin' && t.status==='待审批'" style="display:inline" @submit.prevent="act(()=>api.ticketReject(t.id, reason),'已驳回')"><input name="reason" v-model="reason" placeholder="驳回原因"><button type="submit">驳回</button></form>
-    <form v-if="(auth.user?.role==='admin'||auth.user?.role==='ops') && t.status==='待处理'" style="display:inline" @submit.prevent="act(()=>api.ticketStart(t.id),'已开始处理')"><button type="submit">开始处理</button></form>
-    <form v-if="(auth.user?.role==='admin'||auth.user?.role==='ops') && t.status==='处理中' && t.type==='申请'" style="display:inline" @submit.prevent="act(()=>api.ticketFulfill(t.id, resourceId),'已完成')">
+    <form v-if="auth.can('resource.tickets.approve') && t.status==='待审批'" style="display:inline" @submit.prevent="act(()=>api.ticketApprove(t.id),'已通过审批')"><button type="submit">通过审批</button></form>
+    <form v-if="auth.can('resource.tickets.approve') && t.status==='待审批'" style="display:inline" @submit.prevent="act(()=>api.ticketReject(t.id, reason),'已驳回')"><input name="reason" v-model="reason" placeholder="驳回原因"><button type="submit">驳回</button></form>
+    <form v-if="auth.can('resource.tickets.manage') && t.status==='待处理'" style="display:inline" @submit.prevent="act(()=>api.ticketStart(t.id),'已开始处理')"><button type="submit">开始处理</button></form>
+    <form v-if="auth.can('resource.tickets.manage') && t.status==='处理中' && t.type==='申请'" style="display:inline" @submit.prevent="act(()=>api.ticketFulfill(t.id, resourceId),'已完成')">
       <select name="resource_id" v-model="resourceId"><option :value="undefined">选择资源</option><option v-for="c in candidates" :key="c.id" :value="c.id">{{c.name}} ({{c.id}})</option></select>
       <button type="submit">完成分配</button>
     </form>
-    <form v-if="(auth.user?.role==='admin'||auth.user?.role==='ops') && t.status==='处理中' && t.type==='回收'" style="display:inline" @submit.prevent="act(()=>api.ticketFulfill(t.id, undefined),'已完成')"><button type="submit">完成回收</button></form>
-    <form v-if="t.status!=='已完成' && t.status!=='已取消' && t.status!=='已驳回' && (auth.user?.role!=='requester' || t.requester===auth.user?.username)" style="display:inline" @submit.prevent="act(()=>api.ticketCancel(t.id),'已取消')"><button type="submit">取消工单</button></form>
+    <form v-if="auth.can('resource.tickets.manage') && t.status==='处理中' && t.type==='回收'" style="display:inline" @submit.prevent="act(()=>api.ticketFulfill(t.id, undefined),'已完成')"><button type="submit">完成回收</button></form>
+    <form v-if="t.status!=='已完成' && t.status!=='已取消' && t.status!=='已驳回' && (auth.canAny('resource.tickets.manage','resource.tickets.approve') || t.requester===auth.user?.username)" style="display:inline" @submit.prevent="act(()=>api.ticketCancel(t.id),'已取消')"><button type="submit">取消工单</button></form>
   </div>
 
   <h2>日志</h2>

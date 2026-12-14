@@ -17,33 +17,35 @@ function toggleGroup(name: string) {
 function isOpen(name: string) { return openGroups.value[name] !== false }
 async function doLogout(){ await auth.logout(); router.push('/login') }
 
-type Item = { label: string; to: string; icon: string; roles?: string[] }
-type Group = { name: string; icon: string; items: Item[] }
+type Item = { label: string; to: string; icon: string; permission: string }
+type Group = { name: string; icon: string; permission: string; items: Item[] }
 const groups = computed<Group[]>(() => {
-  const role = auth.user?.role || ''
-  const isAdmin = role === 'admin'
-  const g: Group[] = [
-    { name: '首页', icon: 'home', items: [
-      { label: '首页', to: '/home', icon: 'home' },
+  const defs: Group[] = [
+    { name: '首页', icon: 'home', permission: 'home', items: [
+      { label: '首页', to: '/home', icon: 'home', permission: 'home' },
     ] },
-    { name: '系统管理', icon: 'setting', items: [
-      ...(isAdmin ? [{ label: '用户管理', to: '/users', icon: 'users' }] : []),
-      ...(isAdmin ? [{ label: '角色管理', to: '/roles', icon: 'role' }] : []),
-      ...(isAdmin ? [{ label: '权限管理', to: '/permissions', icon: 'lock' }] : []),
+    { name: '系统管理', icon: 'setting', permission: 'system', items: [
+      { label: '用户管理', to: '/users', icon: 'users', permission: 'system.users' },
+      { label: '角色管理', to: '/roles', icon: 'role', permission: 'system.roles' },
+      { label: '权限管理', to: '/permissions', icon: 'lock', permission: 'system.permissions' },
     ] },
-    { name: '资源管理', icon: 'resource', items: [
-      { label: '资源列表', to: '/resources', icon: 'resource' },
-      { label: '工单', to: '/tickets', icon: 'ticket' },
-      ...(isAdmin ? [{ label: '云账号', to: '/cloud-accounts', icon: 'cloud' }] : []),
+    { name: '资源管理', icon: 'resource', permission: 'resource', items: [
+      { label: '资源列表', to: '/resources', icon: 'resource', permission: 'resource.list' },
+      { label: '工单', to: '/tickets', icon: 'ticket', permission: 'resource.tickets' },
+      { label: '云账号', to: '/cloud-accounts', icon: 'cloud', permission: 'resource.cloud_accounts' },
     ] },
-    { name: '发版管理', icon: 'pipeline', items: [
-      { label: '发布任务', to: '/pipelines', icon: 'pipeline' },
-      { label: '日志管理', to: '/pipeline-logs', icon: 'log' },
-      { label: '认证管理', to: '/pipeline-auth', icon: 'key' },
+    { name: '发版管理', icon: 'pipeline', permission: 'release', items: [
+      { label: '发布任务', to: '/pipelines', icon: 'pipeline', permission: 'release.tasks' },
+      { label: '日志管理', to: '/pipeline-logs', icon: 'log', permission: 'release.logs' },
+      { label: '认证管理', to: '/pipeline-auth', icon: 'key', permission: 'release.auth' },
     ] },
-    { name: 'AI助手', icon: 'ai', items: [{ label: 'AI助手', to: '/assistant', icon: 'ai' }] },
+    { name: 'AI助手', icon: 'ai', permission: 'assistant', items: [
+      { label: 'AI助手', to: '/assistant', icon: 'ai', permission: 'assistant' },
+    ] },
   ]
-  return g.filter(x => x.items.length > 0)
+  return defs
+    .map((g) => ({ ...g, items: g.items.filter((it) => auth.can(it.permission)) }))
+    .filter((g) => auth.can(g.permission) || g.items.length > 0)
 })
 
 function active(to: string) {
@@ -51,7 +53,8 @@ function active(to: string) {
   return route.path === to || route.path.startsWith(to + '/')
 }
 const title = computed(() => (route.meta.title as string) || 'Omnix 运维管理平台')
-const roleText = computed(() => auth.user?.role === 'admin' ? '管理员' : auth.user?.role === 'ops' ? '运维' : '申请人')
+const roleLabels: Record<string, string> = { admin: '管理员', ops: '运维', requester: '申请人' }
+const roleText = computed(() => (auth.user?.roles || [auth.user?.role || '']).filter(Boolean).map((r) => roleLabels[r] || r).join(' / '))
 </script>
 <template>
   <div v-if="route.path !== '/login'" class="app-shell" :class="{ collapsed }">

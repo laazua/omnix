@@ -1,31 +1,126 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { api } from '../api/client'
-const users=ref<any[]>([]); const roles=ref<string[]>([])
-const username=ref(''); const password=ref(''); const role=ref('requester')
-const error=ref(''); const flash=ref('')
-async function load(){ const d=await api.users(); users.value=d.items||[]; roles.value=d.roles||['admin','ops','requester'] }
-async function create(){
-  error.value=''; flash.value=''
-  try { await api.createUser({username:username.value,password:password.value,role:role.value}); flash.value='已创建'; username.value=''; password.value=''; await load() }
-  catch(e:any){ error.value=e.message }
+
+type Role = { id: number; name: string; code: string }
+type UserRow = { id: number; username: string; role: string; roles: string[]; role_ids: number[] }
+
+const users = ref<UserRow[]>([])
+const roles = ref<Role[]>([])
+const error = ref('')
+const flash = ref('')
+
+const username = ref('')
+const password = ref('')
+const selected = ref<number[]>([])
+const editing = ref<UserRow | null>(null)
+
+function toggle(id: number) {
+  const i = selected.value.indexOf(id)
+  if (i >= 0) selected.value.splice(i, 1)
+  else selected.value.push(id)
 }
+
+function startEdit(u: UserRow) {
+  editing.value = u
+  username.value = u.username
+  password.value = ''
+  selected.value = [...(u.role_ids || [])]
+  error.value = ''
+  flash.value = ''
+}
+
+function reset() {
+  editing.value = null
+  username.value = ''
+  password.value = ''
+  selected.value = []
+}
+
+async function load() {
+  const d = await api.users()
+  users.value = d.items || []
+  roles.value = d.roles || []
+}
+
+async function save() {
+  error.value = ''
+  flash.value = ''
+  try {
+    if (editing.value) {
+      await api.updateUser(editing.value.id, { password: password.value, role_ids: selected.value })
+      flash.value = '已保存'
+    } else {
+      await api.createUser({ username: username.value, password: password.value, role_ids: selected.value })
+      flash.value = '已创建'
+    }
+    reset()
+    await load()
+  } catch (e: any) {
+    error.value = e.message
+  }
+}
+
+async function remove(u: UserRow) {
+  if (!confirm(`删除用户「${u.username}」？`)) return
+  error.value = ''
+  flash.value = ''
+  try {
+    await api.deleteUser(u.id)
+    flash.value = '已删除'
+    if (editing.value?.id === u.id) reset()
+    await load()
+  } catch (e: any) {
+    error.value = e.message
+  }
+}
+
+const roleLabels: Record<string, string> = { admin: '管理员', ops: '运维', requester: '申请人' }
+function roleNames(u: UserRow) {
+  const codes = u.roles?.length ? u.roles : [u.role]
+  return codes.map((c) => roleLabels[c] || c).join(' / ')
+}
+
 onMounted(load)
 </script>
 <template>
   <h1>用户管理</h1>
-  <div v-if="flash" class="flash">{{flash}}</div>
-  <div v-if="error" class="flash error">{{error}}</div>
-  <form action="/users" method="post" @submit.prevent="create">
-    <label>用户名<input name="username" v-model="username" required></label>
-    <label>密码<input name="password" type="password" v-model="password" required></label>
-    <label>角色<select name="role" v-model="role"><option value="admin">管理员</option><option value="ops">运维</option><option value="requester">申请人</option></select></label>
-    <button type="submit">创建</button>
-  </form>
+  <div v-if="flash" class="flash">{{ flash }}</div>
+  <div v-if="error" class="flash error">{{ error }}</div>
+
+  <div class="card" style="margin-bottom: 20px">
+    <h2>{{ editing ? `编辑用户 ${editing.username}` : '新建用户' }}</h2>
+    <div class="grid-form">
+      <label>用户名<input name="username" v-model="username" :disabled="!!editing" required /></label>
+      <label>{{ editing ? '新密码（留空不变）' : '密码' }}<input name="password" v-model="password" type="password" :required="!editing" /></label>
+      <label class="wide">角色
+        <span style="display: flex; flex-wrap: wrap; gap: 12px">
+          <label v-for="r in roles" :key="r.id" style="display: inline-flex; gap: 6px; align-items: center; flex-direction: row">
+            <input type="checkbox" name="roles" :value="r.code" :checked="selected.includes(r.id)" @change="toggle(r.id)" />
+            {{ r.name }} <span class="muted">{{ r.code }}</span>
+          </label>
+        </span>
+      </label>
+    </div>
+    <div style="margin-top: 16px; display: flex; gap: 8px">
+      <button class="btn" @click="save">{{ editing ? '保存' : '创建' }}</button>
+      <button v-if="editing" class="btn ghost" @click="reset">取消</button>
+    </div>
+  </div>
+
   <table>
-    <thead><tr><th>用户名</th><th>角色</th></tr></thead>
+    <thead>
+      <tr><th>用户名</th><th>角色</th><th>操作</th></tr>
+    </thead>
     <tbody>
-      <tr v-for="u in users" :key="u.username"><td>{{u.username}}</td><td>{{u.role==='admin'?'管理员':u.role==='ops'?'运维':'申请人'}}</td></tr>
+      <tr v-for="u in users" :key="u.id">
+        <td>{{ u.username }}</td>
+        <td>{{ roleNames(u) }}</td>
+        <td>
+          <button class="btn ghost" @click="startEdit(u)">编辑</button>
+          <button class="btn ghost" @click="remove(u)">删除</button>
+        </td>
+      </tr>
     </tbody>
   </table>
 </template>

@@ -11,34 +11,47 @@ import Users from '../views/Users.vue'
 import CloudAccounts from '../views/CloudAccounts.vue'
 import Placeholder from '../views/Placeholder.vue'
 import Home from '../views/Home.vue'
+import NoAccess from '../views/NoAccess.vue'
+import Roles from '../views/Roles.vue'
+import Permissions from '../views/Permissions.vue'
 
-const router = createRouter({
-  history: createWebHistory(),
-  routes: [
-    { path: '/login', component: Login, meta: { public: true, title: '登录' } },
-    { path: '/', redirect: '/home' },
-    { path: '/home', component: Home, meta: { title: '首页' } },
-    { path: '/resources', component: Resources, meta: { title: '资源列表' } },
-    { path: '/resources/new', component: ResourceForm, meta: { title: '新增资源' } },
-    { path: '/resources/:id', component: ResourceDetail, meta: { title: '资源详情' } },
-    { path: '/resources/:id/edit', component: ResourceForm, meta: { title: '编辑资源' } },
-    { path: '/tickets', component: Tickets, meta: { title: '工单' } },
-    { path: '/tickets/new', component: TicketForm, meta: { title: '新建工单' } },
-    { path: '/tickets/:id', component: TicketDetail, meta: { title: '工单详情' } },
-    { path: '/users', component: Users, meta: { title: '用户管理' } },
-    { path: '/cloud-accounts', component: CloudAccounts, meta: { title: '云账号' } },
-    { path: '/roles', component: Placeholder, props: { title: '角色管理', desc: '角色管理功能规划中，即将上线。' }, meta: { title: '角色管理' } },
-    { path: '/permissions', component: Placeholder, props: { title: '权限管理', desc: '权限管理功能规划中，即将上线。' }, meta: { title: '权限管理' } },
-    { path: '/pipelines', component: Placeholder, props: { title: '发布任务', desc: '发版/发布任务功能规划中，即将上线。' }, meta: { title: '发布任务' } },
-    { path: '/pipeline-logs', component: Placeholder, props: { title: '日志管理', desc: '发版日志管理功能规划中，即将上线。' }, meta: { title: '日志管理' } },
-    { path: '/pipeline-auth', component: Placeholder, props: { title: '认证管理', desc: '发版认证管理功能规划中，即将上线。' }, meta: { title: '认证管理' } },
-    { path: '/assistant', component: Placeholder, props: { title: 'AI助手', desc: 'AI助手功能规划中，即将上线。' }, meta: { title: 'AI助手' } },
-  ]
-})
+const routes = [
+  { path: '/login', component: Login, meta: { public: true, title: '登录' } },
+  { path: '/no-access', component: NoAccess, meta: { title: '无权限' } },
+  { path: '/', redirect: '/home' },
+  { path: '/home', component: Home, meta: { title: '首页', permission: 'home' } },
+  { path: '/resources', component: Resources, meta: { title: '资源列表', permission: 'resource.list' } },
+  { path: '/resources/new', component: ResourceForm, meta: { title: '新增资源', permission: 'resource.manage' } },
+  { path: '/resources/:id', component: ResourceDetail, meta: { title: '资源详情', permission: 'resource.list' } },
+  { path: '/resources/:id/edit', component: ResourceForm, meta: { title: '编辑资源', permission: 'resource.manage' } },
+  { path: '/tickets', component: Tickets, meta: { title: '工单', permission: 'resource.tickets' } },
+  { path: '/tickets/new', component: TicketForm, meta: { title: '新建工单', permission: 'resource.tickets' } },
+  { path: '/tickets/:id', component: TicketDetail, meta: { title: '工单详情', permission: 'resource.tickets' } },
+  { path: '/users', component: Users, meta: { title: '用户管理', permission: 'system.users' } },
+  { path: '/cloud-accounts', component: CloudAccounts, meta: { title: '云账号', permission: 'resource.cloud_accounts' } },
+  { path: '/roles', component: Roles, meta: { title: '角色管理', permission: 'system.roles' } },
+  { path: '/permissions', component: Permissions, meta: { title: '权限管理', permission: 'system.permissions' } },
+  { path: '/pipelines', component: Placeholder, props: { title: '发布任务', desc: '发版/发布任务功能规划中，即将上线。' }, meta: { title: '发布任务', permission: 'release.tasks' } },
+  { path: '/pipeline-logs', component: Placeholder, props: { title: '日志管理', desc: '发版日志管理功能规划中，即将上线。' }, meta: { title: '日志管理', permission: 'release.logs' } },
+  { path: '/pipeline-auth', component: Placeholder, props: { title: '认证管理', desc: '发版认证管理功能规划中，即将上线。' }, meta: { title: '认证管理', permission: 'release.auth' } },
+  { path: '/assistant', component: Placeholder, props: { title: 'AI助手', desc: 'AI助手功能规划中，即将上线。' }, meta: { title: 'AI助手', permission: 'assistant' } },
+]
+
+const router = createRouter({ history: createWebHistory(), routes })
+
+export function firstAllowedPath(): string {
+  for (const r of routes) {
+    const perm = r.meta?.permission as string | undefined
+    if (perm && auth.can(perm)) return r.path
+  }
+  return '/no-access'
+}
 
 router.beforeEach(async (to) => {
   if (!auth.loaded) await auth.fetch()
   if (!to.meta.public && !auth.user) return '/login'
-  if (to.path === '/login' && auth.user) return '/resources'
+  if (to.path === '/login' && auth.user) return firstAllowedPath()
+  const perm = to.meta.permission as string | undefined
+  if (perm && !auth.can(perm) && to.path !== '/no-access') return firstAllowedPath()
 })
 export default router

@@ -38,7 +38,10 @@ func (a *App) apiMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"user": map[string]any{"username": u.Username, "role": u.Role},
+		"user": map[string]any{
+			"username": u.Username, "role": u.Role, "roles": u.Roles,
+			"role_ids": u.RoleIDs, "permissions": u.Permissions,
+		},
 		"csrf": csrfFromContext(r),
 	})
 }
@@ -83,30 +86,6 @@ func apiRequireLogin(w http.ResponseWriter, r *http.Request) *domain.User {
 	return u
 }
 
-func apiRequireStaff(w http.ResponseWriter, r *http.Request) *domain.User {
-	u := apiRequireLogin(w, r)
-	if u == nil {
-		return nil
-	}
-	if !isStaff(u) {
-		writeAPIError(w, http.StatusForbidden, "无权限")
-		return nil
-	}
-	return u
-}
-
-func apiRequireAdmin(w http.ResponseWriter, r *http.Request) *domain.User {
-	u := apiRequireLogin(w, r)
-	if u == nil {
-		return nil
-	}
-	if u.Role != "admin" {
-		writeAPIError(w, http.StatusForbidden, "无权限")
-		return nil
-	}
-	return u
-}
-
 func parseIDParam(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
@@ -130,7 +109,7 @@ func resourceToMap(r domain.Resource) map[string]any {
 }
 
 func (a *App) apiResources(w http.ResponseWriter, r *http.Request) {
-	if apiRequireLogin(w, r) == nil {
+	if apiRequirePermission(w, r, "resource.list") == nil {
 		return
 	}
 	q := r.URL.Query().Get("q")
@@ -201,7 +180,7 @@ func stringMapFromAny(m map[string]any) map[string]string {
 }
 
 func (a *App) apiResourceCreate(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireStaff(w, r)
+	u := apiRequirePermission(w, r, "resource.manage")
 	if u == nil {
 		return
 	}
@@ -225,7 +204,7 @@ func (a *App) apiResourceCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiResourceDetail(w http.ResponseWriter, r *http.Request) {
-	if apiRequireLogin(w, r) == nil {
+	if apiRequirePermission(w, r, "resource.list") == nil {
 		return
 	}
 	id, ok := parseIDParam(w, r)
@@ -258,7 +237,7 @@ func (a *App) apiResourceDetail(w http.ResponseWriter, r *http.Request) {
 	acts := matchActions(a.actions, *res)
 	// hide callback token from requester? we do in template; do same here
 	u := currentUser(r)
-	if u != nil && u.Role == "requester" {
+	if u != nil && !userHas(u, "resource.manage") {
 		for i := range actionLogs {
 			actionLogs[i].CallbackToken = ""
 		}
@@ -270,7 +249,7 @@ func (a *App) apiResourceDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiResourceUpdate(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireStaff(w, r)
+	u := apiRequirePermission(w, r, "resource.manage")
 	if u == nil {
 		return
 	}
@@ -302,7 +281,7 @@ func (a *App) apiResourceUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiResourceDelete(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireStaff(w, r)
+	u := apiRequirePermission(w, r, "resource.manage")
 	if u == nil {
 		return
 	}
@@ -323,7 +302,7 @@ func (a *App) apiResourceDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiResourceRelease(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireLogin(w, r)
+	u := apiRequirePermission(w, r, "resource.list")
 	if u == nil {
 		return
 	}
@@ -345,7 +324,7 @@ func (a *App) apiResourceRelease(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiResourceAction(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireLogin(w, r)
+	u := apiRequirePermission(w, r, "resource.list")
 	if u == nil {
 		return
 	}
@@ -425,7 +404,7 @@ func (a *App) apiResourceAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiSyncAliyun(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireStaff(w, r)
+	u := apiRequirePermission(w, r, "resource.manage")
 	if u == nil {
 		return
 	}
@@ -442,7 +421,7 @@ func (a *App) apiSyncAliyun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiRunExpiryNotification(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireStaff(w, r)
+	u := apiRequirePermission(w, r, "resource.manage")
 	if u == nil {
 		return
 	}
@@ -471,12 +450,12 @@ func ticketToMap(t domain.Ticket) map[string]any {
 }
 
 func (a *App) apiTickets(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireLogin(w, r)
+	u := apiRequirePermission(w, r, "resource.tickets")
 	if u == nil {
 		return
 	}
 	requester := ""
-	if u.Role == "requester" {
+	if !userHasAny(u, "resource.tickets.manage", "resource.tickets.approve") {
 		requester = u.Username
 	}
 	items, err := store.ListTickets(requester, r.URL.Query().Get("status"), r.URL.Query().Get("type"))
@@ -492,7 +471,7 @@ func (a *App) apiTickets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiTicketCreate(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireLogin(w, r)
+	u := apiRequirePermission(w, r, "resource.tickets")
 	if u == nil {
 		return
 	}
@@ -534,7 +513,7 @@ func (a *App) apiTicketCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiTicketDetail(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireLogin(w, r)
+	u := apiRequirePermission(w, r, "resource.tickets")
 	if u == nil {
 		return
 	}
@@ -551,7 +530,7 @@ func (a *App) apiTicketDetail(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "工单不存在")
 		return
 	}
-	if u.Role == "requester" && t.Requester != u.Username {
+	if !userHasAny(u, "resource.tickets.manage", "resource.tickets.approve") && t.Requester != u.Username {
 		writeAPIError(w, http.StatusForbidden, "无权限")
 		return
 	}
@@ -573,7 +552,7 @@ func (a *App) apiTicketDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cand := []map[string]any{}
-	if t.Type == "申请" && t.Status == "处理中" && u.Role != "requester" {
+	if t.Type == "申请" && t.Status == "处理中" && userHasAny(u, "resource.tickets.manage", "resource.tickets.approve") {
 		candidates, _ := store.ListResources("", "", "空闲", "", "current", "")
 		for _, c := range candidates {
 			cand = append(cand, resourceToMap(c))
@@ -583,12 +562,8 @@ func (a *App) apiTicketDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiTicketApprove(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireLogin(w, r)
+	u := apiRequirePermission(w, r, "resource.tickets.approve")
 	if u == nil {
-		return
-	}
-	if u.Role != "admin" {
-		writeAPIError(w, http.StatusForbidden, "无权限")
 		return
 	}
 	id, ok := parseIDParam(w, r)
@@ -602,12 +577,8 @@ func (a *App) apiTicketApprove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 func (a *App) apiTicketReject(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireLogin(w, r)
+	u := apiRequirePermission(w, r, "resource.tickets.approve")
 	if u == nil {
-		return
-	}
-	if u.Role != "admin" {
-		writeAPIError(w, http.StatusForbidden, "无权限")
 		return
 	}
 	id, ok := parseIDParam(w, r)
@@ -625,7 +596,7 @@ func (a *App) apiTicketReject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 func (a *App) apiTicketStart(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireStaff(w, r)
+	u := apiRequirePermission(w, r, "resource.tickets.manage")
 	if u == nil {
 		return
 	}
@@ -640,7 +611,7 @@ func (a *App) apiTicketStart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 func (a *App) apiTicketCancel(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireLogin(w, r)
+	u := apiRequirePermission(w, r, "resource.tickets")
 	if u == nil {
 		return
 	}
@@ -657,7 +628,7 @@ func (a *App) apiTicketCancel(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "工单不存在")
 		return
 	}
-	if u.Role == "requester" && t.Requester != u.Username {
+	if !userHasAny(u, "resource.tickets.manage", "resource.tickets.approve") && t.Requester != u.Username {
 		writeAPIError(w, http.StatusForbidden, "无权限")
 		return
 	}
@@ -668,7 +639,7 @@ func (a *App) apiTicketCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 func (a *App) apiTicketFulfill(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireStaff(w, r)
+	u := apiRequirePermission(w, r, "resource.tickets.manage")
 	if u == nil {
 		return
 	}
@@ -716,7 +687,7 @@ func cloudAccountPayload(r *http.Request) (name, provider, accessKeyID, secret s
 }
 
 func (a *App) apiCloudAccounts(w http.ResponseWriter, r *http.Request) {
-	if apiRequireAdmin(w, r) == nil {
+	if apiRequirePermission(w, r, "resource.cloud_accounts") == nil {
 		return
 	}
 	items, err := store.ListCloudAccounts()
@@ -731,7 +702,7 @@ func (a *App) apiCloudAccounts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiCloudAccountCreate(w http.ResponseWriter, r *http.Request) {
-	if apiRequireAdmin(w, r) == nil {
+	if apiRequirePermission(w, r, "resource.cloud_accounts") == nil {
 		return
 	}
 	name, provider, accessKeyID, secret, regions, enabled, err := cloudAccountPayload(r)
@@ -753,7 +724,7 @@ func (a *App) apiCloudAccountCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiCloudAccountDetail(w http.ResponseWriter, r *http.Request) {
-	if apiRequireAdmin(w, r) == nil {
+	if apiRequirePermission(w, r, "resource.cloud_accounts") == nil {
 		return
 	}
 	id, ok := parseIDParam(w, r)
@@ -773,7 +744,7 @@ func (a *App) apiCloudAccountDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiCloudAccountUpdate(w http.ResponseWriter, r *http.Request) {
-	if apiRequireAdmin(w, r) == nil {
+	if apiRequirePermission(w, r, "resource.cloud_accounts") == nil {
 		return
 	}
 	id, ok := parseIDParam(w, r)
@@ -803,7 +774,7 @@ func (a *App) apiCloudAccountUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiCloudAccountDelete(w http.ResponseWriter, r *http.Request) {
-	if apiRequireAdmin(w, r) == nil {
+	if apiRequirePermission(w, r, "resource.cloud_accounts") == nil {
 		return
 	}
 	id, ok := parseIDParam(w, r)
@@ -818,7 +789,7 @@ func (a *App) apiCloudAccountDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiUsers(w http.ResponseWriter, r *http.Request) {
-	if apiRequireAdmin(w, r) == nil {
+	if apiRequirePermission(w, r, "system.users") == nil {
 		return
 	}
 	users, err := store.ListUsers()
@@ -828,21 +799,50 @@ func (a *App) apiUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]map[string]any, 0, len(users))
 	for _, u := range users {
-		items = append(items, map[string]any{"username": u.Username, "role": u.Role})
+		items = append(items, map[string]any{
+			"id": u.ID, "username": u.Username, "role": u.Role, "roles": u.Roles, "role_ids": u.RoleIDs,
+		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "roles": domain.Roles})
+	roles, err := store.ListRoles()
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	roleItems := make([]map[string]any, 0, len(roles))
+	for _, role := range roles {
+		roleItems = append(roleItems, map[string]any{"id": role.ID, "name": role.Name, "code": role.Code})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "roles": roleItems})
 }
 
 func (a *App) apiUserCreate(w http.ResponseWriter, r *http.Request) {
-	if apiRequireAdmin(w, r) == nil {
+	if apiRequirePermission(w, r, "system.users") == nil {
 		return
 	}
-	var in struct{ Username, Password, Role string }
+	var in struct {
+		Username string  `json:"username"`
+		Password string  `json:"password"`
+		Role     string  `json:"role"`
+		RoleIDs  []int64 `json:"role_ids"`
+	}
 	if err := readJSON(r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	if err := store.CreateUser(in.Username, in.Password, in.Role); err != nil {
+	roleIDs := in.RoleIDs
+	if len(roleIDs) == 0 && in.Role != "" {
+		role, err := store.GetRoleByCode(in.Role)
+		if err != nil {
+			a.internalAPIError(w, err)
+			return
+		}
+		if role == nil {
+			writeAPIError(w, http.StatusBadRequest, "未知角色: "+in.Role)
+			return
+		}
+		roleIDs = []int64{role.ID}
+	}
+	if err := store.CreateUserWithRoles(in.Username, in.Password, roleIDs); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -850,7 +850,7 @@ func (a *App) apiUserCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiImport(w http.ResponseWriter, r *http.Request) {
-	u := apiRequireStaff(w, r)
+	u := apiRequirePermission(w, r, "resource.manage")
 	if u == nil {
 		return
 	}

@@ -1,0 +1,146 @@
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue'
+import { api } from '../api/client'
+
+type Permission = { id: number; code: string; name: string; type: string; parent_id?: number | null }
+type Role = { id: number; name: string; code: string; description: string; permission_ids: number[] }
+
+const roles = ref<Role[]>([])
+const permissions = ref<Permission[]>([])
+const error = ref('')
+const flash = ref('')
+
+const name = ref('')
+const code = ref('')
+const description = ref('')
+const selected = ref<number[]>([])
+
+const editing = ref<Role | null>(null)
+
+const rootPermissions = computed(() => permissions.value.filter((p) => !p.parent_id))
+const childrenOf = (id: number) => permissions.value.filter((p) => p.parent_id === id)
+
+async function load() {
+  const [r, p] = await Promise.all([api.roles(), api.permissions()])
+  roles.value = r.items || []
+  permissions.value = p.items || []
+}
+
+function toggle(id: number) {
+  const i = selected.value.indexOf(id)
+  if (i >= 0) selected.value.splice(i, 1)
+  else selected.value.push(id)
+}
+
+function startEdit(role: Role) {
+  editing.value = role
+  name.value = role.name
+  code.value = role.code
+  description.value = role.description || ''
+  selected.value = [...(role.permission_ids || [])]
+  error.value = ''
+  flash.value = ''
+}
+
+function reset() {
+  editing.value = null
+  name.value = ''
+  code.value = ''
+  description.value = ''
+  selected.value = []
+}
+
+async function save() {
+  error.value = ''
+  flash.value = ''
+  try {
+    if (editing.value) {
+      await api.updateRole(editing.value.id, {
+        name: name.value,
+        description: description.value,
+        permission_ids: selected.value,
+      })
+      flash.value = '已保存'
+    } else {
+      await api.createRole({
+        name: name.value,
+        code: code.value,
+        description: description.value,
+        permission_ids: selected.value,
+      })
+      flash.value = '已创建'
+    }
+    reset()
+    await load()
+  } catch (e: any) {
+    error.value = e.message
+  }
+}
+
+async function remove(role: Role) {
+  if (!confirm(`删除角色「${role.name}」？该角色下用户的绑定会被移除。`)) return
+  error.value = ''
+  flash.value = ''
+  try {
+    await api.deleteRole(role.id)
+    flash.value = '已删除'
+    if (editing.value?.id === role.id) reset()
+    await load()
+  } catch (e: any) {
+    error.value = e.message
+  }
+}
+
+onMounted(load)
+</script>
+<template>
+  <h1>角色管理</h1>
+  <div v-if="flash" class="flash">{{ flash }}</div>
+  <div v-if="error" class="flash error">{{ error }}</div>
+
+  <div class="card" style="margin-bottom: 20px">
+    <h2>{{ editing ? '编辑角色' : '新建角色' }}</h2>
+    <div class="grid-form">
+      <label>角色名称<input v-model="name" required /></label>
+      <label>角色编码<input v-model="code" :disabled="!!editing" placeholder="如 devops" /></label>
+      <label class="wide">描述<input v-model="description" /></label>
+    </div>
+    <h3 style="margin: 16px 0 8px">权限</h3>
+    <div>
+      <div v-for="p in rootPermissions" :key="p.id" style="margin-bottom: 8px">
+        <label style="display: inline-flex; gap: 6px; align-items: center">
+          <input type="checkbox" name="permissions" :value="p.code" :checked="selected.includes(p.id)" @change="toggle(p.id)" />
+          {{ p.name }} <span class="muted">{{ p.code }}</span>
+        </label>
+        <div v-if="childrenOf(p.id).length" style="margin-left: 24px; display: flex; flex-wrap: wrap; gap: 12px">
+          <label v-for="c in childrenOf(p.id)" :key="c.id" style="display: inline-flex; gap: 6px; align-items: center">
+            <input type="checkbox" name="permissions" :value="c.code" :checked="selected.includes(c.id)" @change="toggle(c.id)" />
+            {{ c.name }} <span class="muted">{{ c.code }}</span>
+          </label>
+        </div>
+      </div>
+    </div>
+    <div style="margin-top: 16px; display: flex; gap: 8px">
+      <button class="btn" @click="save">{{ editing ? '保存' : '创建' }}</button>
+      <button v-if="editing" class="btn ghost" @click="reset">取消</button>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr><th>名称</th><th>编码</th><th>描述</th><th>权限数</th><th>操作</th></tr>
+    </thead>
+    <tbody>
+      <tr v-for="r in roles" :key="r.id">
+        <td>{{ r.name }}</td>
+        <td><code>{{ r.code }}</code></td>
+        <td>{{ r.description }}</td>
+        <td>{{ r.permission_ids.length }}</td>
+        <td>
+          <button class="btn ghost" @click="startEdit(r)">编辑</button>
+          <button class="btn ghost" @click="remove(r)">删除</button>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</template>

@@ -148,7 +148,10 @@ func InitDB() error {
 	if err := MigrateCloudAccount(db); err != nil {
 		return err
 	}
-	return MigrateNotificationSent(db)
+	if err := MigrateNotificationSent(db); err != nil {
+		return err
+	}
+	return MigrateRBAC(db)
 }
 
 func MigrateResourceTable(db *sql.DB) error {
@@ -319,11 +322,31 @@ func CreateUser(username, password, role string) error {
 		return err
 	}
 	defer db.Close()
-	_, err = db.Exec(
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	res, err := tx.Exec(
 		"INSERT INTO user (username, password_hash, role) VALUES (?, ?, ?)",
 		username, hash, role,
 	)
-	return err
+	if err != nil {
+		tx.Rollback()
+		return err
+	}
+	uid, err := res.LastInsertId()
+	if err != nil {
+		tx.Rollback()
+		return err
+	}
+	var rid int64
+	if err := tx.QueryRow("SELECT id FROM role WHERE code = ?", role).Scan(&rid); err == nil {
+		if _, err := tx.Exec("INSERT OR IGNORE INTO user_role (user_id, role_id) VALUES (?, ?)", uid, rid); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func GetUser(username string) (*domain.User, error) {
@@ -342,7 +365,46 @@ func GetUser(username string) (*domain.User, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := loadUserRBAC(db, &u); err != nil {
+		return nil, err
+	}
 	return &u, nil
+}
+
+func loadUserRBAC(db *sql.DB, u *domain.User) error {
+	rows, err := db.Query(`
+		SELECT r.id, r.code FROM role r
+		JOIN user_role ur ON ur.role_id = r.id
+		WHERE ur.user_id = ? ORDER BY r.id`, u.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	roles := []string{}
+	roleIDs := []int64{}
+	for rows.Next() {
+		var id int64
+		var c string
+		if err := rows.Scan(&id, &c); err != nil {
+			return err
+		}
+		roleIDs = append(roleIDs, id)
+		roles = append(roles, c)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	u.Roles = roles
+	u.RoleIDs = roleIDs
+	if len(roles) > 0 {
+		u.Role = roles[0]
+	}
+	perms, err := userPermissionCodes(db, u.ID)
+	if err != nil {
+		return err
+	}
+	u.Permissions = perms
+	return nil
 }
 
 func ListUsers() ([]domain.User, error) {
@@ -357,14 +419,38 @@ func ListUsers() ([]domain.User, error) {
 	}
 	defer rows.Close()
 	var users []domain.User
+	byID := map[int64]int{}
 	for rows.Next() {
 		var u domain.User
 		if err := rows.Scan(&u.ID, &u.Username, &u.Role); err != nil {
 			return nil, err
 		}
+		byID[u.ID] = len(users)
 		users = append(users, u)
 	}
-	return users, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rrows, err := db.Query(`SELECT ur.user_id, r.id, r.code FROM user_role ur JOIN role r ON r.id=ur.role_id ORDER BY ur.user_id, r.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rrows.Close()
+	for rrows.Next() {
+		var uid, rid int64
+		var code string
+		if err := rrows.Scan(&uid, &rid, &code); err != nil {
+			return nil, err
+		}
+		if i, ok := byID[uid]; ok {
+			users[i].Roles = append(users[i].Roles, code)
+			users[i].RoleIDs = append(users[i].RoleIDs, rid)
+			if len(users[i].Roles) > 0 {
+				users[i].Role = users[i].Roles[0]
+			}
+		}
+	}
+	return users, rrows.Err()
 }
 
 func InitAdmin(username, password string) (string, error) {
@@ -380,19 +466,37 @@ func InitAdmin(username, password string) (string, error) {
 	var id int64
 	err = db.QueryRow("SELECT id FROM user WHERE username = ?", username).Scan(&id)
 	if err == nil {
-		_, err = db.Exec(
+		if _, err = db.Exec(
 			"UPDATE user SET password_hash = ?, role = 'admin' WHERE id = ?", hash, id,
-		)
-		return "updated", err
+		); err != nil {
+			return "", err
+		}
+		return "updated", bindAdminRole(db, id)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	_, err = db.Exec(
+	res, err := db.Exec(
 		"INSERT INTO user (username, password_hash, role) VALUES (?, ?, 'admin')",
 		username, hash,
 	)
-	return "created", err
+	if err != nil {
+		return "", err
+	}
+	id, err = res.LastInsertId()
+	if err != nil {
+		return "", err
+	}
+	return "created", bindAdminRole(db, id)
+}
+
+func bindAdminRole(db *sql.DB, userID int64) error {
+	var rid int64
+	if err := db.QueryRow("SELECT id FROM role WHERE code = 'admin'").Scan(&rid); err != nil {
+		return err
+	}
+	_, err := db.Exec("INSERT OR IGNORE INTO user_role (user_id, role_id) VALUES (?, ?)", userID, rid)
+	return err
 }
 
 // ---- 资源 ----

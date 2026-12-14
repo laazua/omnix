@@ -84,7 +84,7 @@ watch(() => route.fullPath, load)
   <div class="page-head">
     <h1>资源台账</h1>
     <div class="actions">
-      <template v-if="auth.user?.role!=='requester'">
+      <template v-if="auth.can('resource.manage')">
         <a class="btn" href="/resources/new" @click.prevent="router.push('/resources/new')">新增资源</a>
         <a class="btn ghost" :href="api.importTemplateUrl()">下载导入模板</a>
         <form method="post" action="/sync/aliyun-ecs" style="display:inline" @submit.prevent="doSync">
@@ -102,7 +102,7 @@ watch(() => route.fullPath, load)
     <tbody><tr v-for="e in importErrors" :key="e.row"><td>{{e.row}}</td><td>{{e.name}}</td><td>{{(e.errors||[]).join('；')}}</td></tr></tbody>
   </table>
 
-  <div v-if="auth.user?.role!=='requester'" class="sync-status">
+  <div v-if="auth.can('resource.manage')" class="sync-status">
     <strong>阿里云 ECS 同步：</strong>
     <template v-if="hasSyncStatus && syncStatus">
       <span>{{syncStatus.ok?'成功':'失败'}}</span>
@@ -139,7 +139,7 @@ watch(() => route.fullPath, load)
     <a v-if="q||type||status||department||holding!=='current'||expiring" class="btn ghost" href="/resources" @click.prevent="router.push('/resources')">清除</a>
   </form>
 
-  <form v-if="auth.user?.role!=='requester'" class="import" method="post" action="/import" enctype="multipart/form-data" @submit.prevent="doImport">
+  <form v-if="auth.can('resource.manage')" class="import" method="post" action="/import" enctype="multipart/form-data" @submit.prevent="doImport">
     <input type="file" name="file" accept=".csv" @change="(e:any)=>file=e.target.files[0]">
     <button type="submit">导入 CSV</button>
   </form>
