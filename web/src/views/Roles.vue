@@ -14,11 +14,26 @@ const name = ref('')
 const code = ref('')
 const description = ref('')
 const selected = ref<number[]>([])
+const openGroups = ref<number[]>([])
 
 const editing = ref<Role | null>(null)
 
 const rootPermissions = computed(() => permissions.value.filter((p) => !p.parent_id))
 const childrenOf = (id: number) => permissions.value.filter((p) => p.parent_id === id)
+
+function isOpen(id: number) {
+  return openGroups.value.includes(id)
+}
+function toggleGroup(id: number) {
+  const i = openGroups.value.indexOf(id)
+  if (i >= 0) openGroups.value.splice(i, 1)
+  else openGroups.value.push(id)
+}
+function groupCount(id: number) {
+  const ids = [id, ...childrenOf(id).map((c) => c.id)]
+  const picked = ids.filter((x) => selected.value.includes(x)).length
+  return { picked, total: ids.length }
+}
 
 async function load() {
   const [r, p] = await Promise.all([api.roles(), api.permissions()])
@@ -38,6 +53,7 @@ function startEdit(role: Role) {
   code.value = role.code
   description.value = role.description || ''
   selected.value = [...(role.permission_ids || [])]
+  openGroups.value = []
   error.value = ''
   flash.value = ''
 }
@@ -48,6 +64,7 @@ function reset() {
   code.value = ''
   description.value = ''
   selected.value = []
+  openGroups.value = []
 }
 
 async function save() {
@@ -106,14 +123,22 @@ onMounted(load)
       <label class="wide">描述<input v-model="description" /></label>
     </div>
     <h3 style="margin: 16px 0 8px">权限</h3>
-    <div>
-      <div v-for="p in rootPermissions" :key="p.id" style="margin-bottom: 8px">
-        <label style="display: inline-flex; gap: 6px; align-items: center">
-          <input type="checkbox" name="permissions" :value="p.code" :checked="selected.includes(p.id)" @change="toggle(p.id)" />
-          {{ p.name }} <span class="muted">{{ p.code }}</span>
-        </label>
-        <div v-if="childrenOf(p.id).length" style="margin-left: 24px; display: flex; flex-wrap: wrap; gap: 12px">
-          <label v-for="c in childrenOf(p.id)" :key="c.id" style="display: inline-flex; gap: 6px; align-items: center">
+    <div class="perm-groups">
+      <div v-for="p in rootPermissions" :key="p.id" class="perm-group">
+        <button type="button" class="perm-group-head" @click="toggleGroup(p.id)">
+          <span class="perm-group-title">
+            <span class="perm-arrow" :class="{ open: isOpen(p.id) }">▸</span>
+            {{ p.name }}
+            <span class="muted">{{ p.code }}</span>
+          </span>
+          <span class="muted">已选 {{ groupCount(p.id).picked }}/{{ groupCount(p.id).total }}</span>
+        </button>
+        <div v-if="isOpen(p.id)" class="perm-group-body">
+          <label class="perm-item">
+            <input type="checkbox" name="permissions" :value="p.code" :checked="selected.includes(p.id)" @change="toggle(p.id)" />
+            {{ p.name }} <span class="muted">(本组)</span>
+          </label>
+          <label v-for="c in childrenOf(p.id)" :key="c.id" class="perm-item">
             <input type="checkbox" name="permissions" :value="c.code" :checked="selected.includes(c.id)" @change="toggle(c.id)" />
             {{ c.name }} <span class="muted">{{ c.code }}</span>
           </label>

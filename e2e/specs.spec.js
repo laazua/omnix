@@ -13,6 +13,7 @@ async function createUser(page, username, password, roleCode) {
   await page.goto('/users');
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(password);
+  await page.locator('.collapse-picker-head').click();
   await page.locator(`input[name="roles"][value="${roleCode}"]`).check();
   await page.getByRole('button', { name: '创建' }).click();
   await expect(page.getByRole('cell', { name: username })).toBeVisible();
@@ -66,6 +67,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await page.goto('/roles');
     await page.getByLabel('角色名称').fill('仅首页');
     await page.getByLabel('角色编码').fill('homeonly');
+    await page.locator('.perm-group-head', { hasText: 'home' }).first().click();
     await page.locator('input[name="permissions"][value="home"]').check();
     await page.getByRole('button', { name: '创建' }).click();
     await expect(page.getByRole('cell', { name: 'homeonly' })).toBeVisible();
