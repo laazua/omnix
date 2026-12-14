@@ -95,6 +95,13 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 	if playbook == "" || !safeName.MatchString(playbook) {
 		return "", fmt.Errorf("playbook 路径无效")
 	}
+	ansibleBin := str(cfg, "ansible_bin")
+	if ansibleBin == "" {
+		ansibleBin = "ansible-playbook"
+	}
+	if !safeName.MatchString(ansibleBin) {
+		return "", fmt.Errorf("ansible 执行路径无效")
+	}
 	extraVars := str(cfg, "extra_vars")
 	if extraVars == "" {
 		extraVars = "{}"
@@ -123,7 +130,7 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any) (string, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "ansible-playbook", "-i", invPath, playbook, "--extra-vars", extraVars)
+	cmd := exec.CommandContext(ctx, ansibleBin, "-i", invPath, playbook, "--extra-vars", extraVars)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
@@ -152,6 +159,13 @@ func runKubernetes(task domain.ReleaseTask, cfg map[string]any) (string, error) 
 	container := str(cfg, "container")
 	image := str(cfg, "image")
 	tag := str(cfg, "tag")
+	kubectlBin := str(cfg, "kubectl_bin")
+	if kubectlBin == "" {
+		kubectlBin = "kubectl"
+	}
+	if !safeName.MatchString(kubectlBin) {
+		return "", fmt.Errorf("kubectl 执行路径无效")
+	}
 	if namespace == "" {
 		namespace = "default"
 	}
@@ -174,7 +188,7 @@ func runKubernetes(task domain.ReleaseTask, cfg map[string]any) (string, error) 
 	containerArg := fmt.Sprintf("%s=%s", container, imageRef)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubePath, "-n", namespace, "set", "image", target, containerArg)
+	cmd := exec.CommandContext(ctx, kubectlBin, "--kubeconfig", kubePath, "-n", namespace, "set", "image", target, containerArg)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf

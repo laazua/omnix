@@ -9,7 +9,7 @@ const error = ref('')
 const flash = ref('')
 const detail = ref<any>(null)
 const editing = ref<any>(null)
-const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_id:0, playbook:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'' })
+const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_id:0, playbook:'', ansible_bin:'ansible-playbook', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' })
 
 async function load(){
   error.value=''
@@ -20,12 +20,12 @@ async function load(){
   }catch(e:any){ error.value=e.message }
 }
 function buildConfig(){
-  if(form.value.type==='ansible_host') return { playbook: form.value.playbook, extra_vars: form.value.extra_vars }
-  return { namespace: form.value.namespace, deployment: form.value.deployment, container: form.value.container, image: form.value.image, tag: form.value.tag }
+  if(form.value.type==='ansible_host') return { playbook: form.value.playbook, ansible_bin: form.value.ansible_bin || 'ansible-playbook', extra_vars: form.value.extra_vars }
+  return { namespace: form.value.namespace, deployment: form.value.deployment, container: form.value.container, image: form.value.image, tag: form.value.tag, kubectl_bin: form.value.kubectl_bin || 'kubectl' }
 }
 function resetForm(){
   editing.value=null
-  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_id:0, playbook:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'' }
+  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_id:0, playbook:'', ansible_bin:'ansible-playbook', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' }
 }
 async function saveTask(){
   error.value=''; flash.value=''
@@ -51,8 +51,8 @@ async function startEdit(id:number){
     try{ cfg = JSON.parse(t.config || '{}') }catch{ cfg = {} }
     form.value = {
       name: t.name || '', type: t.type || 'ansible_host', credential_id: t.credential_id || 0, resource_id: t.resource_id || 0,
-      playbook: cfg.playbook || '', extra_vars: cfg.extra_vars || '{}',
-      namespace: cfg.namespace || 'default', deployment: cfg.deployment || '', container: cfg.container || '', image: cfg.image || '', tag: cfg.tag || ''
+      playbook: cfg.playbook || '', ansible_bin: cfg.ansible_bin || 'ansible-playbook', extra_vars: cfg.extra_vars || '{}',
+      namespace: cfg.namespace || 'default', deployment: cfg.deployment || '', container: cfg.container || '', image: cfg.image || '', tag: cfg.tag || '', kubectl_bin: cfg.kubectl_bin || 'kubectl'
     }
     window.scrollTo({top:0, behavior:'smooth'})
   }catch(e:any){ error.value=e.message }
@@ -94,6 +94,7 @@ onMounted(load)
         </select>
       </label>
       <label v-if="form.type==='ansible_host'" class="wide">Playbook 路径<input v-model="form.playbook" placeholder="/srv/playbooks/deploy.yml" required></label>
+      <label v-if="form.type==='ansible_host'" class="wide">Ansible 执行路径<input v-model="form.ansible_bin" placeholder="ansible-playbook 或 /usr/bin/ansible-playbook"></label>
       <label v-if="form.type==='ansible_host'" class="wide">extra_vars (JSON)<textarea v-model="form.extra_vars" rows="3" placeholder='{"version":"v1.0.0"}'></textarea></label>
 
       <label v-if="form.type==='kubernetes'">Namespace<input v-model="form.namespace" placeholder="default"></label>
@@ -101,6 +102,7 @@ onMounted(load)
       <label v-if="form.type==='kubernetes'">Container<input v-model="form.container" required></label>
       <label v-if="form.type==='kubernetes'">Image<input v-model="form.image" placeholder="registry.example.com/app" required></label>
       <label v-if="form.type==='kubernetes'">Tag<input v-model="form.tag" placeholder="v1.0.0" required></label>
+      <label v-if="form.type==='kubernetes'" class="wide">kubectl 执行路径<input v-model="form.kubectl_bin" placeholder="kubectl 或 /usr/local/bin/kubectl"></label>
 
       <div class="form-actions">
         <button type="submit">{{editing ? '保存修改' : '创建任务'}}</button>
