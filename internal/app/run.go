@@ -14,6 +14,9 @@ import (
 func envOr(key, fallback string) string { return store.EnvOr(key, fallback) }
 
 func Run() error {
+	if err := LoadDotEnv(envOr("OMNIX_ENV_FILE", ".env")); err != nil {
+		return err
+	}
 	if err := store.InitDB(); err != nil {
 		return err
 	}
@@ -40,6 +43,9 @@ func Run() error {
 }
 
 func InitAdminCmd(username, password string) (string, error) {
+	if err := LoadDotEnv(envOr("OMNIX_ENV_FILE", ".env")); err != nil {
+		return "", err
+	}
 	if err := store.InitDB(); err != nil {
 		return "", err
 	}
