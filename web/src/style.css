@@ -261,3 +261,6 @@ tbody tr:last-child td { border-bottom: none; }
 .perm-group-body, .collapse-picker-body { padding: 0 12px 12px; display: flex; flex-wrap: wrap; gap: 10px 16px; border-top: 1px solid var(--line); }
 .perm-item { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .collapse-picker { border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; }
+
+/* fullscreen */
+.header-btn { padding: 6px 10px; font-size: 13px; line-height: 1.2; }
