@@ -6,14 +6,33 @@ const items = ref<any[]>([])
 const error = ref('')
 const flash = ref('')
 const editing = ref<any>(null)
-const form = ref<any>({ name:'', type:'ssh', username:'', port:22, secret:'' })
+const form = ref<any>({ name:'', type:'ssh', auth_type:'password', username:'', port:22, secret:'' })
 
 async function load(){
   error.value=''
   try{ const d = await api.releaseCredentials(); items.value=d.items||[] }catch(e:any){ error.value=e.message }
 }
-function reset(){ editing.value=null; form.value={name:'',type:'ssh',username:'',port:22,secret:''} }
-function startEdit(c:any){ editing.value=c; form.value={name:c.name,type:c.type,username:c.username||'',port:c.port||22,secret:''}; error.value=''; flash.value='' }
+function reset(){ editing.value=null; form.value={name:'',type:'ssh',auth_type:'password',username:'',port:22,secret:''} }
+function startEdit(c:any){ editing.value=c; form.value={name:c.name,type:c.type,auth_type:c.auth_type||(c.type==='ssh'?'password':''),username:c.username||'',port:c.port||22,secret:''}; error.value=''; flash.value='' }
+function secretLabel(){
+  if(form.value.type==='kubernetes') return 'kubeconfig（敏感）'
+  if(form.value.auth_type==='password') return '密码（敏感）'
+  if(form.value.auth_type==='ssh_cert') return '私钥/证书内容（敏感）'
+  return '私钥（敏感）'
+}
+function secretPlaceholder(){
+  if(editing.value) return '留空则不修改'
+  if(form.value.type==='kubernetes') return '粘贴 kubeconfig 内容'
+  if(form.value.auth_type==='password') return '输入 SSH 密码'
+  if(form.value.auth_type==='ssh_cert') return '粘贴 CA 签名对应的私钥内容'
+  return '粘贴私钥内容（含 BEGIN ... PRIVATE KEY）'
+}
+function authTypeText(c:any){
+  if(c.type!=='ssh') return '—'
+  if(c.auth_type==='ssh_cert') return 'SSH CA证书'
+  if(c.auth_type==='private_key') return '私钥'
+  return '密码'
+}
 async function save(){
   error.value=''; flash.value=''
   try{
@@ -41,10 +60,17 @@ onMounted(load)
           <option value="kubernetes">Kubernetes（kubeconfig）</option>
         </select>
       </label>
+      <label v-if="form.type==='ssh'">认证方式
+        <select v-model="form.auth_type">
+          <option value="password">密码认证</option>
+          <option value="private_key">私钥认证</option>
+          <option value="ssh_cert">SSH CA证书认证</option>
+        </select>
+      </label>
       <label v-if="form.type==='ssh'">用户名<input v-model="form.username" :required="form.type==='ssh'"></label>
       <label v-if="form.type==='ssh'">端口<input v-model.number="form.port" type="number" min="1" max="65535"></label>
-      <label class="wide">{{form.type==='kubernetes' ? 'kubeconfig（敏感）' : '私钥/密码（敏感）'}}
-        <textarea v-model="form.secret" rows="5" :placeholder="editing ? '留空则不修改' : '粘贴密钥内容'" :required="!editing"></textarea>
+      <label class="wide">{{secretLabel()}}
+        <textarea v-model="form.secret" rows="5" :placeholder="secretPlaceholder()" :required="!editing"></textarea>
       </label>
       <div class="form-actions">
         <button type="submit">{{editing?'保存修改':'创建'}}</button>
@@ -57,11 +83,12 @@ onMounted(load)
   <section class="card">
     <h2>凭证列表</h2>
     <table>
-      <thead><tr><th>名称</th><th>类型</th><th>用户/端口</th><th>密钥</th><th>时间</th><th>操作</th></tr></thead>
+      <thead><tr><th>名称</th><th>类型</th><th>认证方式</th><th>用户/端口</th><th>密钥</th><th>时间</th><th>操作</th></tr></thead>
       <tbody>
         <tr v-for="c in items" :key="c.id">
           <td>{{c.name}}</td>
           <td>{{c.type}}</td>
+          <td>{{authTypeText(c)}}</td>
           <td>{{c.type==='ssh' ? (c.username + ':' + c.port) : '—'}}</td>
           <td>{{c.secret_masked || '—'}}</td>
           <td>{{c.updated_at}}</td>
@@ -70,7 +97,7 @@ onMounted(load)
             <button class="btn ghost" @click="remove(c)">删除</button>
           </td>
         </tr>
-        <tr v-if="!items.length"><td colspan="6" class="muted">暂无凭证</td></tr>
+        <tr v-if="!items.length"><td colspan="7" class="muted">暂无凭证</td></tr>
       </tbody>
     </table>
   </section>
