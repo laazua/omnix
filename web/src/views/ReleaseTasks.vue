@@ -1,0 +1,110 @@
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { api } from '../api/client'
+
+const tasks = ref<any[]>([])
+const credentials = ref<any[]>([])
+const resources = ref<any[]>([])
+const error = ref('')
+const flash = ref('')
+const detail = ref<any>(null)
+const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_id:0, playbook:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'' })
+
+async function load(){
+  error.value=''
+  try{
+    const [t,c,r] = await Promise.all([api.releaseTasks(), api.releaseCredentials(), api.resources('')])
+    tasks.value=t.items||[]; credentials.value=c.items||[]; resources.value=r.items||[]
+    if(!form.value.credential_id && credentials.value.length) form.value.credential_id = credentials.value[0].id
+  }catch(e:any){ error.value=e.message }
+}
+function buildConfig(){
+  if(form.value.type==='ansible_host') return { playbook: form.value.playbook, extra_vars: form.value.extra_vars }
+  return { namespace: form.value.namespace, deployment: form.value.deployment, container: form.value.container, image: form.value.image, tag: form.value.tag }
+}
+async function createTask(){
+  error.value=''; flash.value=''
+  try{
+    const d = await api.createReleaseTask({ name: form.value.name, type: form.value.type, credential_id: Number(form.value.credential_id), resource_id: Number(form.value.resource_id)||0, config: buildConfig() })
+    flash.value = `任务已创建 #${d.id}`
+    form.value.name=''
+    await load()
+  }catch(e:any){ error.value=e.message }
+}
+async function runTask(t:any){
+  error.value=''; flash.value=''
+  try{ const d = await api.runReleaseTask(t.id); flash.value=d.message||'已触发'; await load(); if(detail.value?.id===t.id) await openDetail(t.id) }catch(e:any){ error.value=e.message }
+}
+async function openDetail(id:number){
+  try{ detail.value = await api.releaseTask(id) }catch(e:any){ error.value=e.message }
+}
+onMounted(load)
+</script>
+<template>
+  <h1>发布任务</h1>
+  <div v-if="flash" class="flash">{{flash}}</div>
+  <div v-if="error" class="flash error">{{error}}</div>
+
+  <section class="card">
+    <h2>新建发布任务</h2>
+    <form class="form-grid" @submit.prevent="createTask">
+      <label>任务名称<input v-model="form.name" required placeholder="发布-xxx"></label>
+      <label>类型
+        <select v-model="form.type">
+          <option value="ansible_host">Ansible 主机发布</option>
+          <option value="kubernetes">Kubernetes 发布</option>
+        </select>
+      </label>
+      <label>凭证
+        <select v-model.number="form.credential_id" required>
+          <option :value="0">请选择</option>
+          <option v-for="c in credentials" :key="c.id" :value="c.id">{{c.name}} ({{c.type}})</option>
+        </select>
+      </label>
+      <label v-if="form.type==='ansible_host'">目标主机
+        <select v-model.number="form.resource_id">
+          <option :value="0">请选择</option>
+          <option v-for="r in resources" :key="r.id" :value="r.id">{{r.name}} {{r.ip || r.private_ip}}</option>
+        </select>
+      </label>
+      <label v-if="form.type==='ansible_host'" class="wide">Playbook 路径<input v-model="form.playbook" placeholder="/srv/playbooks/deploy.yml" required></label>
+      <label v-if="form.type==='ansible_host'" class="wide">extra_vars (JSON)<textarea v-model="form.extra_vars" rows="3" placeholder='{"version":"v1.0.0"}'></textarea></label>
+
+      <label v-if="form.type==='kubernetes'">Namespace<input v-model="form.namespace" placeholder="default"></label>
+      <label v-if="form.type==='kubernetes'">Deployment<input v-model="form.deployment" required></label>
+      <label v-if="form.type==='kubernetes'">Container<input v-model="form.container" required></label>
+      <label v-if="form.type==='kubernetes'">Image<input v-model="form.image" placeholder="registry.example.com/app" required></label>
+      <label v-if="form.type==='kubernetes'">Tag<input v-model="form.tag" placeholder="v1.0.0" required></label>
+
+      <div class="form-actions"><button type="submit">创建任务</button></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>任务列表</h2>
+    <table>
+      <thead><tr><th>ID</th><th>名称</th><th>类型</th><th>状态</th><th>创建人</th><th>时间</th><th>操作</th></tr></thead>
+      <tbody>
+        <tr v-for="t in tasks" :key="t.id">
+          <td>{{t.id}}</td>
+          <td><a href="#" @click.prevent="openDetail(t.id)">{{t.name}}</a></td>
+          <td>{{t.type}}</td>
+          <td>{{t.status}}</td>
+          <td>{{t.created_by}}</td>
+          <td>{{t.updated_at}}</td>
+          <td>
+            <button class="btn ghost" @click="runTask(t)">执行</button>
+            <button class="btn ghost" @click="openDetail(t.id)">日志</button>
+          </td>
+        </tr>
+        <tr v-if="!tasks.length"><td colspan="7" class="muted">暂无任务</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section v-if="detail" class="card">
+    <h2>任务详情 #{{detail.id}}</h2>
+    <p class="muted">状态：{{detail.status}} · 开始：{{detail.started_at||'—'}} · 结束：{{detail.finished_at||'—'}}</p>
+    <pre style="white-space:pre-wrap;background:#111;color:#eee;padding:12px;border-radius:8px;max-height:420px;overflow:auto">{{detail.log_text || '暂无日志'}}</pre>
+  </section>
+</template>

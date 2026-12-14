@@ -1,0 +1,77 @@
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { api } from '../api/client'
+
+const items = ref<any[]>([])
+const error = ref('')
+const flash = ref('')
+const editing = ref<any>(null)
+const form = ref<any>({ name:'', type:'ssh', username:'', port:22, secret:'' })
+
+async function load(){
+  error.value=''
+  try{ const d = await api.releaseCredentials(); items.value=d.items||[] }catch(e:any){ error.value=e.message }
+}
+function reset(){ editing.value=null; form.value={name:'',type:'ssh',username:'',port:22,secret:''} }
+function startEdit(c:any){ editing.value=c; form.value={name:c.name,type:c.type,username:c.username||'',port:c.port||22,secret:''}; error.value=''; flash.value='' }
+async function save(){
+  error.value=''; flash.value=''
+  try{
+    if(editing.value) await api.updateReleaseCredential(editing.value.id, form.value)
+    else await api.createReleaseCredential(form.value)
+    flash.value = editing.value ? '凭证已更新' : '凭证已创建'
+    reset(); await load()
+  }catch(e:any){ error.value=e.message }
+}
+async function remove(c:any){ if(!confirm(`确认删除凭证 ${c.name}？`)) return; try{ await api.deleteReleaseCredential(c.id); flash.value='凭证已删除'; await load() }catch(e:any){ error.value=e.message } }
+onMounted(load)
+</script>
+<template>
+  <h1>认证管理</h1>
+  <div v-if="flash" class="flash">{{flash}}</div>
+  <div v-if="error" class="flash error">{{error}}</div>
+
+  <section class="card">
+    <h2>{{editing?'编辑凭证':'新增凭证'}}</h2>
+    <form class="form-grid" @submit.prevent="save">
+      <label>名称<input v-model="form.name" required></label>
+      <label>类型
+        <select v-model="form.type">
+          <option value="ssh">SSH（Ansible 主机）</option>
+          <option value="kubernetes">Kubernetes（kubeconfig）</option>
+        </select>
+      </label>
+      <label v-if="form.type==='ssh'">用户名<input v-model="form.username" :required="form.type==='ssh'"></label>
+      <label v-if="form.type==='ssh'">端口<input v-model.number="form.port" type="number" min="1" max="65535"></label>
+      <label class="wide">{{form.type==='kubernetes' ? 'kubeconfig（敏感）' : '私钥/密码（敏感）'}}
+        <textarea v-model="form.secret" rows="5" :placeholder="editing ? '留空则不修改' : '粘贴密钥内容'" :required="!editing"></textarea>
+      </label>
+      <div class="form-actions">
+        <button type="submit">{{editing?'保存修改':'创建'}}</button>
+        <button v-if="editing" type="button" class="btn ghost" @click="reset">取消</button>
+      </div>
+    </form>
+    <p class="muted" style="margin-top:8px">敏感信息使用 OMNIX_ENCRYPTION_KEY 加密存储，列表不回显明文。</p>
+  </section>
+
+  <section class="card">
+    <h2>凭证列表</h2>
+    <table>
+      <thead><tr><th>名称</th><th>类型</th><th>用户/端口</th><th>密钥</th><th>时间</th><th>操作</th></tr></thead>
+      <tbody>
+        <tr v-for="c in items" :key="c.id">
+          <td>{{c.name}}</td>
+          <td>{{c.type}}</td>
+          <td>{{c.type==='ssh' ? (c.username + ':' + c.port) : '—'}}</td>
+          <td>{{c.secret_masked || '—'}}</td>
+          <td>{{c.updated_at}}</td>
+          <td>
+            <button class="btn ghost" @click="startEdit(c)">编辑</button>
+            <button class="btn ghost" @click="remove(c)">删除</button>
+          </td>
+        </tr>
+        <tr v-if="!items.length"><td colspan="6" class="muted">暂无凭证</td></tr>
+      </tbody>
+    </table>
+  </section>
+</template>

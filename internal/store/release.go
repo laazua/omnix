@@ -1,0 +1,329 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"omnix/internal/domain"
+	"strings"
+)
+
+func MigrateRelease(db *sql.DB) error {
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS release_credential (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  type TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  port INTEGER NOT NULL DEFAULT 22,
+  secret_ciphertext TEXT NOT NULL DEFAULT '',
+  secret_nonce TEXT NOT NULL DEFAULT '',
+  meta_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);`,
+		`CREATE TABLE IF NOT EXISTS release_task (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  status TEXT NOT NULL,
+  credential_id INTEGER NOT NULL DEFAULT 0,
+  resource_id INTEGER NOT NULL DEFAULT 0,
+  config_json TEXT NOT NULL DEFAULT '{}',
+  log_text TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  started_at TEXT NOT NULL DEFAULT '',
+  finished_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);`,
+	}
+	for _, s := range stmts {
+		if _, err := db.Exec(s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func maskSecret(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if len(s) <= 4 {
+		return "****"
+	}
+	return "****" + s[len(s)-4:]
+}
+
+func ValidateReleaseCredential(name, typ, username string, port int) []string {
+	var msgs []string
+	if strings.TrimSpace(name) == "" {
+		msgs = append(msgs, "缺少必填字段: name")
+	}
+	if !domain.Contains(domain.ReleaseCredentialTypes, typ) {
+		msgs = append(msgs, "type 无效")
+	}
+	if typ == "ssh" && strings.TrimSpace(username) == "" {
+		msgs = append(msgs, "缺少必填字段: username")
+	}
+	if typ == "ssh" && (port <= 0 || port > 65535) {
+		msgs = append(msgs, "port 无效")
+	}
+	return msgs
+}
+
+func CreateReleaseCredential(name, typ, username string, port int, secret, metaJSON string) (int64, error) {
+	name = strings.TrimSpace(name)
+	typ = strings.TrimSpace(typ)
+	username = strings.TrimSpace(username)
+	if typ == "kubernetes" && port == 0 {
+		port = 0
+	}
+	if typ == "ssh" && port == 0 {
+		port = 22
+	}
+	if msgs := ValidateReleaseCredential(name, typ, username, port); len(msgs) > 0 {
+		return 0, &domain.ValidationError{Messages: msgs}
+	}
+	if strings.TrimSpace(secret) == "" {
+		return 0, &domain.ValidationError{Messages: []string{"缺少必填字段: secret"}}
+	}
+	ct, nonce, err := EncryptSecret(secret)
+	if err != nil {
+		return 0, err
+	}
+	if strings.TrimSpace(metaJSON) == "" {
+		metaJSON = "{}"
+	}
+	db, err := Open()
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	now := domain.Now()
+	res, err := db.Exec(`INSERT INTO release_credential(name,type,username,port,secret_ciphertext,secret_nonce,meta_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+		name, typ, username, port, ct, nonce, metaJSON, now, now)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return 0, fmt.Errorf("凭证名称已存在")
+		}
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func ListReleaseCredentials() ([]domain.ReleaseCredential, error) {
+	db, err := Open()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT id,name,type,username,port,secret_ciphertext,created_at,updated_at FROM release_credential ORDER BY id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.ReleaseCredential
+	for rows.Next() {
+		var c domain.ReleaseCredential
+		var ct string
+		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.Username, &c.Port, &ct, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, err
+		}
+		c.HasSecret = ct != ""
+		if c.HasSecret {
+			c.SecretMask = "******"
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func GetReleaseCredential(id int64) (*domain.ReleaseCredential, error) {
+	db, err := Open()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	var c domain.ReleaseCredential
+	var ct string
+	err = db.QueryRow(`SELECT id,name,type,username,port,secret_ciphertext,created_at,updated_at FROM release_credential WHERE id=?`, id).
+		Scan(&c.ID, &c.Name, &c.Type, &c.Username, &c.Port, &ct, &c.CreatedAt, &c.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	c.HasSecret = ct != ""
+	if c.HasSecret {
+		c.SecretMask = "******"
+	}
+	return &c, nil
+}
+
+func GetReleaseCredentialSecret(id int64) (string, error) {
+	db, err := Open()
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	var ct, nonce string
+	err = db.QueryRow(`SELECT secret_ciphertext,secret_nonce FROM release_credential WHERE id=?`, id).Scan(&ct, &nonce)
+	if err != nil {
+		return "", err
+	}
+	return DecryptSecret(ct, nonce)
+}
+
+func UpdateReleaseCredential(id int64, name, typ, username string, port int, secret, metaJSON string) error {
+	name = strings.TrimSpace(name)
+	typ = strings.TrimSpace(typ)
+	username = strings.TrimSpace(username)
+	if typ == "ssh" && port == 0 {
+		port = 22
+	}
+	if msgs := ValidateReleaseCredential(name, typ, username, port); len(msgs) > 0 {
+		return &domain.ValidationError{Messages: msgs}
+	}
+	if strings.TrimSpace(metaJSON) == "" {
+		metaJSON = "{}"
+	}
+	db, err := Open()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	now := domain.Now()
+	if strings.TrimSpace(secret) != "" {
+		ct, nonce, err := EncryptSecret(secret)
+		if err != nil {
+			return err
+		}
+		_, err = db.Exec(`UPDATE release_credential SET name=?,type=?,username=?,port=?,secret_ciphertext=?,secret_nonce=?,meta_json=?,updated_at=? WHERE id=?`,
+			name, typ, username, port, ct, nonce, metaJSON, now, id)
+		return err
+	}
+	_, err = db.Exec(`UPDATE release_credential SET name=?,type=?,username=?,port=?,meta_json=?,updated_at=? WHERE id=?`,
+		name, typ, username, port, metaJSON, now, id)
+	return err
+}
+
+func DeleteReleaseCredential(id int64) error {
+	db, err := Open()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec(`DELETE FROM release_credential WHERE id=?`, id)
+	return err
+}
+
+func CreateReleaseTask(name, typ string, credentialID, resourceID int64, config map[string]any, createdBy string) (int64, error) {
+	name = strings.TrimSpace(name)
+	typ = strings.TrimSpace(typ)
+	if name == "" {
+		return 0, &domain.ValidationError{Messages: []string{"缺少必填字段: name"}}
+	}
+	if !domain.Contains(domain.ReleaseTaskTypes, typ) {
+		return 0, &domain.ValidationError{Messages: []string{"type 无效"}}
+	}
+	if credentialID <= 0 {
+		return 0, &domain.ValidationError{Messages: []string{"缺少必填字段: credential_id"}}
+	}
+	b, _ := json.Marshal(config)
+	db, err := Open()
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	now := domain.Now()
+	res, err := db.Exec(`INSERT INTO release_task(name,type,status,credential_id,resource_id,config_json,log_text,created_by,started_at,finished_at,created_at,updated_at)
+VALUES(?,?,?,?,?,?,?, ?,?,?,?,?)`, name, typ, "pending", credentialID, resourceID, string(b), "", createdBy, "", "", now, now)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func ListReleaseTasks() ([]domain.ReleaseTask, error) {
+	db, err := Open()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT id,name,type,status,credential_id,resource_id,config_json,created_by,started_at,finished_at,created_at,updated_at FROM release_task ORDER BY id DESC LIMIT 200`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.ReleaseTask
+	for rows.Next() {
+		var t domain.ReleaseTask
+		if err := rows.Scan(&t.ID, &t.Name, &t.Type, &t.Status, &t.CredentialID, &t.ResourceID, &t.Config, &t.CreatedBy, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func GetReleaseTask(id int64) (*domain.ReleaseTask, error) {
+	db, err := Open()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	var t domain.ReleaseTask
+	err = db.QueryRow(`SELECT id,name,type,status,credential_id,resource_id,config_json,log_text,created_by,started_at,finished_at,created_at,updated_at FROM release_task WHERE id=?`, id).
+		Scan(&t.ID, &t.Name, &t.Type, &t.Status, &t.CredentialID, &t.ResourceID, &t.Config, &t.LogText, &t.CreatedBy, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+func UpdateReleaseTaskStatus(id int64, status, logText, startedAt, finishedAt string) error {
+	db, err := Open()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec(`UPDATE release_task SET status=?, log_text=?, started_at=CASE WHEN ?!='' THEN ? ELSE started_at END, finished_at=?, updated_at=? WHERE id=?`,
+		status, logText, startedAt, startedAt, finishedAt, domain.Now(), id)
+	return err
+}
+
+func AppendReleaseTaskLog(id int64, chunk string) error {
+	db, err := Open()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec(`UPDATE release_task SET log_text = CASE WHEN length(log_text) > 256000 THEN log_text ELSE log_text || ? END, updated_at=? WHERE id=?`, chunk, domain.Now(), id)
+	return err
+}
+
+func MarkReleaseTaskRunning(id int64) (bool, error) {
+	db, err := Open()
+	if err != nil {
+		return false, err
+	}
+	defer db.Close()
+	res, err := db.Exec(`UPDATE release_task SET status='running', started_at=?, finished_at='', updated_at=? WHERE id=? AND status IN ('pending','failed','success')`, domain.Now(), domain.Now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+func FinishReleaseTask(id int64, status, logText string) error {
+	return UpdateReleaseTaskStatus(id, status, logText, "", domain.Now())
+}
