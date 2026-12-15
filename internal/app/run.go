@@ -22,6 +22,9 @@ func Run() error {
 	if err := httpapi.ValidateSessionSecret(); err != nil {
 		return err
 	}
+	if err := store.ValidateEncryptionKey(); err != nil {
+		return err
+	}
 	if err := store.InitDB(); err != nil {
 		return err
 	}
