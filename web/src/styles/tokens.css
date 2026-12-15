@@ -1,0 +1,17 @@
+:root {
+  --fg: #1e293b;
+  --fg-soft: #475569;
+  --muted: #64748b;
+  --line: #e2e8f0;
+  --line-light: #edf2f7;
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-soft: #f0fdfa;
+  --bg: #f6f8fa;
+  --bg-warm: #fbfcfd;
+  --surface: #ffffff;
+  --radius: 10px;
+  --radius-sm: 8px;
+  --shadow: 0 1px 2px rgba(15,23,42,.04), 0 6px 16px rgba(15,23,42,.03);
+  --shadow-lg: 0 10px 30px rgba(15,23,42,.08);
+}

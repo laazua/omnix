@@ -3,6 +3,9 @@ import { ref, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { auth } from '../store/auth'
+import PageHeader from '../components/PageHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
+import LoadingBlock from '../components/LoadingBlock.vue'
 const route = useRoute(); const router = useRouter()
 const items = ref<any[]>([])
 const types = ref<string[]>([])
@@ -23,18 +26,22 @@ const syncDialog = ref<HTMLDialogElement|null>(null)
 const cloudAccounts = ref<any[]>([])
 const syncAccountID = ref<number>(0)
 const syncLoading = ref(false)
+const loading = ref(false)
 
 async function load(){
-  q.value = String(route.query.q||''); type.value = String(route.query.type||'')
-  status.value = String(route.query.status||''); department.value = String(route.query.department||'')
-  holding.value = String(route.query.holding||'current'); expiring.value = String(route.query.expiring||'')
-  const qs = new URLSearchParams()
-  if(q.value) qs.set('q',q.value); if(type.value) qs.set('type',type.value)
-  if(status.value) qs.set('status',status.value); if(department.value) qs.set('department',department.value)
-  if(holding.value) qs.set('holding',holding.value); if(expiring.value) qs.set('expiring',expiring.value)
-  const d = await api.resources(qs.toString()?`?${qs.toString()}`:'')
-  items.value=d.items; types.value=d.types; statuses.value=d.statuses; departments.value=d.departments
-  syncStatus.value=d.syncStatus; hasSyncStatus.value=d.hasSyncStatus
+  loading.value = true
+  try {
+    q.value = String(route.query.q||''); type.value = String(route.query.type||'')
+    status.value = String(route.query.status||''); department.value = String(route.query.department||'')
+    holding.value = String(route.query.holding||'current'); expiring.value = String(route.query.expiring||'')
+    const qs = new URLSearchParams()
+    if(q.value) qs.set('q',q.value); if(type.value) qs.set('type',type.value)
+    if(status.value) qs.set('status',status.value); if(department.value) qs.set('department',department.value)
+    if(holding.value) qs.set('holding',holding.value); if(expiring.value) qs.set('expiring',expiring.value)
+    const d = await api.resources(qs.toString()?`?${qs.toString()}`:'')
+    items.value=d.items; types.value=d.types; statuses.value=d.statuses; departments.value=d.departments
+    syncStatus.value=d.syncStatus; hasSyncStatus.value=d.hasSyncStatus
+  } finally { loading.value = false }
 }
 function applyFilters(){
   const query:any = {}
@@ -114,9 +121,8 @@ onMounted(load)
 watch(() => route.fullPath, load)
 </script>
 <template>
-  <div class="page-head">
-    <h1>资源台账</h1>
-    <div class="actions">
+  <PageHeader title="资源台账" desc="统一管理云资源与自建资源，支持筛选、导入与同步。">
+    <template #actions>
       <template v-if="auth.can('resource.manage')">
         <a class="btn" href="/resources/new" @click.prevent="router.push('/resources/new')">新增资源</a>
         <details ref="moreMenu" class="more-menu">
@@ -128,8 +134,8 @@ watch(() => route.fullPath, load)
         </details>
       </template>
       <a class="btn ghost" :href="exportHref()">导出当前结果</a>
-    </div>
-  </div>
+    </template>
+  </PageHeader>
   <div v-if="flash" class="flash">{{flash}}</div>
   <div v-if="importWarnings.length" class="flash">提示：{{importWarnings.join('；')}}</div>
   <div v-if="pageError" class="flash error">{{pageError}}</div>
@@ -171,7 +177,9 @@ watch(() => route.fullPath, load)
     <a v-if="q||type||status||department||holding!=='current'||expiring" class="btn ghost" href="/resources" @click.prevent="router.push('/resources')">清除</a>
   </form>
 
-  <table v-if="items.length">
+  <LoadingBlock v-if="loading" text="加载资源列表..." />
+  <EmptyState v-else-if="!items.length" title="暂无资源数据" desc="可先新增资源、导入 CSV，或同步云账号资源。" />
+  <table v-else>
     <thead><tr><th>名称</th><th>类型</th><th>状态</th><th>IP</th><th>负责人</th><th>部门</th><th>到期</th><th>成本</th><th>标签</th></tr></thead>
     <tbody>
       <tr v-for="r in items" :key="r.id" :class="['row-'+(expiryState(r)||'normal')]">
@@ -195,7 +203,6 @@ watch(() => route.fullPath, load)
       </tr>
     </tbody>
   </table>
-  <p v-else class="empty">没有符合条件的资源。</p>
 
   <dialog ref="importDialog" class="import-dialog">
     <h2>导入 CSV</h2>

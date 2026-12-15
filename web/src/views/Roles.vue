@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { api } from '../api/client'
+import PageHeader from '../components/PageHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
+import { confirmDialog, pushToast } from '../store/ui'
 
 type Permission = { id: number; code: string; name: string; type: string; parent_id?: number | null }
 type Role = { id: number; name: string; code: string; description: string; permission_ids: number[] }
@@ -102,7 +105,7 @@ async function save() {
 }
 
 async function remove(role: Role) {
-  if (!confirm(`删除角色「${role.name}」？该角色下用户的绑定会被移除。`)) return
+  const ok = await confirmDialog({title:'删除角色', message:`确认删除角色「${role.name}」？该角色下用户的绑定会被移除。`, okText:'删除', tone:'danger'}); if (!ok) return
   error.value = ''
   flash.value = ''
   try {

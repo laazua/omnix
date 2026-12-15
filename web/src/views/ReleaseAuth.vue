@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { api } from '../api/client'
+import PageHeader from '../components/PageHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
+import { confirmDialog, pushToast } from '../store/ui'
 
 const items = ref<any[]>([])
 const error = ref('')
@@ -42,7 +45,7 @@ async function save(){
     reset(); await load()
   }catch(e:any){ error.value=e.message }
 }
-async function remove(c:any){ if(!confirm(`确认删除凭证 ${c.name}？`)) return; try{ await api.deleteReleaseCredential(c.id); flash.value='凭证已删除'; await load() }catch(e:any){ error.value=e.message } }
+async function remove(c:any){ const ok = await confirmDialog({title:'删除凭证', message:`确认删除凭证 ${c.name}？`, okText:'删除', tone:'danger'}); if(!ok) return; try{ await api.deleteReleaseCredential(c.id); flash.value='凭证已删除'; pushToast('凭证已删除','success'); await load() }catch(e:any){ error.value=e.message; pushToast(e.message,'error') } }
 onMounted(load)
 </script>
 <template>
@@ -97,7 +100,7 @@ onMounted(load)
             <button class="btn ghost" @click="remove(c)">删除</button>
           </td>
         </tr>
-        <tr v-if="!items.length"><td colspan="7" class="muted">暂无凭证</td></tr>
+        <tr v-if="!items.length"><td colspan="7"><EmptyState title="暂无凭证" desc="创建一个凭证供发布任务引用。" /></td></tr>
       </tbody>
     </table>
   </section>

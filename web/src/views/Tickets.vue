@@ -3,6 +3,9 @@ import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { auth } from '../store/auth'
+import PageHeader from '../components/PageHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
+import LoadingBlock from '../components/LoadingBlock.vue'
 const router=useRouter()
 const items=ref<any[]>([])
 async function load(){ const d=await api.tickets(); items.value=d.items||[] }
@@ -24,5 +27,5 @@ onMounted(load)
       </tr>
     </tbody>
   </table>
-  <p v-else class="empty">暂无工单。</p>
+  <EmptyState v-else title="暂无工单" desc="创建工单后会显示在这里。" />
 </template>

@@ -3,6 +3,8 @@ import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { auth } from './store/auth'
 import Icon from './components/Icon.vue'
+import ToastHost from './components/ToastHost.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -67,6 +69,15 @@ function active(to: string) {
   return route.path === to || route.path.startsWith(to + '/')
 }
 const title = computed(() => (route.meta.title as string) || 'Omnix 运维管理平台')
+const breadcrumbs = computed(() => {
+  const t = (route.meta.title as string) || ''
+  if (!t || route.path === '/home' || route.path === '/login') return [] as {label:string; to?:string}[]
+  const items: {label:string; to?:string}[] = [{label:'首页', to:'/home'}]
+  if (route.path.startsWith('/resources/')) items.push({label:'资源列表', to:'/resources'})
+  if (route.path.startsWith('/tickets/')) items.push({label:'工单', to:'/tickets'})
+  items.push({label:t})
+  return items
+})
 const roleLabels: Record<string, string> = { admin: '管理员', ops: '运维', requester: '申请人' }
 const roleText = computed(() => (auth.user?.roles || [auth.user?.role || '']).filter(Boolean).map((r) => roleLabels[r] || r).join(' / '))
 onMounted(() => { syncFullscreen(); document.addEventListener('fullscreenchange', syncFullscreen); document.addEventListener('click', closeUserMenu) })
@@ -128,8 +139,19 @@ onUnmounted(() => { document.removeEventListener('fullscreenchange', syncFullscr
           </div>
         </div>
       </header>
-      <main class="app-main"><router-view /></main>
+      <main class="app-main">
+        <div v-if="breadcrumbs.length" class="breadcrumb" aria-label="breadcrumb">
+          <template v-for="(b,i) in breadcrumbs" :key="i">
+            <a v-if="b.to && i < breadcrumbs.length-1" :href="b.to" @click.prevent="router.push(b.to)">{{ b.label }}</a>
+            <span v-else>{{ b.label }}</span>
+            <span v-if="i < breadcrumbs.length-1">/</span>
+          </template>
+        </div>
+        <router-view />
+      </main>
     </div>
   </div>
   <main v-else class="main-login"><router-view /></main>
+  <ToastHost />
+  <ConfirmDialog />
 </template>

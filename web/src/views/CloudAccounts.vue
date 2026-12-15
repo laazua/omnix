@@ -2,6 +2,9 @@
 import { ref, onMounted } from 'vue'
 import { api } from '../api/client'
 import { auth } from '../store/auth'
+import PageHeader from '../components/PageHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
+import { confirmDialog, pushToast } from '../store/ui'
 const items = ref<any[]>([])
 const providers = ref<string[]>(['aliyun','tencent','aws'])
 const error = ref(''); const flash = ref('')
@@ -23,11 +26,11 @@ async function save(){
 }
 function edit(a:any){ editing.value=a; form.value={name:a.name, provider:a.provider, access_key_id:a.access_key_id||'', secret:'', endpoint:a.endpoint||'', regions_text:(a.regions||[]).join(','), enabled:a.enabled}; }
 function cancel(){ editing.value=null; form.value={name:'', provider:'aliyun', access_key_id:'', secret:'', endpoint:'', regions_text:'', enabled:true}; error.value=''; }
-async function remove(a:any){ if(!confirm('确认删除云账号？')) return; await api.deleteCloudAccount(a.id); await load() }
+async function remove(a:any){ const ok = await confirmDialog({title:'删除云账号', message:'确认删除该云账号？', okText:'删除', tone:'danger'}); if(!ok) return; try { await api.deleteCloudAccount(a.id); pushToast('云账号已删除','success'); await load() } catch(e:any){ error.value=e.message; pushToast(e.message,'error') } }
 onMounted(load)
 </script>
 <template>
-  <div class="page-head"><h1>云账号</h1></div>
+  <PageHeader title="云账号" desc="管理云资源同步使用的账号凭据。" />
   <div v-if="!auth.can('resource.cloud_accounts')" class="flash error">无权限</div>
   <template v-else>
     <div v-if="flash" class="flash">{{flash}}</div>
@@ -61,6 +64,6 @@ onMounted(load)
         </tr>
       </tbody>
     </table>
-    <p v-else class="empty">暂无云账号。</p>
+    <EmptyState v-else title="暂无云账号" desc="新增一个云账号后即可同步资源。" />
   </template>
 </template>
