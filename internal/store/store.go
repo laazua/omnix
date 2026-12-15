@@ -389,6 +389,9 @@ func migrateDB(db *sql.DB) error {
 	if err := MigrateTicket(db); err != nil {
 		return err
 	}
+	if err := MigrateDiagnosis(db); err != nil {
+		return err
+	}
 	return MigrateRBAC(db)
 }
 
