@@ -71,10 +71,19 @@ function active(to: string) {
 const title = computed(() => (route.meta.title as string) || 'Omnix 运维管理平台')
 const breadcrumbs = computed(() => {
   const t = (route.meta.title as string) || ''
-  if (!t || route.path === '/home' || route.path === '/login') return [] as {label:string; to?:string}[]
-  const items: {label:string; to?:string}[] = [{label:'首页', to:'/home'}]
-  if (route.path.startsWith('/resources/')) items.push({label:'资源列表', to:'/resources'})
-  if (route.path.startsWith('/tickets/')) items.push({label:'工单', to:'/tickets'})
+  const p = route.path
+  if (!t || p === '/home' || p === '/login') return [] as {label:string; to?:string}[]
+  const group =
+    p.startsWith('/users') || p.startsWith('/roles') || p.startsWith('/permissions') ? '系统管理' :
+    p.startsWith('/resources') || p.startsWith('/tickets') || p.startsWith('/cloud-accounts') ? '资源管理' :
+    p.startsWith('/pipelines') || p.startsWith('/pipeline-logs') || p.startsWith('/pipeline-auth') ? '发版管理' :
+    p.startsWith('/assistant') ? 'AI助手' : ''
+  const items: {label:string; to?:string}[] = []
+  if (group) items.push({label: group})
+  if (p.startsWith('/resources/') && p !== '/resources/new') items.push({label:'资源列表', to:'/resources'})
+  if (p === '/resources/new') items.push({label:'资源列表', to:'/resources'})
+  if (p.startsWith('/tickets/') && p !== '/tickets/new') items.push({label:'工单', to:'/tickets'})
+  if (p === '/tickets/new') items.push({label:'工单', to:'/tickets'})
   items.push({label:t})
   return items
 })
