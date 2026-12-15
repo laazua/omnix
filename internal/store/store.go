@@ -537,7 +537,12 @@ func MigrateUserRole(db *sql.DB) error {
 
 // ---- 认证 ----
 
+const maxPasswordBytes = 256
+
 func HashPassword(password string) (string, error) {
+	if len(password) > maxPasswordBytes {
+		return "", fmt.Errorf("密码长度超过限制")
+	}
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
@@ -548,6 +553,9 @@ func HashPassword(password string) (string, error) {
 }
 
 func VerifyPassword(password, stored string) bool {
+	if len(password) > maxPasswordBytes {
+		return false
+	}
 	parts := strings.Split(stored, "$")
 	if len(parts) != 4 || parts[0] != "pbkdf2_sha256" {
 		return false
@@ -1018,6 +1026,19 @@ func DeleteResource(resourceID int64, actor string) (bool, error) {
 		if v := ResourceColumn(old, col); v != "" {
 			changes[col] = v
 		}
+	}
+	var openTicketID int64
+	err = tx.QueryRow(
+		"SELECT id FROM ticket WHERE resource_id = $1 AND status IN ('待处理','处理中') LIMIT 1",
+		resourceID,
+	).Scan(&openTicketID)
+	if err == nil {
+		tx.Rollback()
+		return false, domain.NewValidationError("该资源存在未完成工单，请先处理关联工单")
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		tx.Rollback()
+		return false, err
 	}
 	if err := AddLog(tx, resourceID, actor, "delete", changes); err != nil {
 		tx.Rollback()
