@@ -178,7 +178,7 @@ watch(() => route.fullPath, load)
   </form>
 
   <LoadingBlock v-if="loading" text="加载资源列表..." />
-  <EmptyState v-else-if="!items.length" title="暂无资源数据" desc="可先新增资源、导入 CSV，或同步云账号资源。" />
+  <EmptyState v-else-if="!items.length" title="没有符合条件的资源" desc="可调整筛选条件，或新增/导入资源。" />
   <table v-else>
     <thead><tr><th>名称</th><th>类型</th><th>状态</th><th>IP</th><th>负责人</th><th>部门</th><th>到期</th><th>成本</th><th>标签</th></tr></thead>
     <tbody>
