@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"omnix/internal/store"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -128,5 +129,23 @@ func TestWebhookChannelFailureIsolation(t *testing.T) {
 	res2 := SendWebhook(context.Background(), "feishu", ok.URL, "{}")
 	if !res2.OK || res2.Skipped {
 		t.Fatalf("res=%+v", res2)
+	}
+}
+
+func TestSendWebhookDoesNotLeakURLOnError(t *testing.T) {
+	secret := "https://example.com/hook?token=SUPERSECRET"
+	res := SendWebhook(context.Background(), "dingtalk", secret, "{}")
+	if res.OK || res.Skipped {
+		t.Fatalf("expected failure: %+v", res)
+	}
+	if strings.Contains(res.Message, "SUPERSECRET") || strings.Contains(res.Message, "example.com") {
+		t.Fatalf("message leaks secret: %q", res.Message)
+	}
+}
+
+func TestSendWebhookSkippedWhenEmpty(t *testing.T) {
+	res := SendWebhook(context.Background(), "feishu", "", "{}")
+	if !res.Skipped || res.OK {
+		t.Fatalf("unexpected: %+v", res)
 	}
 }

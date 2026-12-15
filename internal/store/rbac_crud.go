@@ -108,6 +108,68 @@ func UpdateRole(id int64, name, description string) error {
 	return nil
 }
 
+func txCountUsersWithPermissionExceptRole(tx *sql.Tx, code string, roleID int64) (int, error) {
+	q := `
+		SELECT COUNT(DISTINCT ur.user_id)
+		FROM user_role ur
+		JOIN role_permission rp ON rp.role_id = ur.role_id
+		JOIN permission p ON p.id = rp.permission_id
+		WHERE p.code = $1 AND ur.role_id != $2`
+	if IsPostgres() {
+		rows, err := tx.Query(`SELECT id FROM "user" WHERE id IN (
+			SELECT DISTINCT ur.user_id FROM user_role ur
+			JOIN role_permission rp ON rp.role_id = ur.role_id
+			JOIN permission p ON p.id = rp.permission_id
+			WHERE p.code=$1
+		) FOR UPDATE`, code)
+		if err != nil {
+			return 0, err
+		}
+		rows.Close()
+	}
+	var n int
+	err := tx.QueryRow(q, code, roleID).Scan(&n)
+	return n, err
+}
+
+func guardLastAdminForRoleChange(tx *sql.Tx, roleID int64, newPermissionIDs []int64, deleting bool) error {
+	grantsNow, err := txRoleGrantsPermission(tx, roleID, "system.permissions")
+	if err != nil {
+		return err
+	}
+	if !grantsNow {
+		return nil
+	}
+	willGrant := false
+	if !deleting {
+		for _, pid := range newPermissionIDs {
+			var code string
+			err := tx.QueryRow(`SELECT code FROM permission WHERE id=$1`, pid).Scan(&code)
+			if err == sql.ErrNoRows {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if code == "system.permissions" {
+				willGrant = true
+				break
+			}
+		}
+	}
+	if willGrant {
+		return nil
+	}
+	n, err := txCountUsersWithPermissionExceptRole(tx, "system.permissions", roleID)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return domain.NewValidationError("必须保留至少一个可管理权限的用户")
+	}
+	return nil
+}
+
 func DeleteRole(id int64) error {
 	db, err := Open()
 	if err != nil {
@@ -115,6 +177,10 @@ func DeleteRole(id int64) error {
 	}
 	tx, err := db.Begin()
 	if err != nil {
+		return err
+	}
+	if err := guardLastAdminForRoleChange(tx, id, nil, true); err != nil {
+		tx.Rollback()
 		return err
 	}
 	for _, stmt := range []string{
@@ -137,6 +203,10 @@ func SetRolePermissions(roleID int64, permissionIDs []int64) error {
 	}
 	tx, err := db.Begin()
 	if err != nil {
+		return err
+	}
+	if err := guardLastAdminForRoleChange(tx, roleID, permissionIDs, false); err != nil {
+		tx.Rollback()
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM role_permission WHERE role_id=$1`, roleID); err != nil {
@@ -475,6 +545,101 @@ func CreateUserWithRoles(username, password string, roleIDs []int64) error {
 	return tx.Commit()
 }
 
+func txHasPermissionUser(tx *sql.Tx, userID int64, code string) (bool, error) {
+	var n int
+	err := tx.QueryRow(`
+		SELECT COUNT(1)
+		FROM user_role ur
+		JOIN role_permission rp ON rp.role_id = ur.role_id
+		JOIN permission p ON p.id = rp.permission_id
+		WHERE ur.user_id = $1 AND p.code = $2`, userID, code).Scan(&n)
+	return n > 0, err
+}
+
+func txRoleGrantsPermission(tx *sql.Tx, roleID int64, code string) (bool, error) {
+	var n int
+	err := tx.QueryRow(`
+		SELECT COUNT(1) FROM role_permission rp
+		JOIN permission p ON p.id = rp.permission_id
+		WHERE rp.role_id = $1 AND p.code = $2`, roleID, code).Scan(&n)
+	return n > 0, err
+}
+
+func txCountUsersWithPermission(tx *sql.Tx, code string) (int, error) {
+	q := `
+		SELECT COUNT(DISTINCT ur.user_id)
+		FROM user_role ur
+		JOIN role_permission rp ON rp.role_id = ur.role_id
+		JOIN permission p ON p.id = rp.permission_id
+		WHERE p.code = $1`
+	if IsPostgres() {
+		// 锁定相关用户行，避免并发守卫竞态。
+		rows, err := tx.Query(`SELECT id FROM "user" WHERE id IN (
+			SELECT DISTINCT ur.user_id FROM user_role ur
+			JOIN role_permission rp ON rp.role_id = ur.role_id
+			JOIN permission p ON p.id = rp.permission_id
+			WHERE p.code=$1
+		) FOR UPDATE`, code)
+		if err != nil {
+			return 0, err
+		}
+		rows.Close()
+	}
+	var n int
+	err := tx.QueryRow(q, code).Scan(&n)
+	return n, err
+}
+
+func guardLastAdminForUserUpdate(tx *sql.Tx, userID int64, roleIDs []int64) error {
+	hasNow, err := txHasPermissionUser(tx, userID, "system.permissions")
+	if err != nil {
+		return err
+	}
+	if !hasNow {
+		return nil
+	}
+	willHave := false
+	for _, rid := range roleIDs {
+		ok, err := txRoleGrantsPermission(tx, rid, "system.permissions")
+		if err != nil {
+			return err
+		}
+		if ok {
+			willHave = true
+			break
+		}
+	}
+	if willHave {
+		return nil
+	}
+	n, err := txCountUsersWithPermission(tx, "system.permissions")
+	if err != nil {
+		return err
+	}
+	if n <= 1 {
+		return domain.NewValidationError("必须保留至少一个可管理权限的用户")
+	}
+	return nil
+}
+
+func guardLastAdminForUserDelete(tx *sql.Tx, userID int64) error {
+	hasNow, err := txHasPermissionUser(tx, userID, "system.permissions")
+	if err != nil {
+		return err
+	}
+	if !hasNow {
+		return nil
+	}
+	n, err := txCountUsersWithPermission(tx, "system.permissions")
+	if err != nil {
+		return err
+	}
+	if n <= 1 {
+		return domain.NewValidationError("必须保留至少一个可管理权限的用户")
+	}
+	return nil
+}
+
 func UpdateUser(id int64, password string, roleIDs []int64) error {
 	db, err := Open()
 	if err != nil {
@@ -482,6 +647,10 @@ func UpdateUser(id int64, password string, roleIDs []int64) error {
 	}
 	tx, err := db.Begin()
 	if err != nil {
+		return err
+	}
+	if err := guardLastAdminForUserUpdate(tx, id, roleIDs); err != nil {
+		tx.Rollback()
 		return err
 	}
 	if password != "" {
@@ -520,6 +689,10 @@ func DeleteUser(id int64) error {
 	}
 	tx, err := db.Begin()
 	if err != nil {
+		return err
+	}
+	if err := guardLastAdminForUserDelete(tx, id); err != nil {
+		tx.Rollback()
 		return err
 	}
 	for _, stmt := range []string{

@@ -42,3 +42,4 @@ make cloud-sandbox
 - `OMNIX_SECRET` 为必填项，必须设置为非默认的强随机值（如 `openssl rand -hex 32`）；缺失或默认值时服务拒绝启动。
 - `OMNIX_ADMIN_USER` / `OMNIX_ADMIN_PASSWORD` 仅用于首次引导创建管理员：管理员已存在时不会覆盖密码/角色；密码不能为空。建议初始化后移除环境变量。
 - 首次初始化也可使用：`./omnix init-admin <username> <password>`（密码不能为空）。
+- 云账号 `endpoint` 仅允许 `http/https` 外部地址；本地/内网/元数据地址默认拒绝（`OMNIX_CLOUD_MODE=sandbox` 时允许本地沙盒地址）。
