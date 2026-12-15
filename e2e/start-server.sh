@@ -17,6 +17,7 @@ cp "$ROOT/e2e/actions.json" "$SANDBOX/actions.json"
 export OMNIX_DB="$SANDBOX/omnix.db"
 export OMNIX_ADDR="127.0.0.1:$PORT"
 export OMNIX_SECRET="e2e-secret"
+export OMNIX_CLOUD_MODE="sandbox"
 export OMNIX_ACTIONS="$SANDBOX/actions.json"
 cd "$SANDBOX"
 exec ./omnix

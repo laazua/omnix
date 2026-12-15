@@ -9,9 +9,12 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/http"
 	"omnix/internal/store"
+	"strconv"
 	"strings"
+	"time"
 )
 
 const sessionCookie = "omnix_session"
@@ -19,14 +22,17 @@ const csrfCookie = "omnix_csrf"
 const csrfField = "csrf_token"
 
 const defaultSessionSecret = "dev-only-secret"
+const defaultSessionTTL = 12 * time.Hour
 
 type csrfKey struct{}
 
 var sessionSecret = store.EnvOr("OMNIX_SECRET", defaultSessionSecret)
+var sessionTTL = parseSessionTTL(store.EnvOr("OMNIX_SESSION_TTL", ""))
 
 // LoadSessionSecretFromEnv reloads the session secret after dotenv loading.
 func LoadSessionSecretFromEnv() {
 	sessionSecret = store.EnvOr("OMNIX_SECRET", defaultSessionSecret)
+	sessionTTL = parseSessionTTL(store.EnvOr("OMNIX_SESSION_TTL", ""))
 }
 
 // ValidateSessionSecret rejects missing or known-default secrets.
@@ -37,11 +43,70 @@ func ValidateSessionSecret() error {
 	return nil
 }
 
-func signSession(username string) string {
+func parseSessionTTL(raw string) time.Duration {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return defaultSessionTTL
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return defaultSessionTTL
+	}
+	return d
+}
+
+func sessionNow() time.Time { return time.Now() }
+
+func signPayload(payload string) string {
 	mac := hmac.New(sha256.New, []byte(sessionSecret))
-	mac.Write([]byte(username))
-	return base64.RawURLEncoding.EncodeToString([]byte(username)) + "." +
-		hex.EncodeToString(mac.Sum(nil))
+	mac.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+func verifyPayload(value string) (string, bool) {
+	encoded, sig, ok := strings.Cut(value, ".")
+	if !ok {
+		return "", false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return "", false
+	}
+	mac := hmac.New(sha256.New, []byte(sessionSecret))
+	mac.Write(payload)
+	expected := hex.EncodeToString(mac.Sum(nil))
+	if subtle.ConstantTimeCompare([]byte(expected), []byte(sig)) != 1 {
+		return "", false
+	}
+	return string(payload), true
+}
+
+func remoteIPFromRequest(r *http.Request) net.IP {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err != nil {
+		host = strings.TrimSpace(r.RemoteAddr)
+	}
+	return net.ParseIP(host)
+}
+
+func isHTTPSRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	if isTrustedProxy(remoteIPFromRequest(r)) {
+		proto := strings.TrimSpace(strings.ToLower(r.Header.Get("X-Forwarded-Proto")))
+		return proto == "https"
+	}
+	return false
+}
+
+func signSession(username string, sessionVersion int64, now time.Time) string {
+	exp := now.Add(sessionTTL).Unix()
+	payload := strings.Join([]string{username, strconv.FormatInt(now.Unix(), 10), strconv.FormatInt(exp, 10), strconv.FormatInt(sessionVersion, 10)}, "\x1f")
+	return signPayload(payload)
 }
 
 func parseSession(r *http.Request) (string, bool) {
@@ -49,39 +114,61 @@ func parseSession(r *http.Request) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	encoded, signature, ok := strings.Cut(cookie.Value, ".")
+	payload, ok := verifyPayload(cookie.Value)
 	if !ok {
 		return "", false
 	}
-	username, err := base64.RawURLEncoding.DecodeString(encoded)
+	parts := strings.Split(payload, "\x1f")
+	if len(parts) != 4 {
+		return "", false
+	}
+	username := parts[0]
+	exp, err := strconv.ParseInt(parts[2], 10, 64)
 	if err != nil {
 		return "", false
 	}
-	mac := hmac.New(sha256.New, []byte(sessionSecret))
-	mac.Write(username)
-	expected := hex.EncodeToString(mac.Sum(nil))
-	if subtle.ConstantTimeCompare([]byte(expected), []byte(signature)) != 1 {
+	ver, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
 		return "", false
 	}
-	return string(username), true
+	if sessionNow().Unix() > exp {
+		return "", false
+	}
+	user, err := store.GetUser(username)
+	if err != nil || user == nil {
+		return "", false
+	}
+	if user.SessionVersion != ver {
+		return "", false
+	}
+	return username, true
 }
 
-func setSession(w http.ResponseWriter, username string) {
+func setSession(w http.ResponseWriter, r *http.Request, username string) {
+	// 读取用户版本；失败则不签发会话。
+	user, err := store.GetUser(username)
+	if err != nil || user == nil {
+		return
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
-		Value:    signSession(username),
+		Value:    signSession(username, user.SessionVersion, sessionNow()),
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
+		Secure:   isHTTPSRequest(r),
+		MaxAge:   int(sessionTTL / time.Second),
 	})
 }
 
-func clearSession(w http.ResponseWriter) {
+func clearSession(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   isHTTPSRequest(r),
 		MaxAge:   -1,
 	})
 }
@@ -104,6 +191,7 @@ func csrfSeed(w http.ResponseWriter, r *http.Request) string {
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
+		Secure:   isHTTPSRequest(r),
 	})
 	return seed
 }
