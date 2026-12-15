@@ -19,9 +19,9 @@ dev:
 	@cd web && (test -d node_modules || $(NPM) ci)
 	@$(GO) run ./cmd/omnix & \
 	pid=$$!; \
-	trap 'kill $$pid 2>/dev/null' EXIT INT TERM; \
+	trap 'kill $$pid 2>/dev/null; wait $$pid 2>/dev/null 2>&1; printf "\ndev 已停止\n"; exit 0' INT TERM; \
 	cd web && $(NPM) run dev -- --host 0.0.0.0; \
-	code=$$?; [ $$code -eq 0 ] || [ $$code -eq 130 ] || [ $$code -eq 143 ] && exit 0; exit $$code
+	code=$$?; kill $$pid 2>/dev/null; wait $$pid 2>/dev/null 2>&1; exit $$code
 
 fmt:
 	test -z "$$(gofmt -l .)"
