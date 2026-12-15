@@ -351,7 +351,15 @@ func migrateDB(db *sql.DB) error {
 	if err := MigrateRelease(db); err != nil {
 		return err
 	}
+	if err := MigrateTicket(db); err != nil {
+		return err
+	}
 	return MigrateRBAC(db)
+}
+
+func MigrateTicket(db *sql.DB) error {
+	_, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_ticket_pending_release ON ticket(resource_id) WHERE type='回收' AND status IN ('待处理','处理中')`)
+	return err
 }
 
 func MigrateResourceTable(db *sql.DB) error {
@@ -1575,6 +1583,9 @@ func CreateRelease(resourceID int64, requester string) (int64, error) {
 		timestamp, timestamp,
 	).Scan(&ticketID); err != nil {
 		tx.Rollback()
+		if isUniqueConstraintErr(err) {
+			return 0, domain.NewValidationError("该资源已有未完成的回收工单")
+		}
 		return 0, err
 	}
 	if err := AddTicketLog(tx, ticketID, requester, "create", map[string]any{
@@ -1591,11 +1602,15 @@ func ApproveTicket(ticketID int64, actor string) error {
 		if err := checkTransition(t, "待处理"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(
-			"UPDATE ticket SET status = '待处理', updated_at = $1 WHERE id = $2",
-			domain.Now(), ticketID,
-		); err != nil {
+		res, err := tx.Exec(
+			"UPDATE ticket SET status = '待处理', updated_at = $1 WHERE id = $2 AND status = $3",
+			domain.Now(), ticketID, t.Status,
+		)
+		if err != nil {
 			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return domain.NewValidationError("工单状态已变更，请刷新后重试")
 		}
 		return AddTicketLog(tx, ticketID, actor, "approve", map[string]any{
 			"status": map[string]any{"from": t.Status, "to": "待处理"},
@@ -1612,11 +1627,15 @@ func RejectTicket(ticketID int64, actor, reason string) error {
 		if err := checkTransition(t, "已驳回"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(
-			"UPDATE ticket SET status = '已驳回', reject_reason = $1, updated_at = $2 WHERE id = $3",
-			reason, domain.Now(), ticketID,
-		); err != nil {
+		res, err := tx.Exec(
+			"UPDATE ticket SET status = '已驳回', reject_reason = $1, updated_at = $2 WHERE id = $3 AND status = $4",
+			reason, domain.Now(), ticketID, t.Status,
+		)
+		if err != nil {
 			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return domain.NewValidationError("工单状态已变更，请刷新后重试")
 		}
 		return AddTicketLog(tx, ticketID, actor, "reject", map[string]any{
 			"status": map[string]any{"from": t.Status, "to": "已驳回"},
@@ -1630,11 +1649,15 @@ func StartTicket(ticketID int64, actor string) error {
 		if err := checkTransition(t, "处理中"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(
-			"UPDATE ticket SET status = '处理中', assignee = $1, updated_at = $2 WHERE id = $3",
-			actor, domain.Now(), ticketID,
-		); err != nil {
+		res, err := tx.Exec(
+			"UPDATE ticket SET status = '处理中', assignee = $1, updated_at = $2 WHERE id = $3 AND status = $4",
+			actor, domain.Now(), ticketID, t.Status,
+		)
+		if err != nil {
 			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return domain.NewValidationError("工单状态已变更，请刷新后重试")
 		}
 		return AddTicketLog(tx, ticketID, actor, "start", map[string]any{
 			"status":   map[string]any{"from": t.Status, "to": "处理中"},
@@ -1659,20 +1682,25 @@ func FulfillTicket(ticketID int64, actor string, resourceID *int64) error {
 			if err != nil {
 				return err
 			}
-			if resource.Status != "空闲" {
+			res, err := tx.Exec(
+				"UPDATE resource SET status = '在用', updated_at = $1 WHERE id = $2 AND status = '空闲'",
+				domain.Now(), *resourceID,
+			)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
 				return domain.NewValidationError("只能分配空闲资源")
 			}
-			if _, err := tx.Exec(
-				"UPDATE resource SET status = '在用', updated_at = $1 WHERE id = $2",
-				domain.Now(), *resourceID,
-			); err != nil {
+			res, err = tx.Exec(
+				"UPDATE ticket SET status = '已完成', resource_id = $1, updated_at = $2 WHERE id = $3 AND status = $4",
+				*resourceID, domain.Now(), ticketID, t.Status,
+			)
+			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(
-				"UPDATE ticket SET status = '已完成', resource_id = $1, updated_at = $2 WHERE id = $3",
-				*resourceID, domain.Now(), ticketID,
-			); err != nil {
-				return err
+			if n, _ := res.RowsAffected(); n == 0 {
+				return domain.NewValidationError("工单状态已变更，请刷新后重试")
 			}
 			return AddTicketLog(tx, ticketID, actor, "fulfill", map[string]any{
 				"resource":        resource.Name,
@@ -1690,17 +1718,25 @@ func FulfillTicket(ticketID int64, actor string, resourceID *int64) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(
-			"UPDATE resource SET status = '空闲', updated_at = $1 WHERE id = $2",
+		res, err := tx.Exec(
+			"UPDATE resource SET status = '空闲', updated_at = $1 WHERE id = $2 AND status = '在用'",
 			domain.Now(), t.ResourceID.Int64,
-		); err != nil {
+		)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(
-			"UPDATE ticket SET status = '已完成', updated_at = $1 WHERE id = $2",
-			domain.Now(), ticketID,
-		); err != nil {
+		if n, _ := res.RowsAffected(); n == 0 {
+			return domain.NewValidationError("只有在用资源可回收")
+		}
+		res, err = tx.Exec(
+			"UPDATE ticket SET status = '已完成', updated_at = $1 WHERE id = $2 AND status = $3",
+			domain.Now(), ticketID, t.Status,
+		)
+		if err != nil {
 			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return domain.NewValidationError("工单状态已变更，请刷新后重试")
 		}
 		return AddTicketLog(tx, ticketID, actor, "fulfill", map[string]any{
 			"resource":        resource.Name,
@@ -1714,11 +1750,15 @@ func CancelTicket(ticketID int64, actor string) error {
 		if err := checkTransition(t, "已取消"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(
-			"UPDATE ticket SET status = '已取消', updated_at = $1 WHERE id = $2",
-			domain.Now(), ticketID,
-		); err != nil {
+		res, err := tx.Exec(
+			"UPDATE ticket SET status = '已取消', updated_at = $1 WHERE id = $2 AND status = $3",
+			domain.Now(), ticketID, t.Status,
+		)
+		if err != nil {
 			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return domain.NewValidationError("工单状态已变更，请刷新后重试")
 		}
 		return AddTicketLog(tx, ticketID, actor, "cancel", map[string]any{
 			"status": map[string]any{"from": t.Status, "to": "已取消"},
@@ -1749,6 +1789,14 @@ func mutateTicket(ticketID int64, actor, action string, fn func(*sql.Tx, domain.
 		return err
 	}
 	return tx.Commit()
+}
+
+func isUniqueConstraintErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique constraint") || strings.Contains(msg, "duplicate key")
 }
 
 func RandomToken() (string, error) {

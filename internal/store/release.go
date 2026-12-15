@@ -408,7 +408,6 @@ func ReleaseKeepRuns() int {
 	if db, err := Open(); err == nil {
 		var v string
 		_ = db.QueryRow(`SELECT value FROM release_setting WHERE key='keep_runs'`).Scan(&v)
-		db.Close()
 		v = strings.TrimSpace(v)
 		if v != "" {
 			fmt.Sscanf(v, "%d", &n)

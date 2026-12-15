@@ -180,8 +180,8 @@ func ValidateCloudAccount(name, provider, accessKeyID, endpoint string, regions 
 		msgs = append(msgs, "缺少必填字段: regions")
 	}
 	endpoint = strings.TrimSpace(endpoint)
-	if endpoint != "" && !strings.HasPrefix(endpoint, "http://") && !strings.HasPrefix(endpoint, "https://") {
-		msgs = append(msgs, "endpoint 必须以 http:// 或 https:// 开头")
+	if err := ValidateCloudEndpoint(endpoint); err != nil {
+		msgs = append(msgs, err.Error())
 	}
 	return msgs
 }

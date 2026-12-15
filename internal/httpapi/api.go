@@ -302,7 +302,7 @@ func (a *App) apiResourceDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiResourceRelease(w http.ResponseWriter, r *http.Request) {
-	u := apiRequirePermission(w, r, "resource.list")
+	u := apiRequirePermission(w, r, "resource.tickets")
 	if u == nil {
 		return
 	}

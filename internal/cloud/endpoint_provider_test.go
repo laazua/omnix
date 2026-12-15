@@ -9,6 +9,7 @@ import (
 )
 
 func TestListInstancesFromEndpoint(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "sandbox")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/mock/aliyun/instances" || r.URL.Query().Get("region") != "cn-hz" {
 			w.WriteHeader(404)
@@ -25,5 +26,41 @@ func TestListInstancesFromEndpoint(t *testing.T) {
 	}
 	if len(items) != 1 || items[0].ExternalID != "i-1" || items[0].Status != "在用" {
 		t.Fatalf("items=%+v", items)
+	}
+}
+
+func TestListInstancesFromEndpointDoesNotFollowRedirect(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "sandbox")
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[{"external_id":"bad"}]}`))
+	}))
+	defer target.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+r.URL.String(), http.StatusFound)
+	}))
+	defer srv.Close()
+
+	_, err := (AliyunProvider{}).ListInstances(context.Background(), domain.CloudAccount{Endpoint: srv.URL}, "cn-hz")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestListInstancesFromEndpointRejectsLargeResponse(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "sandbox")
+	huge := make([]byte, maxEndpointResponseBytes+10)
+	for i := range huge {
+		huge[i] = 'a'
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(huge)
+	}))
+	defer srv.Close()
+
+	_, err := (AliyunProvider{}).ListInstances(context.Background(), domain.CloudAccount{Endpoint: srv.URL}, "cn-hz")
+	if err == nil {
+		t.Fatal("expected error")
 	}
 }

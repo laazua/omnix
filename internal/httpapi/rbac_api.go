@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 	"omnix/internal/domain"
 	"omnix/internal/store"
@@ -374,6 +375,11 @@ func (a *App) apiRoleDelete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := store.DeleteRole(id); err != nil {
+		var ve *domain.ValidationError
+		if errors.As(err, &ve) {
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		a.internalAPIError(w, err)
 		return
 	}
@@ -485,6 +491,11 @@ func (a *App) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := store.DeleteUser(id); err != nil {
+		var ve *domain.ValidationError
+		if errors.As(err, &ve) {
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		a.internalAPIError(w, err)
 		return
 	}

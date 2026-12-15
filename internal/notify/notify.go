@@ -130,12 +130,12 @@ func SendWebhook(ctx context.Context, name, url, body string) NotifyResult {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBufferString(body))
 	if err != nil {
-		return NotifyResult{Channel: name, OK: false, Message: err.Error()}
+		return NotifyResult{Channel: name, OK: false, Message: "请求构造失败"}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
-		return NotifyResult{Channel: name, OK: false, Message: err.Error()}
+		return NotifyResult{Channel: name, OK: false, Message: "请求失败"}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
