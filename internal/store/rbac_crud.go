@@ -179,6 +179,11 @@ func DeleteRole(id int64) error {
 	if err != nil {
 		return err
 	}
+	hadAdmin, err := txRoleGrantsPermission(tx, id, "system.permissions")
+	if err != nil {
+		tx.Rollback()
+		return err
+	}
 	if err := guardLastAdminForRoleChange(tx, id, nil, true); err != nil {
 		tx.Rollback()
 		return err
@@ -197,6 +202,12 @@ func DeleteRole(id int64) error {
 			return err
 		}
 	}
+	if hadAdmin {
+		if err := ensureLastAdminRemains(tx); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -207,6 +218,11 @@ func SetRolePermissions(roleID int64, permissionIDs []int64) error {
 	}
 	tx, err := db.Begin()
 	if err != nil {
+		return err
+	}
+	hadAdmin, err := txRoleGrantsPermission(tx, roleID, "system.permissions")
+	if err != nil {
+		tx.Rollback()
 		return err
 	}
 	if err := guardLastAdminForRoleChange(tx, roleID, permissionIDs, false); err != nil {
@@ -231,6 +247,12 @@ func SetRolePermissions(roleID int64, permissionIDs []int64) error {
 	if _, err := tx.Exec(`UPDATE "user" SET session_version = session_version + 1 WHERE id IN (SELECT user_id FROM user_role WHERE role_id=$1)`, roleID); err != nil {
 		tx.Rollback()
 		return err
+	}
+	if hadAdmin {
+		if err := ensureLastAdminRemains(tx); err != nil {
+			tx.Rollback()
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -648,6 +670,17 @@ func guardLastAdminForUserDelete(tx *sql.Tx, userID int64) error {
 	return nil
 }
 
+func ensureLastAdminRemains(tx *sql.Tx) error {
+	n, err := txCountUsersWithPermission(tx, "system.permissions")
+	if err != nil {
+		return err
+	}
+	if n <= 0 {
+		return domain.NewValidationError("必须保留至少一个可管理权限的用户")
+	}
+	return nil
+}
+
 func UpdateUser(id int64, password string, roleIDs []int64) error {
 	db, err := Open()
 	if err != nil {
@@ -655,6 +688,11 @@ func UpdateUser(id int64, password string, roleIDs []int64) error {
 	}
 	tx, err := db.Begin()
 	if err != nil {
+		return err
+	}
+	hadAdmin, err := txHasPermissionUser(tx, id, "system.permissions")
+	if err != nil {
+		tx.Rollback()
 		return err
 	}
 	if err := guardLastAdminForUserUpdate(tx, id, roleIDs); err != nil {
@@ -691,6 +729,12 @@ func UpdateUser(id int64, password string, roleIDs []int64) error {
 		tx.Rollback()
 		return err
 	}
+	if hadAdmin {
+		if err := ensureLastAdminRemains(tx); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -703,6 +747,11 @@ func DeleteUser(id int64) error {
 	if err != nil {
 		return err
 	}
+	hadAdmin, err := txHasPermissionUser(tx, id, "system.permissions")
+	if err != nil {
+		tx.Rollback()
+		return err
+	}
 	if err := guardLastAdminForUserDelete(tx, id); err != nil {
 		tx.Rollback()
 		return err
@@ -712,6 +761,12 @@ func DeleteUser(id int64) error {
 		`DELETE FROM "user" WHERE id=$1`,
 	} {
 		if _, err := tx.Exec(stmt, id); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	if hadAdmin {
+		if err := ensureLastAdminRemains(tx); err != nil {
 			tx.Rollback()
 			return err
 		}
