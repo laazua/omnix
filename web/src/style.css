@@ -141,9 +141,64 @@ tbody tr:last-child td { border-bottom: none; }
 .gopher-wrap { margin: 0; width: 100%; min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; }
 .gopher-scene { width: 100%; height: min(360px, 100%); min-height: 280px; display: block; overflow: visible; }
 .gopher { transform-origin: 70px 150px; }
+/* bodies stay aligned so shared hands remain connected */
 .g-body { transform-origin: 70px 150px; }
 .g-head { transform-origin: 70px 112px; transition: transform .35s cubic-bezier(.2,1.2,.4,1); }
 .g-pupil { transition: transform .25s ease; }
+.g-hand, .g-foot { transition: transform .3s ease; }
+.g-eyes { transform-origin: 70px 60px; }
+/* idle: each gopher has its own life */
+.gopher.g1 .g-head { animation: g1-look 3.6s ease-in-out infinite; }
+.gopher.g1 .g-hand-l { animation: g1-wave 2.4s ease-in-out infinite; transform-origin: 42px 132px; }
+.gopher.g2 .g-head { animation: g2-peek 4s ease-in-out infinite; }
+.gopher.g2 .g-hand-r { animation: g2-nodhand 3s ease-in-out infinite; transform-origin: 98px 132px; }
+.gopher.g3 .g-head { animation: g3-curious 3.2s ease-in-out infinite; }
+.gopher.g3 .g-eyes { animation: g3-wink 4.8s ease-in-out infinite; }
+/* looking at form overrides idle */
+.gopher-wrap.looking .gopher .g-head,
+.gopher-wrap.looking .gopher .g-eyes,
+.gopher-wrap.looking .gopher .g-hand-l,
+.gopher-wrap.looking .gopher .g-hand-r { animation: none; }
+.gopher-wrap.looking .g-head { transform: translate(18px, -20px) scaleY(1.08) rotate(4deg); }
+.gopher-wrap.looking .g-pupil-l,
+.gopher-wrap.looking .g-pupil-r { transform: translate(6px, 2px); }
+@keyframes gopher-bob {
+  0%,100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+@keyframes g1-look {
+  0%,100% { transform: rotate(0deg); }
+  20% { transform: rotate(-6deg) translate(-2px,0); }
+  40% { transform: rotate(4deg) translate(2px,-2px); }
+  60% { transform: rotate(-3deg); }
+}
+@keyframes g2-peek {
+  0%,100% { transform: translateX(0) rotate(0deg); }
+  25% { transform: translateX(-6px) rotate(-4deg); }
+  50% { transform: translateX(5px) rotate(3deg) translateY(-3px); }
+  75% { transform: translateX(-3px) rotate(-2deg); }
+}
+@keyframes g3-curious {
+  0%,100% { transform: rotate(0deg) translateY(0); }
+  30% { transform: rotate(7deg) translate(3px,-4px); }
+  55% { transform: rotate(-5deg) translate(-2px,0); }
+  75% { transform: rotate(3deg) translateY(-2px); }
+}
+@keyframes g3-wink {
+  0%,42%,46%,100% { transform: scaleY(1); }
+  44% { transform: scaleY(0.15); }
+}
+@keyframes g1-wave {
+  0%,100% { transform: rotate(0deg); }
+  25% { transform: rotate(-14deg) translate(-2px,-3px); }
+  50% { transform: rotate(6deg); }
+}
+@keyframes g2-nodhand {
+  0%,100% { transform: translateY(0); }
+  40% { transform: translateY(-4px) rotate(6deg); }
+  60% { transform: translateY(0); }
+}
+
 
 pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.6; }
 
