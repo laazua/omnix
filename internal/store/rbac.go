@@ -96,12 +96,15 @@ func defaultPermissions() []permSeed {
 		{Code: "release.logs", Name: "日志管理", Type: "page", Parent: "release", Sort: 42},
 		{Code: "release.auth", Name: "认证管理", Type: "page", Parent: "release", Sort: 43},
 		{Code: "assistant", Name: "AI助手", Type: "page", Sort: 50},
+		{Code: "assistant.connection", Name: "诊断连接", Type: "page", Sort: 51},
+		{Code: "assistant.model", Name: "模型配置", Type: "page", Sort: 52},
+		{Code: "assistant.run", Name: "AI诊断", Type: "page", Sort: 53},
 	}
 }
 
 func defaultRolePerms() map[string][]string {
-	all := []string{"home", "system", "system.users", "system.roles", "system.permissions", "resource", "resource.list", "resource.tickets", "resource.cloud_accounts", "resource.manage", "resource.tickets.approve", "resource.tickets.manage", "release", "release.tasks", "release.logs", "release.auth", "assistant"}
-	ops := []string{"home", "resource", "resource.list", "resource.tickets", "resource.manage", "resource.tickets.manage", "release", "release.tasks", "release.logs", "release.auth", "assistant"}
+	all := []string{"home", "system", "system.users", "system.roles", "system.permissions", "resource", "resource.list", "resource.tickets", "resource.cloud_accounts", "resource.manage", "resource.tickets.approve", "resource.tickets.manage", "release", "release.tasks", "release.logs", "release.auth", "assistant", "assistant.connection", "assistant.model", "assistant.run"}
+	ops := []string{"home", "resource", "resource.list", "resource.tickets", "resource.manage", "resource.tickets.manage", "release", "release.tasks", "release.logs", "release.auth", "assistant", "assistant.run"}
 	req := []string{"home", "resource", "resource.list", "resource.tickets"}
 	return map[string][]string{"admin": all, "ops": ops, "requester": req}
 }

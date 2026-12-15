@@ -77,4 +77,13 @@ export const api = {
   runReleaseTask: (id: any) => req(`/api/release/tasks/${id}/run`, { method: 'POST' }),
   releaseSettings: () => req('/api/release/settings'),
   updateReleaseSettings: (d: any) => req('/api/release/settings', { method: 'PUT', body: JSON.stringify(d) }),
+  diagnosisConnections: () => req('/api/diagnosis/connections'),
+  createDiagnosisConnection: (d: any) => req('/api/diagnosis/connections', { method: 'POST', body: JSON.stringify(d) }),
+  updateDiagnosisConnection: (id: any, d: any) => req(`/api/diagnosis/connections/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
+  deleteDiagnosisConnection: (id: any) => req(`/api/diagnosis/connections/${id}`, { method: 'DELETE' }),
+  diagnosisModel: () => req('/api/diagnosis/model'),
+  updateDiagnosisModel: (d: any) => req('/api/diagnosis/model', { method: 'PUT', body: JSON.stringify(d) }),
+  diagnosisRuns: () => req('/api/diagnosis/runs'),
+  createDiagnosisRun: (d: any) => req('/api/diagnosis/runs', { method: 'POST', body: JSON.stringify(d) }),
+  diagnosisRun: (id: any) => req(`/api/diagnosis/runs/${id}`),
 }

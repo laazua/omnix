@@ -34,7 +34,7 @@ const routes = [
   { path: '/pipelines', component: () => import('../views/ReleaseTasks.vue'), meta: { title: '发布任务', permission: 'release.tasks' } },
   { path: '/pipeline-logs', component: () => import('../views/ReleaseLogs.vue'), meta: { title: '日志管理', permission: 'release.logs' } },
   { path: '/pipeline-auth', component: () => import('../views/ReleaseAuth.vue'), meta: { title: '认证管理', permission: 'release.auth' } },
-  { path: '/assistant', component: Placeholder, props: { title: 'AI助手', desc: 'AI助手功能规划中，即将上线。' }, meta: { title: 'AI助手', permission: 'assistant' } },
+  { path: '/assistant', component: () => import('../views/Assistant.vue'), meta: { title: 'AI助手', permission: 'assistant' } },
 ]
 
 const router = createRouter({ history: createWebHistory(), routes })
