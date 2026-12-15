@@ -12,7 +12,7 @@ const selectedRunId = ref<number>(0)
 const editing = ref<any>(null)
 const showLog = ref(false)
 const keepRuns = ref<number>(10)
-const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_id:0, playbook:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' })
+const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_ids:[] as number[], playbook:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' })
 let timer: any = null
 
 const hasRunning = computed(() => tasks.value.some((t:any)=>t.status==='running') || detail.value?.status==='running')
@@ -42,12 +42,13 @@ function buildConfig(){
 }
 function resetForm(){
   editing.value=null
-  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_id:0, playbook:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' }
+  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_ids:[], playbook:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' }
 }
 async function saveTask(){
   error.value=''; flash.value=''
   try{
-    const payload = { name: form.value.name, type: form.value.type, credential_id: Number(form.value.credential_id), resource_id: Number(form.value.resource_id)||0, config: buildConfig() }
+    const payload:any = { name: form.value.name, type: form.value.type, credential_id: Number(form.value.credential_id), config: buildConfig() }
+    if(form.value.type==='ansible_host') payload.resource_ids = (form.value.resource_ids||[]).map((n:any)=>Number(n)).filter((n:number)=>n>0)
     if(editing.value){
       await api.updateReleaseTask(editing.value.id, payload)
       flash.value = `任务已更新 #${editing.value.id}`
@@ -66,8 +67,9 @@ async function startEdit(id:number){
     editing.value = t
     let cfg:any = {}
     try{ cfg = JSON.parse(t.config || '{}') }catch{ cfg = {} }
+    const ids = Array.isArray(t.resource_ids) && t.resource_ids.length ? t.resource_ids : (t.resource_id ? [t.resource_id] : [])
     form.value = {
-      name: t.name || '', type: t.type || 'ansible_host', credential_id: t.credential_id || 0, resource_id: t.resource_id || 0,
+      name: t.name || '', type: t.type || 'ansible_host', credential_id: t.credential_id || 0, resource_ids: ids,
       playbook: cfg.playbook || '', ansible_bin: cfg.ansible_bin || 'ansible-playbook', pythonpath: cfg.pythonpath || '', extra_vars: cfg.extra_vars || '{}',
       namespace: cfg.namespace || 'default', deployment: cfg.deployment || '', container: cfg.container || '', image: cfg.image || '', tag: cfg.tag || '', kubectl_bin: cfg.kubectl_bin || 'kubectl'
     }
@@ -107,6 +109,14 @@ function statusText(s:string){
   if(s==='pending') return '待执行'
   return s || '—'
 }
+function hostLabel(id:number){
+  const r = resources.value.find((x:any)=>Number(x.id)===Number(id))
+  return r ? `${r.name}(${r.ip||r.private_ip||r.public_ip||'-'})` : `#${id}`
+}
+function detailHostLabels(d:any){
+  const ids = Array.isArray(d?.resource_ids) && d.resource_ids.length ? d.resource_ids : (d?.resource_id ? [d.resource_id] : [])
+  return ids.map((id:any)=>hostLabel(Number(id)))
+}
 onMounted(async ()=>{ await load(); timer = setInterval(poll, 2000) })
 onUnmounted(()=>{ if(timer) clearInterval(timer) })
 </script>
@@ -131,12 +141,16 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
           <option v-for="c in credentials" :key="c.id" :value="c.id">{{c.name}} ({{c.type}})</option>
         </select>
       </label>
-      <label v-if="form.type==='ansible_host'">目标主机
-        <select v-model.number="form.resource_id">
-          <option :value="0">请选择</option>
-          <option v-for="r in resources" :key="r.id" :value="r.id">{{r.name}} {{r.ip || r.private_ip}}</option>
-        </select>
-      </label>
+      <div v-if="form.type==='ansible_host'" class="wide">
+        <label>目标主机（已选 {{(form.resource_ids||[]).length}} 台）</label>
+        <div class="host-picker">
+          <label v-for="r in resources" :key="r.id" class="host-opt">
+            <input type="checkbox" :value="Number(r.id)" v-model="form.resource_ids">
+            <span>{{r.name}} <span class="muted">{{r.ip || r.private_ip || r.public_ip || '-'}}</span></span>
+          </label>
+          <div v-if="!resources.length" class="muted">暂无可选主机</div>
+        </div>
+      </div>
       <label v-if="form.type==='ansible_host'" class="wide">Playbook 路径<input v-model="form.playbook" placeholder="/srv/playbooks/deploy.yml" required></label>
       <label v-if="form.type==='ansible_host'" class="wide">Ansible 执行路径<input v-model="form.ansible_bin" placeholder="ansible-playbook 或 /usr/bin/ansible-playbook"></label>
       <label v-if="form.type==='ansible_host'" class="wide">PYTHONPATH（可选）<input v-model="form.pythonpath" placeholder="/home/zhangsan/ansible/lib/python3.x/site-packages"></label>
@@ -191,6 +205,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
       <button class="btn ghost" type="button" @click="showLog=!showLog">{{showLog ? '折叠日志' : '展开日志'}}</button>
     </h2>
     <p class="muted">状态：{{statusText(detail.status)}}<span v-if="detail.status==='running'">（自动刷新中）</span> · 开始：{{detail.started_at||'—'}} · 结束：{{detail.finished_at||'—'}}</p>
+    <p v-if="detail.type==='ansible_host'" class="muted">目标主机：{{ detailHostLabels(detail).join('、') || '—' }}</p>
     <div v-if="(detail.runs||[]).length" style="margin:10px 0">
       <div class="muted" style="margin-bottom:6px">最近运行记录（保留最近 {{keepRuns}} 次）</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -202,3 +217,9 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
     <pre v-if="showLog" style="white-space:pre-wrap;background:#111;color:#eee;padding:12px;border-radius:8px;max-height:500px;overflow:auto">{{shownLog}}</pre>
   </section>
 </template>
+
+<style scoped>
+.host-picker{max-height:220px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;background:#fff}
+.host-opt{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:14px}
+.host-opt input{width:16px;height:16px}
+</style>

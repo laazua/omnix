@@ -114,6 +114,7 @@ func (a *App) apiReleaseTaskCreate(w http.ResponseWriter, r *http.Request) {
 		Type         string         `json:"type"`
 		CredentialID int64          `json:"credential_id"`
 		ResourceID   int64          `json:"resource_id"`
+		ResourceIDs  []int64        `json:"resource_ids"`
 		Config       map[string]any `json:"config"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
@@ -127,7 +128,7 @@ func (a *App) apiReleaseTaskCreate(w http.ResponseWriter, r *http.Request) {
 	if in.Config == nil {
 		in.Config = map[string]any{}
 	}
-	id, err := store.CreateReleaseTask(in.Name, in.Type, in.CredentialID, in.ResourceID, in.Config, u.Username)
+	id, err := store.CreateReleaseTask(in.Name, in.Type, in.CredentialID, in.ResourceID, in.ResourceIDs, in.Config, u.Username)
 	if err != nil {
 		writeStoreErr(w, err)
 		return
@@ -162,7 +163,7 @@ func (a *App) apiReleaseTaskDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": t.ID, "name": t.Name, "type": t.Type, "status": t.Status,
-		"credential_id": t.CredentialID, "resource_id": t.ResourceID, "config": t.Config,
+		"credential_id": t.CredentialID, "resource_id": t.ResourceID, "resource_ids": t.ResourceIDs, "config": t.Config,
 		"log_text": t.LogText, "created_by": t.CreatedBy, "started_at": t.StartedAt,
 		"finished_at": t.FinishedAt, "created_at": t.CreatedAt, "updated_at": t.UpdatedAt,
 		"runs": runs,
@@ -183,6 +184,7 @@ func (a *App) apiReleaseTaskUpdate(w http.ResponseWriter, r *http.Request) {
 		Type         string         `json:"type"`
 		CredentialID int64          `json:"credential_id"`
 		ResourceID   int64          `json:"resource_id"`
+		ResourceIDs  []int64        `json:"resource_ids"`
 		Config       map[string]any `json:"config"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
@@ -196,7 +198,7 @@ func (a *App) apiReleaseTaskUpdate(w http.ResponseWriter, r *http.Request) {
 	if in.Config == nil {
 		in.Config = map[string]any{}
 	}
-	if err := store.UpdateReleaseTask(id, in.Name, in.Type, in.CredentialID, in.ResourceID, in.Config); err != nil {
+	if err := store.UpdateReleaseTask(id, in.Name, in.Type, in.CredentialID, in.ResourceID, in.ResourceIDs, in.Config); err != nil {
 		writeStoreErr(w, err)
 		return
 	}
