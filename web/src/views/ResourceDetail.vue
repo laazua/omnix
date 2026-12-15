@@ -3,6 +3,10 @@ import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { auth } from '../store/auth'
+import PageHeader from '../components/PageHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
+import LoadingBlock from '../components/LoadingBlock.vue'
+import { confirmDialog, pushToast } from '../store/ui'
 const route=useRoute(); const router=useRouter()
 const r = ref<any>(null); const logs = ref<any[]>([]); const actionLogs = ref<any[]>([]); const actions = ref<any[]>([])
 const flash = ref(''); const error = ref(''); const notFound = ref(false)
@@ -13,7 +17,7 @@ async function load(){
   } catch(e:any){ if(e.status===404) notFound.value=true; else error.value=e.message }
 }
 function tags(){ try { return JSON.parse(r.value?.tags||'[]') } catch { return [] } }
-async function doDelete(){ if(!confirm('确认删除？')) return; await api.deleteResource(r.value.id); router.push('/resources?flash=已删除') }
+async function doDelete(){ const ok = await confirmDialog({title:'删除资源', message:'确认删除该资源？删除后不可恢复。', okText:'删除', tone:'danger'}); if(!ok) return; try { await api.deleteResource(r.value.id); pushToast('资源已删除','success'); router.push('/resources') } catch(e:any){ error.value=e.message; pushToast(e.message,'error') } }
 async function doRelease(){
   // create release ticket via tickets API? original did POST /tickets form. easier: create ticket
   try { const d = await api.createTicket({type:'回收', resource_id:r.value.id}); router.push(`/tickets/${d.id}`) }
@@ -72,7 +76,7 @@ onMounted(async()=>{ await load(); if(route.query.flash) flash.value=String(rout
       </tr>
     </tbody>
   </table>
-  <p v-else class="empty">暂无日志。</p>
+  <EmptyState v-else title="暂无日志" />
 
   <h2>操作审计</h2>
   <table class="logs" v-if="actionLogs.length">
@@ -84,6 +88,6 @@ onMounted(async()=>{ await load(); if(route.query.flash) flash.value=String(rout
       </tr>
     </tbody>
   </table>
-  <p v-else class="empty">暂无操作审计。</p>
+  <EmptyState v-else title="暂无操作审计" />
 </div>
 </template>

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { api } from '../api/client'
+import PageHeader from '../components/PageHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
+import { confirmDialog, pushToast } from '../store/ui'
 
 type Permission = { id: number; code: string; name: string; type: string; parent_id?: number | null; sort: number }
 
@@ -69,7 +72,7 @@ async function save() {
 }
 
 async function remove(p: Permission) {
-  if (!confirm(`删除权限「${p.name}」？已绑定该权限的角色会失去它。`)) return
+  const ok = await confirmDialog({title:'删除权限', message:`确认删除权限「${p.name}」？已绑定该权限的角色会失去它。`, okText:'删除', tone:'danger'}); if (!ok) return
   error.value = ''
   flash.value = ''
   try {

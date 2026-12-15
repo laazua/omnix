@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { api } from '../api/client'
+import PageHeader from '../components/PageHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
+import { confirmDialog, pushToast } from '../store/ui'
 
 type Role = { id: number; name: string; code: string }
 type UserRow = { id: number; username: string; role: string; roles: string[]; role_ids: number[] }
@@ -65,7 +68,7 @@ async function save() {
 }
 
 async function remove(u: UserRow) {
-  if (!confirm(`删除用户「${u.username}」？`)) return
+  const ok = await confirmDialog({title:'删除用户', message:`确认删除用户「${u.username}」？`, okText:'删除', tone:'danger'}); if (!ok) return
   error.value = ''
   flash.value = ''
   try {

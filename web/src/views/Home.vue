@@ -3,6 +3,9 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { auth } from '../store/auth'
+import PageHeader from '../components/PageHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
+import LoadingBlock from '../components/LoadingBlock.vue'
 const router = useRouter()
 const loading = ref(true)
 const stats = ref({ resources: 0, tickets: 0, users: 0 })
@@ -31,7 +34,7 @@ onMounted(async () => {
 </script>
 <template>
   <div>
-    <div class="page-head"><div><h1>首页</h1><p class="muted" style="margin:6px 0 0">平台概览与最近活动</p></div></div>
+    <PageHeader title="首页" desc="平台概览与最近活动" />
     <p v-if="error" class="flash error">{{ error }}</p>
     <div class="home-stats">
       <div class="stat-card" @click="router.push('/resources')">
@@ -52,7 +55,7 @@ onMounted(async () => {
     </div>
 
     <h2>最近活动</h2>
-    <p v-if="loading" class="muted">加载中...</p>
+    <LoadingBlock v-if="loading" />
     <table v-else-if="recentTickets.length">
       <thead><tr><th>标题</th><th>类型</th><th>状态</th><th>申请人</th><th>创建时间</th></tr></thead>
       <tbody>
@@ -65,6 +68,6 @@ onMounted(async () => {
         </tr>
       </tbody>
     </table>
-    <p v-else class="empty">暂无活动记录。</p>
+    <EmptyState v-else title="暂无活动记录" desc="最近工单活动会显示在这里。" />
   </div>
 </template>
