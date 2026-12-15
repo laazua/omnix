@@ -45,3 +45,4 @@ make cloud-sandbox
 - 云账号 `endpoint` 仅允许 `http/https` 外部地址；本地/内网/元数据地址默认拒绝（`OMNIX_CLOUD_MODE=sandbox` 时允许本地沙盒地址）。
 - 反向代理部署时可配置 `OMNIX_TRUSTED_PROXIES`（IP/CIDR，逗号分隔）；仅信任这些代理传入的 `X-Forwarded-For` 用于登录限速。
 - 会话默认有效期 `12h`（可用 `OMNIX_SESSION_TTL` 调整）；密码/角色变更后旧会话失效。HTTPS（含可信代理 `X-Forwarded-Proto=https`）下会话 cookie 自动启用 `Secure`。
+- `OMNIX_ENCRYPTION_KEY` 必填（禁止默认占位值）。推荐使用 32 字节随机密钥；轮换时配置 `OMNIX_ENCRYPTION_KEY_OLD` 以解密存量密文，新写入使用新密钥。

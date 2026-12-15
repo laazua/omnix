@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -61,13 +62,65 @@ CREATE TABLE IF NOT EXISTS cloud_account (
 	return nil
 }
 
-func CloudEncKey() ([]byte, error) {
-	v := strings.TrimSpace(os.Getenv("OMNIX_ENCRYPTION_KEY"))
+func isPlaceholderEncryptionKey(v string) bool {
+	v = strings.TrimSpace(strings.ToLower(v))
 	if v == "" {
-		return nil, fmt.Errorf("未配置 OMNIX_ENCRYPTION_KEY")
+		return true
 	}
+	// 与 .env.example/默认示例一致的占位值。
+	placeholders := []string{"change-me", "change-me-encryption-key", "default", "changeme"}
+	for _, p := range placeholders {
+		if v == p || strings.Contains(v, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseEncryptionKeyMaterial(v string) ([]byte, error) {
+	v = strings.TrimSpace(v)
+	if isPlaceholderEncryptionKey(v) {
+		return nil, fmt.Errorf("未配置安全的 OMNIX_ENCRYPTION_KEY")
+	}
+	// 推荐：32字节 base64 或 hex。
+	if b, err := base64.StdEncoding.DecodeString(v); err == nil && len(b) == 32 {
+		return b, nil
+	}
+	if b, err := base64.RawStdEncoding.DecodeString(v); err == nil && len(b) == 32 {
+		return b, nil
+	}
+	if b, err := hex.DecodeString(v); err == nil && len(b) == 32 {
+		return b, nil
+	}
+	// 兼容旧模式：SHA256 派生（非推荐，但不破坏存量）。
 	sum := sha256.Sum256([]byte(v))
 	return sum[:], nil
+}
+
+func CloudEncKey() ([]byte, error) {
+	return parseEncryptionKeyMaterial(os.Getenv("OMNIX_ENCRYPTION_KEY"))
+}
+
+// ValidateEncryptionKey checks primary encryption key configuration.
+func ValidateEncryptionKey() error {
+	_, err := CloudEncKey()
+	return err
+}
+
+func encryptionKeysForDecrypt() ([][]byte, error) {
+	primary, err := parseEncryptionKeyMaterial(os.Getenv("OMNIX_ENCRYPTION_KEY"))
+	if err != nil {
+		return nil, err
+	}
+	keys := [][]byte{primary}
+	if old := strings.TrimSpace(os.Getenv("OMNIX_ENCRYPTION_KEY_OLD")); old != "" {
+		k, err := parseEncryptionKeyMaterial(old)
+		if err != nil {
+			return nil, fmt.Errorf("OMNIX_ENCRYPTION_KEY_OLD 无效: %w", err)
+		}
+		keys = append(keys, k)
+	}
+	return keys, nil
 }
 
 func EncryptSecret(plain string) (ciphertext, nonce string, err error) {
@@ -95,7 +148,7 @@ func DecryptSecret(ciphertext, nonce string) (string, error) {
 	if ciphertext == "" || nonce == "" {
 		return "", nil
 	}
-	key, err := CloudEncKey()
+	keys, err := encryptionKeysForDecrypt()
 	if err != nil {
 		return "", err
 	}
@@ -107,19 +160,28 @@ func DecryptSecret(ciphertext, nonce string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return "", err
+	var lastErr error
+	for _, key := range keys {
+		block, err := aes.NewCipher(key)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		gcm, err := cipher.NewGCM(block)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		p, err := gcm.Open(nil, n, c, nil)
+		if err == nil {
+			return string(p), nil
+		}
+		lastErr = err
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
+	if lastErr != nil {
+		return "", lastErr
 	}
-	p, err := gcm.Open(nil, n, c, nil)
-	if err != nil {
-		return "", err
-	}
-	return string(p), nil
+	return "", fmt.Errorf("解密失败")
 }
 
 func MaskAccessKey(id string) string {
