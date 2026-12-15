@@ -36,6 +36,7 @@ type testEnv struct {
 
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
+	resetLoginLimiter()
 	store.DBPath = filepath.Join(t.TempDir(), "test.db")
 	sessionSecret = "test-secret"
 	if err := store.InitDB(); err != nil {

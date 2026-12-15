@@ -142,6 +142,9 @@ func validateTargetURL(raw string) error {
 	if u.Host == "" {
 		return fmt.Errorf("URL 缺少 host")
 	}
+	if err := store.ValidateCloudEndpoint(raw); err != nil {
+		return fmt.Errorf("URL 目标不被允许")
+	}
 	return nil
 }
 
@@ -225,7 +228,12 @@ func executeWebhook(a Action, r domain.Resource) (target string, ok bool, summar
 	if err != nil {
 		return target, false, err.Error()
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	req, err := http.NewRequest(method, target, bytes.NewBufferString(body))
 	if err != nil {
 		return target, false, err.Error()

@@ -42,16 +42,17 @@ func TestLoadActionsMissingFile(t *testing.T) {
 }
 
 func TestLoadActionsInvalid(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "sandbox")
 	cases := []struct {
 		name string
 		json string
 		want string
 	}{
 		{"bad scheme", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"javascript:alert(1)"}]}`, "协议不允许"},
-		{"unknown placeholder", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"https://x/{foo}"}]}`, "未知占位符"},
-		{"missing id", `{"actions":[{"id":"","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"https://x/{external_id}"}]}`, "缺少 id"},
-		{"bad connector", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"ftp","url_template":"https://x/{external_id}"}]}`, "不支持的 connector"},
-		{"duplicate id", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"https://x/1"},{"id":"a","name":"n2","resource_type":"云主机","connector":"deeplink","url_template":"https://x/2"}]}`, "id 重复"},
+		{"unknown placeholder", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"https://203.0.113.10/{foo}"}]}`, "未知占位符"},
+		{"missing id", `{"actions":[{"id":"","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"https://203.0.113.10/{external_id}"}]}`, "缺少 id"},
+		{"bad connector", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"ftp","url_template":"https://203.0.113.10/{external_id}"}]}`, "不支持的 connector"},
+		{"duplicate id", `{"actions":[{"id":"a","name":"n","resource_type":"云主机","connector":"deeplink","url_template":"https://203.0.113.10/1"},{"id":"a","name":"n2","resource_type":"云主机","connector":"deeplink","url_template":"https://203.0.113.10/2"}]}`, "id 重复"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -68,9 +69,9 @@ func TestLoadActionsInvalid(t *testing.T) {
 
 func TestMatchActions(t *testing.T) {
 	actions := []Action{
-		{ID: "a1", Name: "阿里云ECS", ResourceType: "云主机", Provider: "阿里云", Connector: "deeplink", URLTemplate: "https://a/{external_id}"},
-		{ID: "a2", Name: "通用", ResourceType: "云主机", Provider: "", Connector: "deeplink", URLTemplate: "https://b/{external_id}"},
-		{ID: "a3", Name: "DNS", ResourceType: "域名", Provider: "阿里云", Connector: "deeplink", URLTemplate: "https://c/{external_id}"},
+		{ID: "a1", Name: "阿里云ECS", ResourceType: "云主机", Provider: "阿里云", Connector: "deeplink", URLTemplate: "https://203.0.113.10/{external_id}"},
+		{ID: "a2", Name: "通用", ResourceType: "云主机", Provider: "", Connector: "deeplink", URLTemplate: "https://203.0.113.11/{external_id}"},
+		{ID: "a3", Name: "DNS", ResourceType: "域名", Provider: "阿里云", Connector: "deeplink", URLTemplate: "https://203.0.113.12/{external_id}"},
 	}
 	r := domain.Resource{Type: "云主机", Provider: "阿里云", ExternalID: "i-1"}
 	got := matchActions(actions, r)
@@ -84,12 +85,13 @@ func TestMatchActions(t *testing.T) {
 }
 
 func TestRenderActionURL(t *testing.T) {
-	a := Action{ID: "a1", Name: "n", ResourceType: "云主机", Connector: "deeplink", URLTemplate: "https://ecs.example.com/{external_id}?region={region}"}
+	t.Setenv("OMNIX_CLOUD_MODE", "sandbox")
+	a := Action{ID: "a1", Name: "n", ResourceType: "云主机", Connector: "deeplink", URLTemplate: "https://203.0.113.10/{external_id}?region={region}"}
 	url, err := renderActionURL(a, domain.Resource{ExternalID: "i-123", Region: "cn-hangzhou"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "https://ecs.example.com/i-123?region=cn-hangzhou"
+	want := "https://203.0.113.10/i-123?region=cn-hangzhou"
 	if url != want {
 		t.Fatalf("got %q want %q", url, want)
 	}
@@ -103,7 +105,7 @@ func TestRenderActionURL(t *testing.T) {
 func TestActionLogWriteAndList(t *testing.T) {
 	_ = newTestEnv(t)
 	id := makeResourceDirect(t, "r1")
-	if err := store.AddActionLog(id, "alice", "a1", "打开控制台", "阿里云", "deeplink", "https://x/1", "success", ""); err != nil {
+	if err := store.AddActionLog(id, "alice", "a1", "打开控制台", "阿里云", "deeplink", "https://203.0.113.10/1", "success", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.AddActionLog(id, "alice", "a1", "打开控制台", "阿里云", "deeplink", "", "failed", "缺少字段: external_id"); err != nil {
@@ -119,7 +121,7 @@ func TestActionLogWriteAndList(t *testing.T) {
 	if logs[0].Status != "failed" || logs[0].Reason == "" || logs[0].Actor != "alice" {
 		t.Fatalf("unexpected: %+v", logs[0])
 	}
-	if logs[1].Status != "success" || logs[1].TargetURL != "https://x/1" || logs[1].ActionID != "a1" {
+	if logs[1].Status != "success" || logs[1].TargetURL != "https://203.0.113.10/1" || logs[1].ActionID != "a1" {
 		t.Fatalf("unexpected: %+v", logs[1])
 	}
 }
@@ -137,9 +139,10 @@ func makeResourceDirect(t *testing.T, name string) int64 {
 }
 
 func TestResourceActionSuccess(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "sandbox")
 	env := newTestEnvWithActions(t, []Action{
 		{ID: "ecs", Name: "打开ECS", ResourceType: "云主机", Provider: "阿里云", Connector: "deeplink",
-			URLTemplate: "https://ecs.example.com/{external_id}?region={region}"},
+			URLTemplate: "https://203.0.113.10/{external_id}?region={region}"},
 	})
 	env.login("admin", "adminpw")
 	rid := env.makeResourceWithProvider("vm1", "在用", "阿里云", "i-123", "cn-hz")
@@ -148,7 +151,7 @@ func TestResourceActionSuccess(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, "https://ecs.example.com/i-123?region=cn-hz") {
+	if !strings.Contains(body, "https://203.0.113.10/i-123?region=cn-hz") {
 		t.Fatalf("body=%s", body)
 	}
 	logs, err := store.ListActionLogs(rid)
@@ -163,7 +166,7 @@ func TestResourceActionSuccess(t *testing.T) {
 func TestResourceActionMissingField(t *testing.T) {
 	env := newTestEnvWithActions(t, []Action{
 		{ID: "ecs", Name: "打开ECS", ResourceType: "云主机", Provider: "", Connector: "deeplink",
-			URLTemplate: "https://ecs.example.com/{external_id}"},
+			URLTemplate: "https://203.0.113.10/{external_id}"},
 	})
 	env.login("admin", "adminpw")
 	rid := env.makeResourceWithProvider("vm2", "在用", "阿里云", "", "") // no external_id
@@ -206,7 +209,7 @@ func TestResourceActionIllegalTarget(t *testing.T) {
 func TestResourceActionUnauthenticated(t *testing.T) {
 	env := newTestEnvWithActions(t, []Action{
 		{ID: "ecs", Name: "打开ECS", ResourceType: "云主机", Provider: "", Connector: "deeplink",
-			URLTemplate: "https://ecs.example.com/{external_id}"},
+			URLTemplate: "https://203.0.113.10/{external_id}"},
 	})
 	rid := env.makeResourceWithProvider("vm4", "在用", "阿里云", "i-1", "cn")
 	// 未登录调用 API -> 401
@@ -307,7 +310,7 @@ var _ = cookiejar.New
 func TestResourceDetailShowsActionLogs(t *testing.T) {
 	env := newTestEnvWithActions(t, []Action{
 		{ID: "ecs", Name: "打开ECS", ResourceType: "云主机", Provider: "", Connector: "deeplink",
-			URLTemplate: "https://ecs.example.com/{external_id}"},
+			URLTemplate: "https://203.0.113.10/{external_id}"},
 	})
 	env.login("admin", "adminpw")
 	rid := env.makeResourceWithProvider("vm-log", "在用", "阿里云", "i-1", "cn")
@@ -319,14 +322,14 @@ func TestResourceDetailShowsActionLogs(t *testing.T) {
 	}
 
 	// 有记录（成功 + 失败）
-	if err := store.AddActionLog(rid, "admin", "ecs", "打开ECS", "阿里云", "deeplink", "https://ecs.example.com/i-1", "success", ""); err != nil {
+	if err := store.AddActionLog(rid, "admin", "ecs", "打开ECS", "阿里云", "deeplink", "https://203.0.113.10/i-1", "success", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.AddActionLog(rid, "admin", "ecs", "打开ECS", "阿里云", "deeplink", "", "failed", "缺少字段: external_id"); err != nil {
 		t.Fatal(err)
 	}
 	_, body = env.get("/api/resources/" + itoa(rid))
-	for _, want := range []string{"打开ECS", "success", "failed", "https://ecs.example.com/i-1", "缺少字段: external_id"} {
+	for _, want := range []string{"打开ECS", "success", "failed", "https://203.0.113.10/i-1", "缺少字段: external_id"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q in body: %s", want, body)
 		}
@@ -334,11 +337,12 @@ func TestResourceDetailShowsActionLogs(t *testing.T) {
 }
 
 func TestLoadActionsWebhook(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "sandbox")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "actions.json")
 	os.WriteFile(path, []byte(`{"actions":[
-		{"id":"w1","name":"触发部署","resource_type":"云主机","provider":"","connector":"webhook","method":"POST","url_template":"https://ci.example.com/hook","headers":{"X-Token":"t"},"body_template":"{\"name\":\"{name}\"}"},
-		{"id":"d1","name":"打开控制台","resource_type":"云主机","provider":"","connector":"deeplink","url_template":"https://ecs.example.com/{external_id}"}
+		{"id":"w1","name":"触发部署","resource_type":"云主机","provider":"","connector":"webhook","method":"POST","url_template":"https://203.0.113.10/hook","headers":{"X-Token":"t"},"body_template":"{\"name\":\"{name}\"}"},
+		{"id":"d1","name":"打开控制台","resource_type":"云主机","provider":"","connector":"deeplink","url_template":"https://203.0.113.10/{external_id}"}
 	]}`), 0o600)
 	actions, err := LoadActions(path)
 	if err != nil {
@@ -350,10 +354,11 @@ func TestLoadActionsWebhook(t *testing.T) {
 }
 
 func TestLoadActionsWebhookInvalid(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "sandbox")
 	cases := []struct{ name, json, want string }{
-		{"bad method", `{"actions":[{"id":"w","name":"n","resource_type":"云主机","connector":"webhook","method":"FTP","url_template":"https://x/hook"}]}`, "不支持的 method"},
+		{"bad method", `{"actions":[{"id":"w","name":"n","resource_type":"云主机","connector":"webhook","method":"FTP","url_template":"https://203.0.113.10/hook"}]}`, "不支持的 method"},
 		{"bad url", `{"actions":[{"id":"w","name":"n","resource_type":"云主机","connector":"webhook","url_template":"ftp://x/hook"}]}`, "协议不允许"},
-		{"unknown placeholder", `{"actions":[{"id":"w","name":"n","resource_type":"云主机","connector":"webhook","url_template":"https://x/hook","body_template":"{nope}"}]}`, "未知占位符"},
+		{"unknown placeholder", `{"actions":[{"id":"w","name":"n","resource_type":"云主机","connector":"webhook","url_template":"https://203.0.113.10/hook","body_template":"{nope}"}]}`, "未知占位符"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -369,12 +374,12 @@ func TestLoadActionsWebhookInvalid(t *testing.T) {
 }
 
 func TestRenderWebhook(t *testing.T) {
-	a := Action{ID: "w1", Name: "n", ResourceType: "云主机", Connector: "webhook", Method: "post", URLTemplate: "https://ci.example.com/hook/{id}", Headers: map[string]string{"X-Name": "{name}"}, BodyTemplate: "{\"res\":\"{name}\"}"}
+	a := Action{ID: "w1", Name: "n", ResourceType: "云主机", Connector: "webhook", Method: "post", URLTemplate: "https://203.0.113.10/hook/{id}", Headers: map[string]string{"X-Name": "{name}"}, BodyTemplate: "{\"res\":\"{name}\"}"}
 	method, target, headers, body, err := renderWebhook(a, domain.Resource{ID: 7, Name: "vm1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if method != "POST" || target != "https://ci.example.com/hook/7" || headers["X-Name"] != "vm1" || body != "{\"res\":\"vm1\"}" {
+	if method != "POST" || target != "https://203.0.113.10/hook/7" || headers["X-Name"] != "vm1" || body != "{\"res\":\"vm1\"}" {
 		t.Fatalf("got method=%s target=%s headers=%v body=%s", method, target, headers, body)
 	}
 
@@ -385,6 +390,7 @@ func TestRenderWebhook(t *testing.T) {
 }
 
 func TestExecuteWebhook(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "sandbox")
 	// success
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -423,6 +429,7 @@ func TestExecuteWebhook(t *testing.T) {
 }
 
 func TestWebhookActionSuccess(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "sandbox")
 	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"ok":true}`))
@@ -460,6 +467,7 @@ func TestWebhookActionSuccess(t *testing.T) {
 }
 
 func TestWebhookActionFailure(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "sandbox")
 	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(500)
 		w.Write([]byte("boom"))
@@ -608,5 +616,63 @@ func TestActionCallbackVisibleInDetail(t *testing.T) {
 	resp.Body.Close()
 	if !strings.Contains(body, "回写完成") || !strings.Contains(body, "updated_at") {
 		t.Fatalf("body=%s", body)
+	}
+}
+
+func TestValidateTargetURLBlocksInternalTargets(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "")
+	bad := []string{
+		"http://127.0.0.1:8080/hook",
+		"http://169.254.169.254/latest/meta-data",
+		"http://10.0.0.5/api",
+		"ftp://example.com/x",
+	}
+	for _, u := range bad {
+		if err := validateTargetURL(u); err == nil {
+			t.Fatalf("expected reject: %s", u)
+		}
+	}
+	if err := validateTargetURL("https://8.8.8.8/hook"); err != nil {
+		t.Fatalf("public ip should pass: %v", err)
+	}
+}
+
+func TestExecuteWebhookDoesNotFollowRedirect(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "sandbox")
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer target.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+r.URL.Path, http.StatusFound)
+	}))
+	defer srv.Close()
+
+	a := Action{ID: "a1", Name: "n", ResourceType: "云主机", Connector: "webhook", URLTemplate: srv.URL + "/hook", Method: "POST"}
+	_, ok, summary := executeWebhook(a, domain.Resource{Name: "vm1", Type: "云主机", Provider: "阿里云", ExternalID: "i-1", Region: "cn"})
+	if ok {
+		t.Fatalf("redirect should not be treated as success: %s", summary)
+	}
+}
+
+func TestResourceActionRejectsInternalTargetAndLogsFailure(t *testing.T) {
+	t.Setenv("OMNIX_CLOUD_MODE", "")
+	env := newTestEnvWithActions(t, []Action{
+		{ID: "bad", Name: "bad", ResourceType: "云主机", Provider: "", Connector: "webhook", Method: "POST", URLTemplate: "http://127.0.0.1:8080/{external_id}"},
+	})
+	env.login("admin", "adminpw")
+	rid := env.makeResourceWithProvider("vm2", "在用", "阿里云", "i-2", "cn-hz")
+
+	resp, body := env.postJSON("/api/resources/"+itoa(rid)+"/actions/bad", map[string]any{})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
+	}
+	logs, err := store.ListActionLogs(rid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(logs) == 0 || logs[0].Status != "failed" {
+		t.Fatalf("logs=%+v", logs)
 	}
 }
