@@ -41,7 +41,7 @@ CLOUD_SANDBOX_PASSWORD='<strong-password>' make cloud-sandbox
 
 - `OMNIX_SECRET` 为必填项，必须设置为非默认的强随机值（如 `openssl rand -hex 32`）；缺失或默认值时服务拒绝启动。
 - `OMNIX_ADMIN_USER` / `OMNIX_ADMIN_PASSWORD` 仅用于首次引导创建管理员：管理员已存在时不会覆盖密码/角色；密码不能为空。建议初始化后移除环境变量。
-- 首次初始化也可使用：`./omnix init-admin <username> <password>`（密码不能为空）。
+- 首次初始化也可使用：`OMNIX_ADMIN_PASSWORD='<pw>' ./omnix init-admin <username>`（或通过 stdin 提供密码；不再支持命令行参数传密码）。
 - 云账号 `endpoint` 仅允许 `http/https` 外部地址；本地/内网/元数据地址默认拒绝（`OMNIX_CLOUD_MODE=sandbox` 时允许本地沙盒地址）。
 - 反向代理部署时可配置 `OMNIX_TRUSTED_PROXIES`（IP/CIDR，逗号分隔）；仅信任这些代理传入的 `X-Forwarded-For` 用于登录限速。
 - 会话默认有效期 `12h`（可用 `OMNIX_SESSION_TTL` 调整）；密码/角色变更后旧会话失效。HTTPS（含可信代理 `X-Forwarded-Proto=https`）下会话 cookie 自动启用 `Secure`。

@@ -71,7 +71,7 @@ func (a *App) apiPermissionCreate(w http.ResponseWriter, r *http.Request) {
 		ParentID *int64 `json:"parent_id"`
 		Sort     int    `json:"sort"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
@@ -131,7 +131,7 @@ func (a *App) apiPermissionUpdate(w http.ResponseWriter, r *http.Request) {
 		ParentID *int64 `json:"parent_id"`
 		Sort     int    `json:"sort"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
@@ -213,7 +213,7 @@ func (a *App) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 		Description   string  `json:"description"`
 		PermissionIDs []int64 `json:"permission_ids"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
@@ -290,7 +290,7 @@ func (a *App) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 		Description   string  `json:"description"`
 		PermissionIDs []int64 `json:"permission_ids"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
@@ -408,7 +408,7 @@ func (a *App) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 		Password string  `json:"password"`
 		RoleIDs  []int64 `json:"role_ids"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}

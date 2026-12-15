@@ -25,7 +25,10 @@ func writeAPIError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"error": msg})
 }
 
-func readJSON(r *http.Request, dst any) error {
+const maxJSONBodyBytes = 1 << 20 // 1MiB
+
+func readJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	return dec.Decode(dst)
@@ -51,7 +54,7 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
@@ -200,7 +203,7 @@ func (a *App) apiResourceCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var raw map[string]any
-	if err := readJSON(r, &raw); err != nil {
+	if err := readJSON(w, r, &raw); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
@@ -273,7 +276,7 @@ func (a *App) apiResourceUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var raw map[string]any
-	if err := readJSON(r, &raw); err != nil {
+	if err := readJSON(w, r, &raw); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
@@ -431,7 +434,7 @@ func (a *App) apiSyncAliyun(w http.ResponseWriter, r *http.Request) {
 		CloudAccountID int64 `json:"cloud_account_id"`
 	}
 	if r.Body != nil && r.ContentLength != 0 {
-		if err := readJSON(r, &in); err != nil && !errors.Is(err, io.EOF) {
+		if err := readJSON(w, r, &in); err != nil && !errors.Is(err, io.EOF) {
 			writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 			return
 		}
@@ -509,7 +512,7 @@ func (a *App) apiTicketCreate(w http.ResponseWriter, r *http.Request) {
 		DueDate      string `json:"due_date"`
 		ResourceID   int64  `json:"resource_id"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
@@ -612,7 +615,7 @@ func (a *App) apiTicketReject(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	_ = readJSON(r, &in)
+	_ = readJSON(w, r, &in)
 	if err := store.RejectTicket(id, u.Username, in.Reason); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
@@ -674,7 +677,7 @@ func (a *App) apiTicketFulfill(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ResourceID *int64 `json:"resource_id"`
 	}
-	_ = readJSON(r, &in)
+	_ = readJSON(w, r, &in)
 	if err := store.FulfillTicket(id, u.Username, in.ResourceID); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
@@ -682,7 +685,7 @@ func (a *App) apiTicketFulfill(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-func cloudAccountPayload(r *http.Request) (name, provider, accessKeyID, secret, endpoint string, regions []string, enabled bool, err error) {
+func cloudAccountPayload(w http.ResponseWriter, r *http.Request) (name, provider, accessKeyID, secret, endpoint string, regions []string, enabled bool, err error) {
 	var in struct {
 		Name        string   `json:"name"`
 		Provider    string   `json:"provider"`
@@ -693,7 +696,7 @@ func cloudAccountPayload(r *http.Request) (name, provider, accessKeyID, secret, 
 		RegionsText string   `json:"regions_text"`
 		Enabled     *bool    `json:"enabled"`
 	}
-	if err = readJSON(r, &in); err != nil {
+	if err = readJSON(w, r, &in); err != nil {
 		return
 	}
 	name = in.Name
@@ -731,7 +734,7 @@ func (a *App) apiCloudAccountCreate(w http.ResponseWriter, r *http.Request) {
 	if apiRequirePermission(w, r, "resource.cloud_accounts") == nil {
 		return
 	}
-	name, provider, accessKeyID, secret, endpoint, regions, enabled, err := cloudAccountPayload(r)
+	name, provider, accessKeyID, secret, endpoint, regions, enabled, err := cloudAccountPayload(w, r)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
@@ -777,7 +780,7 @@ func (a *App) apiCloudAccountUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	name, provider, accessKeyID, secret, endpoint, regions, enabled, err := cloudAccountPayload(r)
+	name, provider, accessKeyID, secret, endpoint, regions, enabled, err := cloudAccountPayload(w, r)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
@@ -852,7 +855,7 @@ func (a *App) apiUserCreate(w http.ResponseWriter, r *http.Request) {
 		Role     string  `json:"role"`
 		RoleIDs  []int64 `json:"role_ids"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}

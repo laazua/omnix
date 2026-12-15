@@ -35,7 +35,7 @@ func (a *App) apiReleaseCredentialCreate(w http.ResponseWriter, r *http.Request)
 		Port     int    `json:"port"`
 		Secret   string `json:"secret"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
@@ -63,7 +63,7 @@ func (a *App) apiReleaseCredentialUpdate(w http.ResponseWriter, r *http.Request)
 		Port     int    `json:"port"`
 		Secret   string `json:"secret"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
@@ -116,7 +116,7 @@ func (a *App) apiReleaseTaskCreate(w http.ResponseWriter, r *http.Request) {
 		ResourceID   int64          `json:"resource_id"`
 		Config       map[string]any `json:"config"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
@@ -185,7 +185,7 @@ func (a *App) apiReleaseTaskUpdate(w http.ResponseWriter, r *http.Request) {
 		ResourceID   int64          `json:"resource_id"`
 		Config       map[string]any `json:"config"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
@@ -217,7 +217,7 @@ func (a *App) apiReleaseSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		KeepRuns int `json:"keep_runs"`
 	}
-	if err := readJSON(r, &in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
