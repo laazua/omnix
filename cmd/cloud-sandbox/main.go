@@ -14,6 +14,10 @@ func main() {
 	dbPath := cloudsandbox.EnvOr("CLOUD_SANDBOX_DB", "cloud-sandbox.db")
 	user := cloudsandbox.EnvOr("CLOUD_SANDBOX_USER", "admin")
 	pass := cloudsandbox.EnvOr("CLOUD_SANDBOX_PASSWORD", "admin123")
+	if user == "" || pass == "" {
+		fmt.Fprintln(os.Stderr, "CLOUD_SANDBOX_USER/CLOUD_SANDBOX_PASSWORD 不能为空")
+		os.Exit(1)
+	}
 
 	st, err := cloudsandbox.Open(dbPath)
 	if err != nil {

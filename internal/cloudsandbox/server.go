@@ -83,7 +83,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	user := strings.TrimSpace(r.FormValue("username"))
 	pass := r.FormValue("password")
-	if user != s.user || pass != s.password {
+	if strings.TrimSpace(s.user) == "" || s.password == "" || user != s.user || pass != s.password {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(401)
 		_ = loginTpl.Execute(w, map[string]any{"Error": "用户名或密码错误"})

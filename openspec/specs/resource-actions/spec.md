@@ -22,7 +22,7 @@
 
 ### Requirement: 深链跳转
 
-系统 SHALL 在用户触发 deep-link 操作时，根据资源字段生成目标 URL 并跳转；目标 URL MUST 仅允许 `http` 或 `https` 协议。
+系统 SHALL 在用户触发 deep-link 操作时，根据资源字段生成目标 URL 并跳转；目标 URL MUST 仅允许 `http` 或 `https` 协议，且 MUST 通过安全地址校验，拒绝本地、环回、内网、链路本地或元数据等非预期目标。
 
 #### Scenario: 成功跳转
 
@@ -36,7 +36,7 @@
 
 #### Scenario: 非法跳转目标
 
-- **WHEN** 模板生成的目标 URL 不是 http/https 协议
+- **WHEN** 模板生成的目标 URL 不是 http/https 协议，或目标地址属于本地/内网/元数据等非预期范围
 - **THEN** 系统拒绝跳转并返回错误提示，不执行重定向
 
 ### Requirement: 操作审计
@@ -83,7 +83,7 @@
 
 ### Requirement: Webhook 触发
 
-系统 SHALL 支持 `webhook` 连接器，在用户触发时向配置的 http/https 目标发送请求，并将执行结果反馈给用户。
+系统 SHALL 支持 `webhook` 连接器，在用户触发时向配置的 http/https 目标发送请求，并将执行结果反馈给用户。目标 URL MUST 通过安全地址校验并在执行前再次校验；服务端请求 MUST NOT 访问本地/环回/内网/链路本地/元数据地址，且 MUST NOT 跟随重定向。
 
 #### Scenario: webhook 触发后异步执行
 
@@ -102,8 +102,13 @@
 
 #### Scenario: webhook 目标非法
 
-- **WHEN** webhook 操作的目标 URL 不是 http/https 或缺少必要配置
+- **WHEN** webhook 操作的目标 URL 不是 http/https、缺少必要配置，或目标地址属于本地/内网/元数据等非预期范围
 - **THEN** 系统拒绝执行并提示错误，不发送请求
+
+#### Scenario: webhook 重定向被阻止
+
+- **WHEN** webhook 目标返回重定向响应
+- **THEN** 系统不跟随重定向，并按失败结果记录
 
 ### Requirement: Webhook 回写
 

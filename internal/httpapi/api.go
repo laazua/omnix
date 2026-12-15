@@ -55,15 +55,30 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
+	ip := clientIP(r)
+	key := loginLimitKey(ip, in.Username)
+	ipKey := loginLimitKey(ip, "")
+	if ok, _ := defaultLoginLimiter.allow(ipKey); !ok {
+		writeAPIError(w, http.StatusTooManyRequests, "登录尝试过于频繁，请稍后再试")
+		return
+	}
+	if ok, _ := defaultLoginLimiter.allow(key); !ok {
+		writeAPIError(w, http.StatusTooManyRequests, "登录尝试过于频繁，请稍后再试")
+		return
+	}
+
 	user, err := store.GetUser(in.Username)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
 	}
 	if user == nil || !store.VerifyPassword(in.Password, user.PasswordHash) {
+		defaultLoginLimiter.fail(ipKey)
+		defaultLoginLimiter.fail(key)
 		writeAPIError(w, http.StatusUnauthorized, "用户名或密码错误")
 		return
 	}
+	defaultLoginLimiter.reset(key)
 	setSession(w, user.Username)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

@@ -43,3 +43,4 @@ make cloud-sandbox
 - `OMNIX_ADMIN_USER` / `OMNIX_ADMIN_PASSWORD` 仅用于首次引导创建管理员：管理员已存在时不会覆盖密码/角色；密码不能为空。建议初始化后移除环境变量。
 - 首次初始化也可使用：`./omnix init-admin <username> <password>`（密码不能为空）。
 - 云账号 `endpoint` 仅允许 `http/https` 外部地址；本地/内网/元数据地址默认拒绝（`OMNIX_CLOUD_MODE=sandbox` 时允许本地沙盒地址）。
+- 反向代理部署时可配置 `OMNIX_TRUSTED_PROXIES`（IP/CIDR，逗号分隔）；仅信任这些代理传入的 `X-Forwarded-For` 用于登录限速。
