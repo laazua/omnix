@@ -36,7 +36,7 @@ export OMNIX_CLOUD_MODE="sandbox"
 export OMNIX_ENCRYPTION_KEY="${OMNIX_SANDBOX_ENCRYPTION_KEY:-sandbox-encryption-key}"
 
 if [ ! -f "$OMNIX_DB" ]; then
-  (cd "$SANDBOX" && ./omnix init-admin "$ADMIN_USER" "$ADMIN_PASSWORD" >/dev/null)
+  (cd "$SANDBOX" && OMNIX_ADMIN_PASSWORD="$ADMIN_PASSWORD" ./omnix init-admin "$ADMIN_USER" >/dev/null)
 fi
 
 cd "$SANDBOX"
