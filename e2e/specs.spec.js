@@ -113,8 +113,8 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await page.getByRole('button', { name: '保存' }).click();
     await expect(page.locator('.flash')).toContainText('名称与已有资源重复');
     // 清理重复记录，避免影响后续用例
-    page.once('dialog', d => d.accept());
     await page.getByRole('button', { name: '删除' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '删除' }).click();
     await page.waitForURL(/\/resources/);
 
     await page.goto('/resources/new');
@@ -218,8 +218,8 @@ test.describe.serial('Omnix 资源台账与工单', () => {
 
     const delID = await createResource(page, { name: 'del-01' });
     await page.goto(`/resources/${delID}`);
-    page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: '删除' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '删除' }).click();
     await expect(page).toHaveURL(/\/resources\?flash=/);
     await expect(page.getByRole('link', { name: 'del-01' })).toHaveCount(0);
 
