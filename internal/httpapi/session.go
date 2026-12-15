@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"omnix/internal/store"
 	"strings"
@@ -17,9 +18,24 @@ const sessionCookie = "omnix_session"
 const csrfCookie = "omnix_csrf"
 const csrfField = "csrf_token"
 
+const defaultSessionSecret = "dev-only-secret"
+
 type csrfKey struct{}
 
-var sessionSecret = store.EnvOr("OMNIX_SECRET", "dev-only-secret")
+var sessionSecret = store.EnvOr("OMNIX_SECRET", defaultSessionSecret)
+
+// LoadSessionSecretFromEnv reloads the session secret after dotenv loading.
+func LoadSessionSecretFromEnv() {
+	sessionSecret = store.EnvOr("OMNIX_SECRET", defaultSessionSecret)
+}
+
+// ValidateSessionSecret rejects missing or known-default secrets.
+func ValidateSessionSecret() error {
+	if strings.TrimSpace(sessionSecret) == "" || sessionSecret == defaultSessionSecret {
+		return fmt.Errorf("OMNIX_SECRET must be set to a non-default value")
+	}
+	return nil
+}
 
 func signSession(username string) string {
 	mac := hmac.New(sha256.New, []byte(sessionSecret))
@@ -102,7 +118,7 @@ func csrfToken(seed string) string {
 func csrfGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := csrfToken(csrfSeed(w, r))
-		if strings.HasPrefix(r.URL.Path, "/action-callbacks/") || r.URL.Path == "/api/login" {
+		if strings.HasPrefix(r.URL.Path, "/action-callbacks/") {
 			ctx := context.WithValue(r.Context(), csrfKey{}, token)
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return

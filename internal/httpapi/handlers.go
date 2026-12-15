@@ -240,6 +240,9 @@ func (a *App) importUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) exportCSV(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "resource.list") == nil {
+		return
+	}
 	query := r.URL.Query()
 	holding := query.Get("holding")
 	if holding == "" {

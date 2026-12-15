@@ -117,8 +117,23 @@ func (e *testEnv) del(path string) (*http.Response, string) {
 	return e.doJSON(http.MethodDelete, path, nil)
 }
 
+func (e *testEnv) bootstrapCSRF() {
+	e.t.Helper()
+	if e.csrf != "" {
+		return
+	}
+	r, body := e.get("/api/me")
+	r.Body.Close()
+	var m map[string]any
+	_ = json.Unmarshal([]byte(body), &m)
+	if v, ok := m["csrf"].(string); ok {
+		e.csrf = v
+	}
+}
+
 func (e *testEnv) login(username, password string) *http.Response {
 	e.t.Helper()
+	e.bootstrapCSRF()
 	resp, _ := e.postJSON("/api/login", map[string]string{"username": username, "password": password})
 	if resp.StatusCode == http.StatusOK {
 		// refresh csrf
@@ -359,6 +374,43 @@ func TestImportValidAndAtomic(t *testing.T) {
 	rows, _ = store.ListResources("", "", "", "", "all", "")
 	if len(rows) != 3 {
 		t.Fatalf("atomicity broken: %+v", rows)
+	}
+}
+
+func TestExportRequiresAuth(t *testing.T) {
+	env := newTestEnv(t)
+	resp, body := env.get("/api/export")
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauth status=%d body=%s", resp.StatusCode, body)
+	}
+	// no-perm user
+	env.mustLogin("admin", "adminpw")
+	resp, body = env.postJSON("/api/roles", map[string]any{"name": "空角色", "code": "empty", "permission_ids": []any{}})
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		t.Fatalf("create role status=%d body=%s", resp.StatusCode, body)
+	}
+	var roleRes map[string]any
+	if err := json.Unmarshal([]byte(body), &roleRes); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	roleObj, _ := roleRes["role"].(map[string]any)
+	if roleObj == nil {
+		roleObj = roleRes
+	}
+	rid := int64(roleObj["id"].(float64))
+	resp, body = env.postJSON("/api/users", map[string]any{"username": "nolist", "password": "pw12345", "role_ids": []any{rid}})
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		t.Fatalf("create user status=%d body=%s", resp.StatusCode, body)
+	}
+	env.mustLogin("nolist", "pw12345")
+	resp, body = env.get("/api/export")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("no-perm status=%d body=%s", resp.StatusCode, body)
+	}
+	env.mustLogin("admin", "adminpw")
+	resp, body = env.get("/api/export")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin status=%d body=%s", resp.StatusCode, body)
 	}
 }
 

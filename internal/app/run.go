@@ -17,14 +17,25 @@ func Run() error {
 	if err := LoadDotEnv(envOr("OMNIX_ENV_FILE", ".env")); err != nil {
 		return err
 	}
+	httpapi.LoadSessionSecretFromEnv()
+	if err := httpapi.ValidateSessionSecret(); err != nil {
+		return err
+	}
 	if err := store.InitDB(); err != nil {
 		return err
 	}
 	if u := os.Getenv("OMNIX_ADMIN_USER"); u != "" {
-		if p, err := store.InitAdmin(u, os.Getenv("OMNIX_ADMIN_PASSWORD")); err != nil {
+		p, err := store.InitAdmin(u, os.Getenv("OMNIX_ADMIN_PASSWORD"))
+		if err != nil {
 			return err
-		} else {
-			log.Println(p)
+		}
+		switch p {
+		case "created":
+			log.Printf("管理员 %s 已创建", u)
+		case "exists":
+			log.Printf("管理员 %s 已存在，跳过启动引导（不会覆盖密码/角色）", u)
+		default:
+			log.Printf("管理员引导结果: %s", p)
 		}
 	}
 	addr := envOr("OMNIX_ADDR", ":8000")

@@ -36,3 +36,9 @@ make cloud-sandbox
 4. 在“资源台账”点击“同步云资源”，选择全部或指定账号同步，即可把模拟云平台中的实例同步到 Omnix，再进行资源/工单/RBAC/动作等操作。
 
 说明：模拟云平台数据存放在独立 `cloud-sandbox.db`；Omnix 数据仍在自己的 `omnix.db`，两者隔离。
+
+## 配置与安全
+
+- `OMNIX_SECRET` 为必填项，必须设置为非默认的强随机值（如 `openssl rand -hex 32`）；缺失或默认值时服务拒绝启动。
+- `OMNIX_ADMIN_USER` / `OMNIX_ADMIN_PASSWORD` 仅用于首次引导创建管理员：管理员已存在时不会覆盖密码/角色；密码不能为空。建议初始化后移除环境变量。
+- 首次初始化也可使用：`./omnix init-admin <username> <password>`（密码不能为空）。

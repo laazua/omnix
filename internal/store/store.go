@@ -662,9 +662,9 @@ func ListUsers() ([]domain.User, error) {
 }
 
 func InitAdmin(username, password string) (string, error) {
-	hash, err := HashPassword(password)
-	if err != nil {
-		return "", err
+	username = strings.TrimSpace(username)
+	if username == "" || strings.TrimSpace(password) == "" {
+		return "", fmt.Errorf("管理员用户名和密码不能为空")
 	}
 	db, err := Open()
 	if err != nil {
@@ -673,14 +673,14 @@ func InitAdmin(username, password string) (string, error) {
 	var id int64
 	err = db.QueryRow(`SELECT id FROM "user" WHERE username = $1`, username).Scan(&id)
 	if err == nil {
-		if _, err = db.Exec(
-			"UPDATE \"user\" SET password_hash = $1, role = 'admin' WHERE id = $2", hash, id,
-		); err != nil {
-			return "", err
-		}
-		return "updated", bindAdminRole(db, id)
+		// 安全默认：不在启动引导时覆盖既有管理员密码/角色。
+		return "exists", bindAdminRole(db, id)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
 		return "", err
 	}
 	if err := db.QueryRow(
