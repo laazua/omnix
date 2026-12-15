@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS "user" (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('admin', 'ops', 'requester'))
+  role TEXT NOT NULL CHECK (role IN ('admin', 'ops', 'requester')),
+  session_version INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS resource (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -173,7 +174,8 @@ CREATE TABLE IF NOT EXISTS "user" (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   username TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('admin', 'ops', 'requester'))
+  role TEXT NOT NULL CHECK (role IN ('admin', 'ops', 'requester')),
+  session_version BIGINT NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS resource (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -325,6 +327,36 @@ func CloseDB() error {
 	return err
 }
 
+func MigrateUserSessionVersion(db *sql.DB) error {
+	if IsPostgres() {
+		_, err := db.Exec(`ALTER TABLE "user" ADD COLUMN IF NOT EXISTS session_version BIGINT NOT NULL DEFAULT 1`)
+		return err
+	}
+	rows, err := db.Query(`PRAGMA table_info("user")`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull int
+		var dflt sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == "session_version" {
+			return rows.Err()
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = db.Exec(`ALTER TABLE "user" ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1`)
+	return err
+}
+
 func migrateDB(db *sql.DB) error {
 	schema := schemaSQLite
 	if IsPostgres() {
@@ -334,6 +366,9 @@ func migrateDB(db *sql.DB) error {
 		return err
 	}
 	if err := MigrateUserRole(db); err != nil {
+		return err
+	}
+	if err := MigrateUserSessionVersion(db); err != nil {
 		return err
 	}
 	if err := MigrateActionLog(db); err != nil {
@@ -574,8 +609,8 @@ func GetUser(username string) (*domain.User, error) {
 	}
 	var u domain.User
 	err = db.QueryRow(
-		"SELECT id, username, password_hash, role FROM \"user\" WHERE username = $1", username,
-	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role)
+		"SELECT id, username, password_hash, role, session_version FROM \"user\" WHERE username = $1", username,
+	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.SessionVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

@@ -183,6 +183,10 @@ func DeleteRole(id int64) error {
 		tx.Rollback()
 		return err
 	}
+	if _, err := tx.Exec(`UPDATE "user" SET session_version = session_version + 1 WHERE id IN (SELECT user_id FROM user_role WHERE role_id=$1)`, id); err != nil {
+		tx.Rollback()
+		return err
+	}
 	for _, stmt := range []string{
 		`DELETE FROM user_role WHERE role_id=$1`,
 		`DELETE FROM role_permission WHERE role_id=$1`,
@@ -223,6 +227,10 @@ func SetRolePermissions(roleID int64, permissionIDs []int64) error {
 			tx.Rollback()
 			return err
 		}
+	}
+	if _, err := tx.Exec(`UPDATE "user" SET session_version = session_version + 1 WHERE id IN (SELECT user_id FROM user_role WHERE role_id=$1)`, roleID); err != nil {
+		tx.Rollback()
+		return err
 	}
 	return tx.Commit()
 }
@@ -495,8 +503,8 @@ func GetUserByID(id int64) (*domain.User, error) {
 		return nil, err
 	}
 	var u domain.User
-	err = db.QueryRow(`SELECT id,username,password_hash,role FROM "user" WHERE id=$1`, id).
-		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role)
+	err = db.QueryRow(`SELECT id,username,password_hash,role,session_version FROM "user" WHERE id=$1`, id).
+		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.SessionVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -678,6 +686,10 @@ func UpdateUser(id int64, password string, roleIDs []int64) error {
 			tx.Rollback()
 			return err
 		}
+	}
+	if _, err := tx.Exec(`UPDATE "user" SET session_version = session_version + 1 WHERE id=$1`, id); err != nil {
+		tx.Rollback()
+		return err
 	}
 	return tx.Commit()
 }

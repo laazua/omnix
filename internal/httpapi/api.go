@@ -79,12 +79,12 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defaultLoginLimiter.reset(key)
-	setSession(w, user.Username)
+	setSession(w, r, user.Username)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (a *App) apiLogout(w http.ResponseWriter, r *http.Request) {
-	clearSession(w)
+	clearSession(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
