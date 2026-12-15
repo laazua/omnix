@@ -65,10 +65,19 @@ func (s *Server) setSession(v string, ok bool) {
 	}
 }
 
-func newToken() string {
+var randRead = rand.Read
+
+func newToken() (string, error) {
 	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+	if _, err := randRead(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func isInsecurePassword(v string) bool {
+	v = strings.TrimSpace(v)
+	return v == "" || v == "admin123"
 }
 
 func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
@@ -83,13 +92,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	user := strings.TrimSpace(r.FormValue("username"))
 	pass := r.FormValue("password")
-	if strings.TrimSpace(s.user) == "" || s.password == "" || user != s.user || pass != s.password {
+	if strings.TrimSpace(s.user) == "" || isInsecurePassword(s.password) || user != s.user || pass != s.password {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(401)
 		_ = loginTpl.Execute(w, map[string]any{"Error": "用户名或密码错误"})
 		return
 	}
-	tok := newToken()
+	tok, err := newToken()
+	if err != nil {
+		http.Error(w, "登录失败", http.StatusInternalServerError)
+		return
+	}
 	s.setSession(tok, true)
 	http.SetCookie(w, &http.Cookie{Name: "sb_session", Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, "/", http.StatusFound)
