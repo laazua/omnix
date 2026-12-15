@@ -28,7 +28,18 @@ CLOUD_SANDBOX_PASSWORD='<strong-password>' make cloud-sandbox
 
 2. 打开 `http://127.0.0.1:8793` 登录，在阿里云/腾讯云/AWS 页签下创建测试实例。
 
-3. 启动 Omnix（正常模式），进入“资源管理 → 云账号”新增账号：
+3. 启动 Omnix（沙盒模式，允许本地 endpoint）：
+
+```bash
+OMNIX_DB=./data/omnix.db \
+OMNIX_SECRET="$(openssl rand -hex 32)" \
+OMNIX_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+OMNIX_CLOUD_MODE=sandbox \
+OMNIX_ADDR=127.0.0.1:8787 \
+./omnix
+```
+
+   进入“资源管理 → 云账号”新增账号：
    - Provider 选 `aliyun` / `tencent` / `aws`
    - Endpoint 填 `http://127.0.0.1:8793`（模拟云平台地址）
    - AK/SK/区域按需填写（endpoint 模式下不会调用真实云）
