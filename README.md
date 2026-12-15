@@ -21,8 +21,8 @@ make build
 1. 启动模拟云平台（独立服务）：
 
 ```bash
-make cloud-sandbox
-# 默认监听 0.0.0.0:8793，账号 admin / admin123
+# 必须显式设置安全密码（拒绝空值/默认弱密码）；默认仅监听 127.0.0.1:8793
+CLOUD_SANDBOX_PASSWORD='<strong-password>' make cloud-sandbox
 # 可用 CLOUD_SANDBOX_ADDR / CLOUD_SANDBOX_DB / CLOUD_SANDBOX_USER / CLOUD_SANDBOX_PASSWORD 覆盖
 ```
 
