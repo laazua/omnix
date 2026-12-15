@@ -202,7 +202,8 @@ func (a *App) apiRoles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
-	if apiRequirePermission(w, r, "system.roles") == nil {
+	u := apiRequirePermission(w, r, "system.roles")
+	if u == nil {
 		return
 	}
 	var in struct {
@@ -213,6 +214,15 @@ func (a *App) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	targetPerms, err := store.PermissionCodesByIDs(in.PermissionIDs)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if miss := missingPermissions(targetPerms, u.Permissions); len(miss) > 0 {
+		writeAPIError(w, http.StatusForbidden, "不能授予超出自身权限范围的权限")
 		return
 	}
 	id, err := store.CreateRole(in.Name, in.Code, in.Description)
@@ -256,7 +266,8 @@ func (a *App) apiRoleDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
-	if apiRequirePermission(w, r, "system.roles") == nil {
+	u := apiRequirePermission(w, r, "system.roles")
+	if u == nil {
 		return
 	}
 	id, ok := parseIDParam(w, r)
@@ -284,6 +295,15 @@ func (a *App) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Code != "" && in.Code != role.Code {
 		writeAPIError(w, http.StatusBadRequest, "角色 code 创建后不可修改")
+		return
+	}
+	targetPerms, err := store.PermissionCodesByIDs(in.PermissionIDs)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if miss := missingPermissions(targetPerms, u.Permissions); len(miss) > 0 {
+		writeAPIError(w, http.StatusForbidden, "不能授予超出自身权限范围的权限")
 		return
 	}
 	grants, err := store.RoleGrantsPermission(id, "system.permissions")
@@ -384,6 +404,15 @@ func (a *App) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	targetPerms, err := store.PermissionCodesByRoleIDs(in.RoleIDs)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if miss := missingPermissions(targetPerms, u.Permissions); len(miss) > 0 {
+		writeAPIError(w, http.StatusForbidden, "不能分配超出自身权限范围的角色")
 		return
 	}
 	newHas := false

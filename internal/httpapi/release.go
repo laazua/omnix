@@ -120,6 +120,10 @@ func (a *App) apiReleaseTaskCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
+	if in.CredentialID > 0 && !userHasAny(u, "release.auth") {
+		writeAPIError(w, http.StatusForbidden, "引用发布凭据需要 release.auth 权限")
+		return
+	}
 	if in.Config == nil {
 		in.Config = map[string]any{}
 	}
@@ -166,7 +170,8 @@ func (a *App) apiReleaseTaskDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiReleaseTaskUpdate(w http.ResponseWriter, r *http.Request) {
-	if apiRequirePermission(w, r, "release.tasks") == nil {
+	u := apiRequirePermission(w, r, "release.tasks")
+	if u == nil {
 		return
 	}
 	id, ok := parseIDParam(w, r)
@@ -182,6 +187,10 @@ func (a *App) apiReleaseTaskUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if in.CredentialID > 0 && !userHasAny(u, "release.auth") {
+		writeAPIError(w, http.StatusForbidden, "引用发布凭据需要 release.auth 权限")
 		return
 	}
 	if in.Config == nil {
@@ -220,7 +229,8 @@ func (a *App) apiReleaseSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiReleaseTaskRun(w http.ResponseWriter, r *http.Request) {
-	if apiRequirePermission(w, r, "release.tasks") == nil {
+	u := apiRequirePermission(w, r, "release.tasks")
+	if u == nil {
 		return
 	}
 	id, ok := parseIDParam(w, r)
@@ -234,6 +244,10 @@ func (a *App) apiReleaseTaskRun(w http.ResponseWriter, r *http.Request) {
 	}
 	if t == nil {
 		writeAPIError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	if t.CredentialID > 0 && !userHasAny(u, "release.auth") {
+		writeAPIError(w, http.StatusForbidden, "执行引用发布凭据的任务需要 release.auth 权限")
 		return
 	}
 	// basic validation before async run

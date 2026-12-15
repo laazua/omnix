@@ -34,7 +34,7 @@ func readJSON(r *http.Request, dst any) error {
 func (a *App) apiMe(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	if u == nil {
-		writeAPIError(w, http.StatusUnauthorized, "未登录")
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "未登录", "csrf": csrfFromContext(r)})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -827,7 +827,8 @@ func (a *App) apiUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiUserCreate(w http.ResponseWriter, r *http.Request) {
-	if apiRequirePermission(w, r, "system.users") == nil {
+	u := apiRequirePermission(w, r, "system.users")
+	if u == nil {
 		return
 	}
 	var in struct {
@@ -852,6 +853,15 @@ func (a *App) apiUserCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		roleIDs = []int64{role.ID}
+	}
+	targetPerms, err := store.PermissionCodesByRoleIDs(roleIDs)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if miss := missingPermissions(targetPerms, u.Permissions); len(miss) > 0 {
+		writeAPIError(w, http.StatusForbidden, "不能分配超出自身权限范围的角色")
+		return
 	}
 	if err := store.CreateUserWithRoles(in.Username, in.Password, roleIDs); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())

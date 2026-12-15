@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, setCsrf } from '../api/client'
+import { api, setCsrf, getCsrf } from '../api/client'
 import { auth } from '../store/auth'
 import { firstAllowedPath } from '../router'
 const router = useRouter()
@@ -10,10 +10,19 @@ const password = ref('')
 const error = ref('')
 const loading = ref(false)
 const lookAtForm = ref(false)
+async function ensureCsrf(){
+  if (getCsrf()) return
+  try {
+    await api.me()
+  } catch (e: any) {
+    if (e?.data?.csrf) setCsrf(e.data.csrf)
+  }
+}
 async function submit(){
   error.value=''
   loading.value = true
   try {
+    await ensureCsrf()
     await api.login(username.value, password.value)
     const d = await api.me(); auth.user = d.user; setCsrf(d.csrf); auth.loaded = true
     router.push(firstAllowedPath())

@@ -568,3 +568,66 @@ func CountUsersWithPermissionExceptRole(code string, roleID int64) (int, error) 
 	}
 	return n, nil
 }
+
+// PermissionCodesByRoleIDs returns distinct permission codes granted by the given roles.
+func PermissionCodesByRoleIDs(roleIDs []int64) ([]string, error) {
+	if len(roleIDs) == 0 {
+		return []string{}, nil
+	}
+	db, err := Open()
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, id := range roleIDs {
+		rows, err := db.Query(`
+			SELECT p.code FROM role_permission rp
+			JOIN permission p ON p.id = rp.permission_id
+			WHERE rp.role_id = $1`, id)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var code string
+			if err := rows.Scan(&code); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if !seen[code] {
+				seen[code] = true
+				out = append(out, code)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
+}
+
+// PermissionCodesByIDs returns permission codes for the given permission IDs.
+func PermissionCodesByIDs(ids []int64) ([]string, error) {
+	if len(ids) == 0 {
+		return []string{}, nil
+	}
+	db, err := Open()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		var code string
+		err := db.QueryRow(`SELECT code FROM permission WHERE id=$1`, id).Scan(&code)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, code)
+	}
+	return out, nil
+}
