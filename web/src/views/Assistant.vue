@@ -2,6 +2,10 @@
 import { onMounted, ref } from 'vue'
 import { api } from '../api/client'
 import { auth } from '../store/auth'
+import PageHeader from '../components/PageHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
+import LoadingBlock from '../components/LoadingBlock.vue'
+import { confirmDialog, pushToast } from '../store/ui'
 
 const canModel = () => auth.user?.permissions?.includes('assistant.model') || auth.user?.permissions?.includes('assistant')
 const canConn = () => auth.user?.permissions?.includes('assistant.connection') || auth.user?.permissions?.includes('assistant')
@@ -49,8 +53,9 @@ async function saveConn() {
 }
 
 async function removeConn(id: number) {
-  if (!confirm('确认删除该连接？')) return
-  try { await api.deleteDiagnosisConnection(id); await load() } catch (e: any) { err.value = e.message }
+  const ok = await confirmDialog({ title: '删除诊断连接', message: '确认删除该连接？删除后不可恢复。', okText: '删除', tone: 'danger' })
+  if (!ok) return
+  try { await api.deleteDiagnosisConnection(id); pushToast('连接已删除', 'success'); await load() } catch (e: any) { err.value = e.message; pushToast(e.message, 'error') }
 }
 
 async function runDiag() {
@@ -67,7 +72,7 @@ onMounted(load)
 
 <template>
   <div>
-    <div class="page-head"><h1>AI 运维诊断</h1></div>
+    <PageHeader title="AI 运维诊断" desc="管理诊断连接，对主机/K8s 故障进行只读采集并生成 AI 诊断建议。" />
     <p v-if="err" class="flash error">{{ err }}</p>
     <p v-if="msg" class="flash ok">{{ msg }}</p>
 
@@ -124,6 +129,7 @@ onMounted(load)
         <label class="wide">故障现象<textarea v-model="diag.symptom" rows="4" placeholder="例如：Pod 频繁重启 / 节点 CPU 飙高"></textarea></label>
       </div>
       <div class="actions"><button :disabled="loading" @click="runDiag">{{ loading ? '诊断中...' : '开始诊断' }}</button></div>
+      <LoadingBlock v-if="loading" text="正在采集证据并生成诊断报告..." />
       <div v-if="report" style="margin-top:12px">
         <h3>诊断结果</h3>
         <p class="muted">状态：{{ report.status }} <span v-if="report.error">（{{ report.error }}）</span></p>
@@ -145,7 +151,7 @@ onMounted(load)
           </tr>
         </tbody>
       </table>
-      <p v-else class="muted">暂无记录</p>
+      <EmptyState v-else title="暂无诊断记录" desc="发起一次诊断后，记录会显示在这里。" />
     </section>
   </div>
 </template>
