@@ -61,6 +61,51 @@ JSON
 
 策略为 fail-closed：文件缺失/无效，或 mode/principal/ttl/requester 不匹配时拒绝签发。
 
+## 目标节点 SSH 信任配置
+
+两类证书用途不同：
+
+| 类型 | 文件 | 用途 |
+|---|---|---|
+| X.509 mTLS | `root/int/agent.crt/server.crt` | `ca-agent <-> Omnix` 传输认证 |
+| SSH CA signer | `ca_signer` / `ca_signer.pub` | 签发 SSH user/host 证书 |
+
+SSH 登录是否通过，取决于节点是否信任 `ca_signer.pub`（不是 X.509 证书）。
+
+### user 证书模式（节点信任 CA 签发的用户证书）
+
+```bash
+# 1. 分发 CA 公钥到节点
+scp ca_signer.pub root@node:/etc/ssh/ca_signer.pub
+
+# 2. 配置 sshd 信任该 CA
+echo 'TrustedUserCAKeys /etc/ssh/ca_signer.pub' | sudo tee -a /etc/ssh/sshd_config
+
+# 3. 重载 sshd
+sudo systemctl reload sshd
+```
+
+连接时使用“私钥 + CA 签发的证书”（Ansible 执行器会在签发后自动传入）：
+
+```bash
+ssh -i id_ed25519 -o CertificateFile=id_ed25519-cert.pub deploy@node
+```
+
+### host 证书模式（客户端信任节点主机证书）
+
+```bash
+# 节点 sshd 配置 host 证书
+HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub
+```
+
+客户端 `known_hosts` 信任 CA：
+
+```text
+@cert-authority *.example.com ssh-ed25519 AAAA...CA_PUBLIC_KEY...
+```
+
+> 还需确保签发请求的 principal、TTL、证书类型与策略/目标主机配置一致，否则会被策略拒绝或 SSH 拒绝。
+
 ## 运行
 
 Omnix（启用内部接口 mTLS + token 双因素可选）：
