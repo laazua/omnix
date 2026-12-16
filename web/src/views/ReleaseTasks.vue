@@ -199,7 +199,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
       </label>
       <div v-if="form.type==='ansible_host'" class="wide">
         <div class="host-picker-head">
-          <label>目标主机（已选 {{(form.resource_ids||[]).length}} / {{selectableResources.length}}）</label>
+          <span class="field-label">目标主机（已选 {{(form.resource_ids||[]).length}} / {{selectableResources.length}}）</span>
           <div class="host-picker-actions">
             <button type="button" class="btn ghost btn-xs" @click="showHostPicker=true">选择主机</button>
             <button type="button" class="btn ghost btn-xs" @click="form.resource_ids=[]">清空</button>
@@ -335,7 +335,14 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
 </template>
 
 <style scoped>
-.host-picker-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.form-grid .wide{grid-column:1 / -1}
+.form-grid > label,.form-grid > .wide{margin:0}
+.form-grid label{min-width:0}
+.form-grid input,.form-grid select,.form-grid textarea{width:100%;box-sizing:border-box}
+.form-grid textarea{min-height:96px;resize:vertical;line-height:1.5}
+.form-actions{grid-column:1 / -1;display:flex;align-items:center;gap:10px;padding-top:4px}
+.field-label{font-size:14px;color:var(--fg-soft);font-weight:500}
+.host-picker-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;min-height:32px}
 .host-picker-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .btn-xs{padding:2px 10px;font-size:12px;line-height:1.6}
 .selected-hosts-wrap{position:relative}
