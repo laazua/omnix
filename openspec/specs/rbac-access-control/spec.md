@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: 权限点定义与管理
-系统 SHALL 支持权限点的增删改查。权限点 MUST 包含唯一 `code`、名称、类型（`group` 或 `page`）及可选父权限；`code` 创建后 MUST 不可修改。
+系统 SHALL 支持权限点的增删改查。权限点 MUST 包含唯一 `code`、名称、类型（`group` 或 `page`）及可选父权限；`code` MUST 保持唯一且符合命名规则。
 
 #### Scenario: 创建权限点
 - **WHEN** 管理员提交合法的 `code`、名称和类型创建权限点
@@ -17,9 +17,9 @@
 - **WHEN** 管理员创建或更新权限点时使用了已存在的 `code`
 - **THEN** 系统拒绝请求并返回明确错误
 
-#### Scenario: 权限 code 不可修改
-- **WHEN** 管理员尝试修改已存在权限点的 `code`
-- **THEN** 系统拒绝该修改并保持原 `code` 不变
+#### Scenario: 编辑权限点 code
+- **WHEN** 管理员修改已存在权限点的 `code` 且新 `code` 合法、唯一
+- **THEN** 系统保存新 `code`，该权限点的角色绑定关系保持不变
 
 #### Scenario: 删除权限点
 - **WHEN** 管理员删除一个未被系统锁定引用的权限点
@@ -88,6 +88,10 @@
 #### Scenario: AI 诊断权限默认绑定
 - **WHEN** 系统升级到包含 AI 运维诊断能力的版本
 - **THEN** 系统预置 AI 诊断相关权限点，并为 `admin` 绑定管理/使用权限、为 `ops` 绑定诊断使用权限，既有用户无需手工修复即可按角色获得对应能力
+
+#### Scenario: 认证管理权限码迁移
+- **WHEN** 系统在包含旧权限码 `release.auth` 的库上启动升级
+- **THEN** 系统将该权限点迁移为 `system.credentials`（保留原角色绑定），既有授权用户仍可访问认证管理
 
 ### Requirement: 管理防锁死保护
 
