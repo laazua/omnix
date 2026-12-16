@@ -2,10 +2,16 @@ package httpapi
 
 import (
 	"bytes"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"testing"
 
+	"omnix/internal/caagent"
 	"omnix/internal/store"
 )
 
@@ -155,4 +161,144 @@ func TestCASignEndToEndCredentialAndTask(t *testing.T) {
 		t.Fatalf("got=%+v err=%v", got, err)
 	}
 	_ = credID
+}
+
+func TestCASignRateLimit(t *testing.T) {
+	t.Setenv("OMNIX_ENCRYPTION_KEY", "test-release-key-123456")
+	t.Setenv("OMNIX_CA_AGENT_TOKEN", "agent-secret")
+	t.Setenv("OMNIX_CA_SIGN_RATE_LIMIT", "1")
+	resetCASignAuthForTest()
+	t.Cleanup(resetCASignAuthForTest)
+	env := newTestEnv(t)
+
+	resp, body := doCASignJSON(t, env, "/api/internal/ca-sign/pull", map[string]any{"max": 10}, "agent-secret")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, body = doCASignJSON(t, env, "/api/internal/ca-sign/pull", map[string]any{"max": 10}, "agent-secret")
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
+	}
+}
+
+func TestCASignMTLSAuth(t *testing.T) {
+	t.Setenv("OMNIX_ENCRYPTION_KEY", "test-release-key-123456")
+	t.Setenv("OMNIX_CA_AGENT_TOKEN", "")
+	dir := t.TempDir()
+	rootCert := dir + "/root.crt"
+	rootKey := dir + "/root.key"
+	cliCertPath := dir + "/cli.crt"
+	cliKeyPath := dir + "/cli.key"
+	if err := caagent.InitRootCA(rootCert, rootKey, caagent.PKICertOptions{CommonName: "root", Days: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := caagent.IssueClientCert(rootCert, rootKey, cliCertPath, cliKeyPath, caagent.PKICertOptions{CommonName: "agent-1", Days: 1}); err != nil {
+		t.Fatal(err)
+	}
+	certPEM, err := os.ReadFile(cliCertPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(certPEM)
+	cliCert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("OMNIX_CA_CLIENT_CA_FILE", rootCert)
+	resetCASignAuthForTest()
+	t.Cleanup(resetCASignAuthForTest)
+	env := newTestEnv(t)
+
+	// no client cert
+	req := httptest.NewRequest(http.MethodPost, "/api/internal/ca-sign/pull", bytes.NewReader([]byte(`{"max":1}`)))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	env.server.Config.Handler.ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// valid client cert
+	req2 := httptest.NewRequest(http.MethodPost, "/api/internal/ca-sign/pull", bytes.NewReader([]byte(`{"max":1}`)))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cliCert}}
+	w2 := httptest.NewRecorder()
+	env.server.Config.Handler.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w2.Code, w2.Body.String())
+	}
+}
+
+func TestCASignMTLSAndTokenDualFactor(t *testing.T) {
+	t.Setenv("OMNIX_ENCRYPTION_KEY", "test-release-key-123456")
+	t.Setenv("OMNIX_CA_AGENT_TOKEN", "agent-secret")
+	dir := t.TempDir()
+	rootCert := dir + "/root.crt"
+	rootKey := dir + "/root.key"
+	cliCertPath := dir + "/cli.crt"
+	cliKeyPath := dir + "/cli.key"
+	if err := caagent.InitRootCA(rootCert, rootKey, caagent.PKICertOptions{CommonName: "root", Days: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := caagent.IssueClientCert(rootCert, rootKey, cliCertPath, cliKeyPath, caagent.PKICertOptions{CommonName: "agent-1", Days: 1}); err != nil {
+		t.Fatal(err)
+	}
+	certPEM, _ := os.ReadFile(cliCertPath)
+	block, _ := pem.Decode(certPEM)
+	cliCert, _ := x509.ParseCertificate(block.Bytes)
+
+	t.Setenv("OMNIX_CA_CLIENT_CA_FILE", rootCert)
+	resetCASignAuthForTest()
+	t.Cleanup(resetCASignAuthForTest)
+	env := newTestEnv(t)
+
+	// cert ok but missing token -> 401
+	req := httptest.NewRequest(http.MethodPost, "/api/internal/ca-sign/pull", bytes.NewReader([]byte(`{"max":1}`)))
+	req.Header.Set("Content-Type", "application/json")
+	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cliCert}}
+	w := httptest.NewRecorder()
+	env.server.Config.Handler.ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// cert + token -> ok
+	req2 := httptest.NewRequest(http.MethodPost, "/api/internal/ca-sign/pull", bytes.NewReader([]byte(`{"max":1}`)))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("Authorization", "Bearer agent-secret")
+	req2.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cliCert}}
+	w2 := httptest.NewRecorder()
+	env.server.Config.Handler.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w2.Code, w2.Body.String())
+	}
+}
+
+func TestCASignMTLSWrongCert(t *testing.T) {
+	t.Setenv("OMNIX_ENCRYPTION_KEY", "test-release-key-123456")
+	t.Setenv("OMNIX_CA_AGENT_TOKEN", "")
+	dir := t.TempDir()
+	rootA, rootAKey := dir+"/a.crt", dir+"/a.key"
+	rootB, rootBKey := dir+"/b.crt", dir+"/b.key"
+	cliCertPath, cliKeyPath := dir+"/cli.crt", dir+"/cli.key"
+	_ = caagent.InitRootCA(rootA, rootAKey, caagent.PKICertOptions{CommonName: "a", Days: 1})
+	_ = caagent.InitRootCA(rootB, rootBKey, caagent.PKICertOptions{CommonName: "b", Days: 1})
+	_ = caagent.IssueClientCert(rootB, rootBKey, cliCertPath, cliKeyPath, caagent.PKICertOptions{CommonName: "agent", Days: 1})
+	certPEM, _ := os.ReadFile(cliCertPath)
+	block, _ := pem.Decode(certPEM)
+	cliCert, _ := x509.ParseCertificate(block.Bytes)
+
+	t.Setenv("OMNIX_CA_CLIENT_CA_FILE", rootA)
+	resetCASignAuthForTest()
+	t.Cleanup(resetCASignAuthForTest)
+	env := newTestEnv(t)
+	req := httptest.NewRequest(http.MethodPost, "/api/internal/ca-sign/pull", bytes.NewReader([]byte(`{"max":1}`)))
+	req.Header.Set("Content-Type", "application/json")
+	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cliCert}}
+	w := httptest.NewRecorder()
+	env.server.Config.Handler.ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
 }

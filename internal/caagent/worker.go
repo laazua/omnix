@@ -3,6 +3,8 @@ package caagent
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +21,10 @@ type Config struct {
 	MaxTTL       time.Duration
 	PollInterval time.Duration
 	AgentID      string
+	MTLSCertFile string
+	MTLSKeyFile  string
+	MTLSCAFile   string
+	PolicyFile   string
 }
 
 func ConfigFromEnv() (Config, error) {
@@ -27,6 +33,10 @@ func ConfigFromEnv() (Config, error) {
 		Token:        strings.TrimSpace(os.Getenv("OMNIX_CA_AGENT_TOKEN")),
 		SignerKey:    strings.TrimSpace(os.Getenv("OMNIX_CA_SIGNER_KEY_FILE")),
 		AgentID:      strings.TrimSpace(os.Getenv("OMNIX_CA_AGENT_ID")),
+		MTLSCertFile: strings.TrimSpace(os.Getenv("OMNIX_MTLS_CERT_FILE")),
+		MTLSKeyFile:  strings.TrimSpace(os.Getenv("OMNIX_MTLS_KEY_FILE")),
+		MTLSCAFile:   strings.TrimSpace(os.Getenv("OMNIX_MTLS_CA_FILE")),
+		PolicyFile:   strings.TrimSpace(os.Getenv("OMNIX_CA_POLICY_FILE")),
 		MaxTTL:       24 * time.Hour,
 		PollInterval: 3 * time.Second,
 	}
@@ -45,11 +55,17 @@ func ConfigFromEnv() (Config, error) {
 	if cfg.BaseURL == "" {
 		return cfg, fmt.Errorf("OMNIX_BASE_URL 不能为空")
 	}
-	if cfg.Token == "" {
-		return cfg, fmt.Errorf("OMNIX_CA_AGENT_TOKEN 不能为空")
+	if cfg.Token == "" && cfg.MTLSCertFile == "" {
+		return cfg, fmt.Errorf("OMNIX_CA_AGENT_TOKEN 或 mTLS 证书不能为空")
 	}
 	if cfg.SignerKey == "" {
 		return cfg, fmt.Errorf("OMNIX_CA_SIGNER_KEY_FILE 不能为空")
+	}
+	if (cfg.MTLSCertFile == "") != (cfg.MTLSKeyFile == "") {
+		return cfg, fmt.Errorf("OMNIX_MTLS_CERT_FILE 与 OMNIX_MTLS_KEY_FILE 必须同时配置")
+	}
+	if cfg.PolicyFile == "" {
+		return cfg, fmt.Errorf("OMNIX_CA_POLICY_FILE 不能为空")
 	}
 	return cfg, nil
 }
@@ -58,6 +74,7 @@ type Worker struct {
 	cfg    Config
 	signer *Signer
 	client *http.Client
+	policy *SignPolicy
 }
 
 func NewWorker(cfg Config) (*Worker, error) {
@@ -65,7 +82,45 @@ func NewWorker(cfg Config) (*Worker, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Worker{cfg: cfg, signer: signer, client: &http.Client{Timeout: 15 * time.Second}}, nil
+	if strings.TrimSpace(cfg.PolicyFile) == "" {
+		return nil, fmt.Errorf("policy file required")
+	}
+	policy, err := LoadSignPolicy(cfg.PolicyFile)
+	if err != nil {
+		return nil, fmt.Errorf("load policy: %w", err)
+	}
+	client, err := newHTTPClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &Worker{cfg: cfg, signer: signer, client: client, policy: policy}, nil
+}
+
+func newHTTPClient(cfg Config) (*http.Client, error) {
+	tr := &http.Transport{}
+	if cfg.MTLSCertFile != "" || cfg.MTLSCAFile != "" {
+		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+		if cfg.MTLSCertFile != "" {
+			cert, err := tls.LoadX509KeyPair(cfg.MTLSCertFile, cfg.MTLSKeyFile)
+			if err != nil {
+				return nil, fmt.Errorf("load mTLS cert: %w", err)
+			}
+			tlsCfg.Certificates = []tls.Certificate{cert}
+		}
+		if cfg.MTLSCAFile != "" {
+			b, err := os.ReadFile(cfg.MTLSCAFile)
+			if err != nil {
+				return nil, fmt.Errorf("read mTLS ca: %w", err)
+			}
+			pool := x509.NewCertPool()
+			if !pool.AppendCertsFromPEM(b) {
+				return nil, fmt.Errorf("invalid mTLS ca pem")
+			}
+			tlsCfg.RootCAs = pool
+		}
+		tr.TLSClientConfig = tlsCfg
+	}
+	return &http.Client{Timeout: 15 * time.Second, Transport: tr}, nil
 }
 
 func (w *Worker) Run(ctx context.Context) error {
@@ -97,7 +152,9 @@ func (w *Worker) pollOnce(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	req.Header.Set("Authorization", "Bearer "+w.cfg.Token)
+	if w.cfg.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+w.cfg.Token)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := w.client.Do(req)
 	if err != nil {
@@ -124,6 +181,9 @@ func (w *Worker) pollOnce(ctx context.Context) (int, error) {
 }
 
 func (w *Worker) signOne(req SignRequest) SignResult {
+	if err := w.policy.Allow(req, req.RequestedBy); err != nil {
+		return SignResult{RequestID: req.RequestID, Status: "denied", Error: "policy denied: " + err.Error()}
+	}
 	res, err := w.signer.Sign(req)
 	if err != nil {
 		return SignResult{RequestID: req.RequestID, Status: "error", Error: err.Error()}
@@ -137,7 +197,9 @@ func (w *Worker) postResult(ctx context.Context, res SignResult) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+w.cfg.Token)
+	if w.cfg.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+w.cfg.Token)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := w.client.Do(req)
 	if err != nil {

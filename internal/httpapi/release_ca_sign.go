@@ -2,15 +2,120 @@ package httpapi
 
 import (
 	"crypto/subtle"
+	"crypto/x509"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"omnix/internal/store"
 )
 
-func caAgentAuthorized(r *http.Request) bool {
-	token := strings.TrimSpace(os.Getenv("OMNIX_CA_AGENT_TOKEN"))
+type caRateLimiter struct {
+	mu     sync.Mutex
+	window time.Duration
+	limit  int
+	hits   map[string]struct {
+		count int
+		at    time.Time
+	}
+}
+
+func newCARateLimiter(limit int, window time.Duration) *caRateLimiter {
+	if limit <= 0 {
+		limit = 120
+	}
+	if window <= 0 {
+		window = time.Minute
+	}
+	return &caRateLimiter{limit: limit, window: window, hits: map[string]struct {
+		count int
+		at    time.Time
+	}{}}
+}
+
+func (l *caRateLimiter) Allow(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	v := l.hits[key]
+	if v.at.IsZero() || now.Sub(v.at) >= l.window {
+		l.hits[key] = struct {
+			count int
+			at    time.Time
+		}{count: 1, at: now}
+		return true
+	}
+	if v.count >= l.limit {
+		return false
+	}
+	v.count++
+	l.hits[key] = v
+	return true
+}
+
+var (
+	caRateOnce sync.Once
+	caRate     *caRateLimiter
+	caCAPoolMu sync.Mutex
+	caCAPool   *x509.CertPool
+	caCAFile   string
+)
+
+func getCARateLimiter() *caRateLimiter {
+	caRateOnce.Do(func() {
+		limit := 120
+		if v := strings.TrimSpace(os.Getenv("OMNIX_CA_SIGN_RATE_LIMIT")); v != "" {
+			var n int
+			if _, err := fmt.Sscanf(v, "%d", &n); err == nil && n > 0 {
+				limit = n
+			}
+		}
+		caRate = newCARateLimiter(limit, time.Minute)
+	})
+	return caRate
+}
+
+func resetCASignAuthForTest() {
+	caCAPoolMu.Lock()
+	caCAPool = nil
+	caCAFile = ""
+	caCAPoolMu.Unlock()
+	caRateOnce = sync.Once{}
+	caRate = nil
+}
+
+func loadCACertPool() (*x509.CertPool, string, error) {
+	file := strings.TrimSpace(os.Getenv("OMNIX_CA_CLIENT_CA_FILE"))
+	if file == "" {
+		return nil, "", nil
+	}
+	caCAPoolMu.Lock()
+	defer caCAPoolMu.Unlock()
+	if caCAPool != nil && caCAFile == file {
+		return caCAPool, file, nil
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, file, err
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(b) {
+		return nil, file, fmt.Errorf("invalid ca pem")
+	}
+	caCAPool = pool
+	caCAFile = file
+	return pool, file, nil
+}
+
+func caAgentToken() string {
+	return strings.TrimSpace(os.Getenv("OMNIX_CA_AGENT_TOKEN"))
+}
+
+func caAgentTokenOK(r *http.Request) bool {
+	token := caAgentToken()
 	if token == "" {
 		return false
 	}
@@ -27,9 +132,71 @@ func caAgentAuthorized(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(given), []byte(token)) == 1
 }
 
-func (a *App) apiCASignPull(w http.ResponseWriter, r *http.Request) {
-	if !caAgentAuthorized(r) {
+func caAgentMTLSIdentity(r *http.Request) (string, bool, error) {
+	pool, file, err := loadCACertPool()
+	if err != nil {
+		return "", file != "", err
+	}
+	if pool == nil {
+		return "", false, nil
+	}
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		return "", true, fmt.Errorf("missing client certificate")
+	}
+	cert := r.TLS.PeerCertificates[0]
+	if _, err := cert.Verify(x509.VerifyOptions{Roots: pool, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+		// allow Any key usage if clientAuth ext not set in cert profile
+		if _, err2 := cert.Verify(x509.VerifyOptions{Roots: pool}); err2 != nil {
+			return "", true, fmt.Errorf("invalid client certificate")
+		}
+	}
+	id := strings.TrimSpace(cert.Subject.CommonName)
+	if id == "" {
+		id = cert.SerialNumber.String()
+	}
+	return "mtls:" + id, true, nil
+}
+
+func (a *App) authorizeCASignRequest(w http.ResponseWriter, r *http.Request) (string, bool) {
+	mtlsID, mtlsEnabled, mtlsErr := caAgentMTLSIdentity(r)
+	tokenConfigured := caAgentToken() != ""
+	tokenOK := caAgentTokenOK(r)
+
+	if mtlsErr != nil {
 		writeAPIError(w, http.StatusUnauthorized, "未授权")
+		return "", false
+	}
+	if mtlsEnabled && !tokenConfigured {
+		if mtlsID == "" {
+			writeAPIError(w, http.StatusUnauthorized, "未授权")
+			return "", false
+		}
+	} else if mtlsEnabled && tokenConfigured {
+		if mtlsID == "" || !tokenOK {
+			writeAPIError(w, http.StatusUnauthorized, "未授权")
+			return "", false
+		}
+	} else {
+		// token-only mode (or neither configured -> deny)
+		if !tokenOK {
+			writeAPIError(w, http.StatusUnauthorized, "未授权")
+			return "", false
+		}
+	}
+
+	id := mtlsID
+	if id == "" {
+		id = "token:agent"
+	}
+	if !getCARateLimiter().Allow(id + ":" + r.URL.Path) {
+		writeAPIError(w, http.StatusTooManyRequests, "请求过于频繁")
+		return "", false
+	}
+	return id, true
+}
+
+func (a *App) apiCASignPull(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.authorizeCASignRequest(w, r); !ok {
 		return
 	}
 	var in struct {
@@ -45,7 +212,6 @@ func (a *App) apiCASignPull(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []store.ReleaseSignRequest{}
 	}
-	// never expose cert_pem on pull; it should be empty anyway
 	for i := range items {
 		items[i].CertPEM = ""
 	}
@@ -53,8 +219,7 @@ func (a *App) apiCASignPull(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiCASignResult(w http.ResponseWriter, r *http.Request) {
-	if !caAgentAuthorized(r) {
-		writeAPIError(w, http.StatusUnauthorized, "未授权")
+	if _, ok := a.authorizeCASignRequest(w, r); !ok {
 		return
 	}
 	var in struct {
@@ -81,7 +246,6 @@ func (a *App) apiCASignResult(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "denied", "error":
-		// ok
 	default:
 		writeAPIError(w, http.StatusBadRequest, "status 无效")
 		return

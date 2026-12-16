@@ -12,12 +12,13 @@ import (
 )
 
 type SignRequest struct {
-	RequestID  string   `json:"request_id"`
-	Mode       string   `json:"mode"`
-	PublicKey  string   `json:"public_key"`
-	Principals []string `json:"principals"`
-	TTLSeconds int      `json:"ttl_seconds"`
-	KeyID      string   `json:"key_id"`
+	RequestID   string   `json:"request_id"`
+	Mode        string   `json:"mode"`
+	PublicKey   string   `json:"public_key"`
+	Principals  []string `json:"principals"`
+	TTLSeconds  int      `json:"ttl_seconds"`
+	KeyID       string   `json:"key_id"`
+	RequestedBy string   `json:"requested_by,omitempty"`
 }
 
 type SignResult struct {
