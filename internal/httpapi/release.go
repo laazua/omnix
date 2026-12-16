@@ -10,7 +10,7 @@ import (
 )
 
 func (a *App) apiReleaseCredentials(w http.ResponseWriter, r *http.Request) {
-	if apiRequirePermission(w, r, "release.auth") == nil {
+	if apiRequirePermission(w, r, "system.credentials") == nil {
 		return
 	}
 	items, err := store.ListReleaseCredentials()
@@ -25,7 +25,7 @@ func (a *App) apiReleaseCredentials(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiReleaseCredentialCreate(w http.ResponseWriter, r *http.Request) {
-	if apiRequirePermission(w, r, "release.auth") == nil {
+	if apiRequirePermission(w, r, "system.credentials") == nil {
 		return
 	}
 	var in struct {
@@ -49,7 +49,7 @@ func (a *App) apiReleaseCredentialCreate(w http.ResponseWriter, r *http.Request)
 }
 
 func (a *App) apiReleaseCredentialUpdate(w http.ResponseWriter, r *http.Request) {
-	if apiRequirePermission(w, r, "release.auth") == nil {
+	if apiRequirePermission(w, r, "system.credentials") == nil {
 		return
 	}
 	id, ok := parseIDParam(w, r)
@@ -76,7 +76,7 @@ func (a *App) apiReleaseCredentialUpdate(w http.ResponseWriter, r *http.Request)
 }
 
 func (a *App) apiReleaseCredentialDelete(w http.ResponseWriter, r *http.Request) {
-	if apiRequirePermission(w, r, "release.auth") == nil {
+	if apiRequirePermission(w, r, "system.credentials") == nil {
 		return
 	}
 	id, ok := parseIDParam(w, r)
@@ -122,8 +122,8 @@ func (a *App) apiReleaseTaskCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	if in.CredentialID > 0 && !userHasAny(u, "release.auth") {
-		writeAPIError(w, http.StatusForbidden, "引用发布凭据需要 release.auth 权限")
+	if in.CredentialID > 0 && !userHasAny(u, "system.credentials") {
+		writeAPIError(w, http.StatusForbidden, "引用发布凭据需要 system.credentials 权限")
 		return
 	}
 	if in.Config == nil {
@@ -192,8 +192,8 @@ func (a *App) apiReleaseTaskUpdate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	if in.CredentialID > 0 && !userHasAny(u, "release.auth") {
-		writeAPIError(w, http.StatusForbidden, "引用发布凭据需要 release.auth 权限")
+	if in.CredentialID > 0 && !userHasAny(u, "system.credentials") {
+		writeAPIError(w, http.StatusForbidden, "引用发布凭据需要 system.credentials 权限")
 		return
 	}
 	if in.Config == nil {
@@ -249,8 +249,8 @@ func (a *App) apiReleaseTaskRun(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "任务不存在")
 		return
 	}
-	if t.CredentialID > 0 && !userHasAny(u, "release.auth") {
-		writeAPIError(w, http.StatusForbidden, "执行引用发布凭据的任务需要 release.auth 权限")
+	if t.CredentialID > 0 && !userHasAny(u, "system.credentials") {
+		writeAPIError(w, http.StatusForbidden, "执行引用发布凭据的任务需要 system.credentials 权限")
 		return
 	}
 	// basic validation before async run

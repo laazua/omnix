@@ -45,7 +45,7 @@ func splitCSV(s string) []string {
 
 func BenchmarkMissingPermissions(b *testing.B) {
 	target := []string{"resource.list", "resource.manage", "system.users", "release.tasks"}
-	allowed := []string{"resource.list", "resource.manage", "system.users", "system.roles", "release.tasks", "release.auth"}
+	allowed := []string{"resource.list", "resource.manage", "system.users", "system.roles", "release.tasks", "system.credentials"}
 	for i := 0; i < b.N; i++ {
 		_ = missingPermissions(target, allowed)
 	}

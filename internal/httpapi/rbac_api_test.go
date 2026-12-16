@@ -139,7 +139,7 @@ func TestRoleCRUDAndPermissionBinding(t *testing.T) {
 	}
 }
 
-func TestPermissionCRUDCodeImmutable(t *testing.T) {
+func TestPermissionCRUDCodeEditable(t *testing.T) {
 	env := newTestEnv(t)
 	env.mustLogin("admin", "adminpw")
 	resp, body := env.postJSON("/api/permissions", map[string]any{
@@ -156,16 +156,29 @@ func TestPermissionCRUDCodeImmutable(t *testing.T) {
 	resp, body = env.putJSON("/api/permissions/"+itoa(created.ID), map[string]any{
 		"code": "test.write", "name": "改名", "type": "page", "sort": 98,
 	})
-	if resp.StatusCode != http.StatusBadRequest {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("code change status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, body = env.putJSON("/api/permissions/"+itoa(created.ID), map[string]any{
-		"name": "改名", "type": "page", "sort": 98,
+	resp, body = env.postJSON("/api/permissions", map[string]any{
+		"code": "test.other", "name": "其他", "type": "page", "sort": 97,
 	})
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("update permission status=%d body=%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create other status=%d body=%s", resp.StatusCode, body)
+	}
+	var other struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal([]byte(body), &other)
+	resp, body = env.putJSON("/api/permissions/"+itoa(other.ID), map[string]any{
+		"code": "test.write", "name": "其他", "type": "page", "sort": 97,
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("dup code status=%d body=%s", resp.StatusCode, body)
 	}
 	if resp, body := env.del("/api/permissions/" + itoa(created.ID)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete permission status=%d body=%s", resp.StatusCode, body)
+	}
+	if resp, body := env.del("/api/permissions/" + itoa(other.ID)); resp.StatusCode != http.StatusOK {
 		t.Fatalf("delete permission status=%d body=%s", resp.StatusCode, body)
 	}
 

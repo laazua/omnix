@@ -44,7 +44,7 @@ const groups = computed<Group[]>(() => {
       { label: '用户管理', to: '/users', icon: 'users', permission: 'system.users' },
       { label: '角色管理', to: '/roles', icon: 'role', permission: 'system.roles' },
       { label: '权限管理', to: '/permissions', icon: 'lock', permission: 'system.permissions' },
-      { label: '认证管理', to: '/system/credentials', icon: 'key', permission: 'release.auth' },
+      { label: '认证管理', to: '/system/credentials', icon: 'key', permission: 'system.credentials' },
     ] },
     { name: '资源管理', icon: 'resource', permission: 'resource', items: [
       { label: '资源列表', to: '/resources', icon: 'resource', permission: 'resource.list' },

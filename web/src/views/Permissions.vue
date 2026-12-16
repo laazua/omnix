@@ -95,7 +95,8 @@ onMounted(load)
   <div class="card" style="margin-bottom: 20px">
     <h2>{{ editing ? '编辑权限' : '新建权限' }}</h2>
     <div class="grid-form">
-      <label>权限编码<input v-model="code" :disabled="!!editing" placeholder="如 resource.report" /></label>
+      <label>权限编码<input v-model="code" placeholder="如 resource.report" /></label>
+      <p v-if="editing" class="muted" style="margin:-4px 0 0;color:#b45309;font-size:12px">修改权限编码会影响按 code 鉴权的功能/接口，请确认已同步代码与配置。</p>
       <label>名称<input v-model="name" required /></label>
       <label>类型
         <select v-model="type">
