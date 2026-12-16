@@ -99,6 +99,16 @@ async function openPlaybookEditor(){
     try{ const d = await api.releasePlaybook(pbName.value); pbContent.value = d.content || '' }catch(e:any){ pbErr.value=true; pbMsg.value=e.message }
   }
 }
+async function importPlaybookTemplate(name:string){
+  pbMsg.value=''; pbErr.value=false
+  if(!name) return
+  try{
+    const d = await api.releasePlaybook(name)
+    pbContent.value = d.content || ''
+    pbName.value = ''
+    pbMsg.value = `已导入 ${name} 的内容，请填写新文件名后保存`
+  }catch(e:any){ pbErr.value=true; pbMsg.value='导入失败：' + (e?.message || String(e)) }
+}
 async function savePlaybookFile(){
   pbMsg.value=''; pbErr.value=false
   const name = (pbName.value || '').trim()
@@ -326,7 +336,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
         <div class="playbook-head">
           <span class="field-label">Playbook</span>
           <div class="host-picker-actions">
-            <button type="button" class="btn ghost btn-xs" @click="openPlaybookEditor()">新建/编辑 YAML</button>
+            <button type="button" class="btn ghost btn-xs" @click="openPlaybookEditor()">新建/编辑playbook</button>
             <button type="button" class="btn ghost btn-xs" @click="loadPlaybooks">刷新</button>
           </div>
         </div>
@@ -467,6 +477,12 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
       <div class="playbook-modal-body">
         <label class="field-block">文件名
           <input v-model="pbName" placeholder="deploy.yml" />
+        </label>
+        <label class="field-block">从已有 playbook 导入（可选）
+          <select @change="importPlaybookTemplate(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value=''">
+            <option value="">选择一个已有 playbook...</option>
+            <option v-for="p in playbooks" :key="p.name" :value="p.name">{{p.name}}</option>
+          </select>
         </label>
         <div class="yaml-toolbar">
           <span class="muted">YAML 内容</span>
