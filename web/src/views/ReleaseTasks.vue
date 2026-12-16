@@ -121,6 +121,7 @@ function resourceTags(r:any): string[] {
   try { const v = JSON.parse(r.tags || '[]'); return Array.isArray(v) ? v.filter(Boolean).map(String) : [] } catch { return [] }
 }
 const activeTag = ref<string>('全部')
+const showHostPicker = ref(false)
 const groupedResources = computed(() => {
   const groups = new Map<string, any[]>()
   for (const r of resources.value) {
@@ -172,36 +173,59 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
         <div class="host-picker-head">
           <label>目标主机（已选 {{(form.resource_ids||[]).length}} / {{resources.length}}）</label>
           <div class="host-picker-actions">
-            <button type="button" class="btn ghost btn-xs" @click="form.resource_ids = resources.map((r:any)=>Number(r.id))">全选全部</button>
-            <button type="button" class="btn ghost btn-xs" @click="form.resource_ids = []">清空</button>
+            <button type="button" class="btn ghost btn-xs" @click="showHostPicker=true">选择主机</button>
+            <button type="button" class="btn ghost btn-xs" @click="form.resource_ids=[]">清空</button>
           </div>
         </div>
-        <div class="host-picker">
-          <div class="tag-tabs">
-            <button type="button" class="tag-tab" :class="{active:activeTag==='全部'}" @click="activeTag='全部'">全部 <span class="tag-tab-count">{{resources.length}}</span></button>
-            <button v-for="g in groupedResources" :key="g.tag" type="button" class="tag-tab" :class="{active:activeTag===g.tag}" @click="activeTag=g.tag">
-              {{g.tag}} <span class="tag-tab-count">{{selectedInGroup(g.items)}}/{{g.items.length}}</span>
-            </button>
-          </div>
-          <div class="host-list-head">
-            <label class="host-group-check" title="全选/取消当前列表">
-              <input type="checkbox" :checked="groupAllSelected(visibleItems)" @change="toggleGroup(visibleItems, ($event.target as HTMLInputElement).checked)">
-              <span class="host-list-title">{{activeGroupLabel}}</span>
-            </label>
-            <span class="muted">{{visibleItems.length}} 台</span>
-          </div>
-          <div class="host-group-items">
-            <label v-for="r in visibleItems" :key="r.id" class="host-opt">
-              <input type="checkbox" :value="Number(r.id)" v-model="form.resource_ids">
-              <span class="host-name">{{r.name}}</span>
-              <span class="host-ip muted">{{r.ip || r.private_ip || r.public_ip || '-'}}</span>
-              <span class="host-meta muted">
-                <span v-if="activeTag==='全部'" class="host-tag">{{(resourceTags(r)[0] || '未分组')}}</span>
-                <span v-if="r.env">{{r.env}}</span>
-              </span>
-            </label>
-            <div v-if="!visibleItems.length" class="muted" style="padding:10px 6px">暂无可选主机</div>
-          </div>
+        <div class="selected-hosts" :class="{empty:!(form.resource_ids||[]).length}">
+          <template v-if="(form.resource_ids||[]).length">
+            <span v-for="id in (form.resource_ids||[])" :key="id" class="selected-host-chip">
+              <span class="selected-host-name">{{hostLabel(Number(id))}}</span>
+              <button type="button" class="chip-remove" @click="form.resource_ids=(form.resource_ids||[]).filter((x:any)=>Number(x)!==Number(id))" :aria-label="`移除 ${hostLabel(Number(id))}`">×</button>
+            </span>
+          
+  <div v-if="showHostPicker" class="host-picker-overlay" @click.self="showHostPicker=false">
+    <div class="host-picker-modal" role="dialog" aria-label="选择目标主机">
+      <div class="host-picker-modal-head">
+        <div>
+          <h3>选择目标主机</h3>
+          <div class="muted">已选 {{(form.resource_ids||[]).length}} / {{resources.length}} 台</div>
+        </div>
+        <button type="button" class="btn ghost" @click="showHostPicker=false">完成</button>
+      </div>
+      <div class="tag-tabs">
+        <button type="button" class="tag-tab" :class="{active:activeTag==='全部'}" @click="activeTag='全部'">全部 <span class="tag-tab-count">{{resources.length}}</span></button>
+        <button v-for="g in groupedResources" :key="g.tag" type="button" class="tag-tab" :class="{active:activeTag===g.tag}" @click="activeTag=g.tag">
+          {{g.tag}} <span class="tag-tab-count">{{selectedInGroup(g.items)}}/{{g.items.length}}</span>
+        </button>
+      </div>
+      <div class="host-list-head">
+        <label class="host-group-check" title="全选/取消当前列表">
+          <input type="checkbox" :checked="groupAllSelected(visibleItems)" @change="toggleGroup(visibleItems, ($event.target as HTMLInputElement).checked)">
+          <span class="host-list-title">{{activeGroupLabel}}</span>
+        </label>
+        <div class="host-picker-actions">
+          <span class="muted">{{visibleItems.length}} 台</span>
+          <button type="button" class="btn ghost btn-xs" @click="toggleGroup(visibleItems,true)">选中当前</button>
+          <button type="button" class="btn ghost btn-xs" @click="toggleGroup(visibleItems,false)">取消当前</button>
+        </div>
+      </div>
+      <div class="host-group-items picker-list">
+        <label v-for="r in visibleItems" :key="r.id" class="host-opt">
+          <input type="checkbox" :value="Number(r.id)" v-model="form.resource_ids">
+          <span class="host-name">{{r.name}}</span>
+          <span class="host-ip muted">{{r.ip || r.private_ip || r.public_ip || '-'}}</span>
+          <span class="host-meta muted">
+            <span v-if="activeTag==='全部'" class="host-tag">{{(resourceTags(r)[0] || '未分组')}}</span>
+            <span v-if="r.env">{{r.env}}</span>
+          </span>
+        </label>
+        <div v-if="!visibleItems.length" class="muted" style="padding:10px 6px">暂无可选主机</div>
+      </div>
+    </div>
+  </div>
+</template>
+          <span v-else class="muted">未选择主机，点击“选择主机”进行勾选</span>
         </div>
       </div>
       <label v-if="form.type==='ansible_host'" class="wide">Playbook 路径<input v-model="form.playbook" placeholder="/srv/playbooks/deploy.yml" required></label>
@@ -273,27 +297,39 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
 
 <style scoped>
 .host-picker-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
-.host-picker-actions{display:flex;gap:8px}
+.host-picker-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .btn-xs{padding:2px 10px;font-size:12px;line-height:1.6}
-.host-picker{border:1px solid #e5e7eb;border-radius:8px;background:#fff;overflow:hidden}
-.tag-tabs{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid #eef0f3;overflow-x:auto;white-space:nowrap;background:#fafafa}
+.selected-hosts{min-height:42px;max-height:96px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;background:#fff;padding:8px;display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start}
+.selected-hosts.empty{align-items:center}
+.selected-host-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 8px;border-radius:999px;background:#f1f5f9;color:#334155;font-size:12px;line-height:1.4}
+.selected-host-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
+.chip-remove{border:0;background:transparent;color:#64748b;cursor:pointer;padding:0 2px;font-size:14px;line-height:1}
+.chip-remove:hover{color:#dc2626}
+.host-picker-overlay{position:fixed;inset:0;background:rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;padding:24px;z-index:1000}
+.host-picker-modal{width:min(920px,100%);max-height:min(80vh,760px);display:flex;flex-direction:column;background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 20px 50px rgba(15,23,42,.2);overflow:hidden}
+.host-picker-modal-head{padding:14px 16px;border-bottom:1px solid #eef0f3;display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.host-picker-modal-head h3{margin:0 0 4px 0;font-size:18px}
+.tag-tabs{display:flex;gap:6px;padding:10px 12px;border-bottom:1px solid #eef0f3;overflow-x:auto;white-space:nowrap;background:#fafafa}
 .tag-tab{border:1px solid #e5e7eb;background:#fff;color:#475569;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;flex:0 0 auto}
 .tag-tab:hover{border-color:#cbd5e1;color:#111827}
 .tag-tab.active{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
 .tag-tab-count{font-size:11px;color:inherit;opacity:.85}
-.host-list-head{padding:8px 10px;border-bottom:1px solid #eef0f3;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff}
+.host-list-head{padding:8px 12px;border-bottom:1px solid #eef0f3;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff}
 .host-group-check{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:#334155}
 .host-group-check input,.host-opt input{width:16px;height:16px;margin:0;flex:0 0 auto}
 .host-list-title{font-weight:600}
-.host-group-items{max-height:260px;overflow:auto;padding:2px 6px}
-.host-opt{display:grid;grid-template-columns:18px minmax(120px,1.2fr) minmax(120px,1fr) minmax(90px,.7fr);align-items:center;gap:10px;padding:6px 6px;font-size:13px;border-radius:6px;cursor:pointer}
+.host-group-items{padding:4px 8px}
+.picker-list{overflow:auto;max-height:52vh;min-height:180px}
+.host-opt{display:grid;grid-template-columns:18px minmax(120px,1.2fr) minmax(120px,1fr) minmax(90px,.7fr);align-items:center;gap:10px;padding:7px 6px;font-size:13px;border-radius:6px;cursor:pointer}
 .host-opt:hover{background:#f8fafc}
 .host-name{color:#111827;word-break:break-word}
 .host-ip,.host-meta{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .host-meta{display:flex;gap:6px;justify-content:flex-end}
 .host-tag{background:#f1f5f9;color:#475569;border-radius:4px;padding:1px 6px;font-size:11px}
 @media (max-width: 900px){
+  .host-picker-overlay{padding:12px}
   .host-opt{grid-template-columns:18px 1fr;}
   .host-ip,.host-meta{grid-column:2;justify-content:flex-start}
+  .selected-host-name{max-width:180px}
 }
 </style>
