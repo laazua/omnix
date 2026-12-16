@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"omnix/internal/caagent"
@@ -300,5 +301,57 @@ func TestCASignMTLSWrongCert(t *testing.T) {
 	env.server.Config.Handler.ServeHTTP(w, req)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestReleaseSignRequestsListAPI(t *testing.T) {
+	t.Setenv("OMNIX_ENCRYPTION_KEY", "test-release-key-123456")
+	env := newTestEnv(t)
+	env.mustLogin("admin", "adminpw")
+	// seed data
+	if err := store.CreateReleaseSignRequest(store.ReleaseSignRequest{RequestID: "l1", TaskID: 1, CredentialID: 2, Mode: "user", PublicKey: "ssh-ed25519 AAAA", Principals: []string{"deploy"}, TTLSeconds: 300, Status: "pending", RequestedBy: "admin", ExpiresAt: "2099-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateReleaseSignRequest(store.ReleaseSignRequest{RequestID: "l2", TaskID: 2, CredentialID: 2, Mode: "host", PublicKey: "ssh-ed25519 BBBB", Principals: []string{"h1"}, TTLSeconds: 60, Status: "pending", RequestedBy: "admin", ExpiresAt: "2099-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SubmitReleaseSignResult("l2", "denied", "", "{}", "nope"); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, body := env.doJSON("GET", "/api/release/sign-requests?status=denied", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
+	}
+	if strings.Contains(body, "ssh-ed25519 AAAA") || strings.Contains(body, "ssh-ed25519 BBBB") || strings.Contains(body, "certificate") || strings.Contains(body, "public_key") {
+		t.Fatalf("leaked sensitive field: %s", body)
+	}
+	var got struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 1 {
+		t.Fatalf("items=%v", got.Items)
+	}
+	if got.Items[0]["request_id"] != "l2" || got.Items[0]["status"] != "denied" {
+		t.Fatalf("item=%v", got.Items[0])
+	}
+	if _, exists := got.Items[0]["certificate"]; exists {
+		t.Fatalf("certificate leaked: %v", got.Items[0])
+	}
+	if _, exists := got.Items[0]["public_key"]; exists {
+		t.Fatalf("public_key leaked: %v", got.Items[0])
+	}
+}
+
+func TestReleaseSignRequestsListAPIPermission(t *testing.T) {
+	t.Setenv("OMNIX_ENCRYPTION_KEY", "test-release-key-123456")
+	env := newTestEnv(t)
+	env.mustLogin("req", "reqpw")
+	resp, _ := env.doJSON("GET", "/api/release/sign-requests", nil)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status=%d", resp.StatusCode)
 	}
 }

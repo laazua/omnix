@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -172,4 +173,57 @@ func ExpireReleaseSignRequest(requestID string) error {
 	now := domain.Now()
 	_, err = db.Exec(`UPDATE release_sign_request SET status='expired', updated_at=$1 WHERE request_id=$2 AND status='pending'`, now, requestID)
 	return err
+}
+
+type ReleaseSignRequestFilter struct {
+	Status string
+	TaskID int64
+	Limit  int
+}
+
+func ListReleaseSignRequests(filter ReleaseSignRequestFilter) ([]ReleaseSignRequest, error) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	db, err := Open()
+	if err != nil {
+		return nil, err
+	}
+	where := []string{"1=1"}
+	args := []any{}
+	add := func(cond, val string) {
+		args = append(args, val)
+		where = append(where, cond+"$"+itoa(len(args)))
+	}
+	if v := strings.TrimSpace(filter.Status); v != "" {
+		add("status=", v)
+	}
+	if filter.TaskID > 0 {
+		args = append(args, filter.TaskID)
+		where = append(where, "task_id=$"+itoa(len(args)))
+	}
+	args = append(args, limit)
+	q := `SELECT ` + signRequestCols + ` FROM release_sign_request WHERE ` + strings.Join(where, " AND ") + ` ORDER BY id DESC LIMIT $` + itoa(len(args))
+	rows, err := db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ReleaseSignRequest{}
+	for rows.Next() {
+		r, err := scanSignRequest(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func itoa(n int) string {
+	return strconv.Itoa(n)
 }

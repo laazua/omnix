@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -260,4 +261,55 @@ func (a *App) apiCASignResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "request": got})
+}
+
+type releaseSignRequestView struct {
+	ID           int64    `json:"id"`
+	RequestID    string   `json:"request_id"`
+	TaskID       int64    `json:"task_id"`
+	TaskRunID    int64    `json:"task_run_id"`
+	CredentialID int64    `json:"credential_id"`
+	Mode         string   `json:"mode"`
+	Principals   []string `json:"principals"`
+	TTLSeconds   int      `json:"ttl_seconds"`
+	Status       string   `json:"status"`
+	ErrorText    string   `json:"error,omitempty"`
+	RequestedBy  string   `json:"requested_by,omitempty"`
+	CreatedAt    string   `json:"created_at"`
+	UpdatedAt    string   `json:"updated_at"`
+	ExpiresAt    string   `json:"expires_at"`
+}
+
+func (a *App) apiReleaseSignRequests(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "system.credentials") == nil {
+		return
+	}
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	taskID, _ := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("task_id")), 10, 64)
+	limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
+	items, err := store.ListReleaseSignRequests(store.ReleaseSignRequestFilter{Status: status, TaskID: taskID, Limit: limit})
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	out := make([]releaseSignRequestView, 0, len(items))
+	for _, it := range items {
+		out = append(out, releaseSignRequestView{
+			ID:           it.ID,
+			RequestID:    it.RequestID,
+			TaskID:       it.TaskID,
+			TaskRunID:    it.TaskRunID,
+			CredentialID: it.CredentialID,
+			Mode:         it.Mode,
+			Principals:   it.Principals,
+			TTLSeconds:   it.TTLSeconds,
+			Status:       it.Status,
+			ErrorText:    it.ErrorText,
+			RequestedBy:  it.RequestedBy,
+			CreatedAt:    it.CreatedAt,
+			UpdatedAt:    it.UpdatedAt,
+			ExpiresAt:    it.ExpiresAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }

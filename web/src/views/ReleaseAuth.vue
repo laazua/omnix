@@ -17,6 +17,25 @@ const page = ref(1)
 const pageSize = ref(10)
 const emptyMeta = () => ({ ca_mode:'user', principals_text:'', ttl_seconds:600, ca_profile:'' })
 const form = ref<any>({ name:'', type:'ssh', auth_type:'password', username:'', port:22, secret:'', meta: emptyMeta() })
+
+const signItems = ref<any[]>([])
+const signStatus = ref('')
+const signError = ref('')
+const signLoading = ref(false)
+async function loadSignRequests(){
+  signError.value=''; signLoading.value=true
+  try {
+    const q: string[] = []
+    if (signStatus.value) q.push('status='+encodeURIComponent(signStatus.value))
+    const d = await api.releaseSignRequests(q.length?('?'+q.join('&')):'')
+    signItems.value = d.items || []
+  } catch(e:any) { signError.value = e.message }
+  finally { signLoading.value=false }
+}
+function signStatusText(s:string){
+  return ({pending:'待签发', signed:'已签发', denied:'已拒绝', error:'错误', expired:'已过期'} as any)[s] || s || '-'
+}
+
 const filteredItems = computed(() => {
   const kw = q.value.trim().toLowerCase()
   if (!kw) return items.value
@@ -87,7 +106,7 @@ async function save(){
   }catch(e:any){ error.value=e.message }
 }
 async function remove(c:any){ const ok = await confirmDialog({title:'删除凭证', message:`确认删除凭证 ${c.name}？`, okText:'删除', tone:'danger'}); if(!ok) return; try{ await api.deleteReleaseCredential(c.id); flash.value='凭证已删除'; pushToast('凭证已删除','success'); await load() }catch(e:any){ error.value=e.message; pushToast(e.message,'error') } }
-onMounted(load)
+onMounted(() => { load(); loadSignRequests() })
 </script>
 <template>
   <PageHeader title="认证管理">
@@ -122,6 +141,47 @@ onMounted(load)
       </tbody>
     </table>
     <Pager :total="filteredItems.length" v-model:page="page" v-model:pageSize="pageSize" />
+  </section>
+
+  <section class="card" style="margin-top:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div>
+        <h2 style="margin:0">SSH CA 签发记录</h2>
+        <p class="muted" style="margin:4px 0 0">只读排障视图，不展示证书与公钥内容。</p>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <select v-model="signStatus" @change="loadSignRequests">
+          <option value="">全部状态</option>
+          <option value="pending">待签发</option>
+          <option value="signed">已签发</option>
+          <option value="denied">已拒绝</option>
+          <option value="error">错误</option>
+          <option value="expired">已过期</option>
+        </select>
+        <button class="btn ghost" @click="loadSignRequests" :disabled="signLoading">{{ signLoading ? '加载中...' : '刷新' }}</button>
+      </div>
+    </div>
+    <div v-if="signError" class="flash error" style="margin-top:10px">{{signError}}</div>
+    <div class="table-wrap" style="margin-top:10px">
+      <table>
+        <thead><tr><th>请求ID</th><th>状态</th><th>任务/执行</th><th>凭证</th><th>模式</th><th>Principals</th><th>TTL(s)</th><th>请求人</th><th>错误</th><th>更新时间</th></tr></thead>
+        <tbody>
+          <tr v-for="r in signItems" :key="r.id">
+            <td><code>{{r.request_id}}</code></td>
+            <td>{{signStatusText(r.status)}}</td>
+            <td>{{r.task_id}} / {{r.task_run_id || '-'}}</td>
+            <td>{{r.credential_id}}</td>
+            <td>{{r.mode || '-'}}</td>
+            <td>{{(r.principals||[]).join(', ') || '-'}}</td>
+            <td>{{r.ttl_seconds || '-'}}</td>
+            <td>{{r.requested_by || '-'}}</td>
+            <td style="max-width:260px;white-space:normal">{{r.error || '-'}}</td>
+            <td>{{r.updated_at || r.created_at}}</td>
+          </tr>
+          <tr v-if="!signItems.length"><td colspan="10"><EmptyState title="暂无签发记录" desc="当使用 SSH CA 签发代理执行任务后，这里会显示签发状态。" /></td></tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 
   <Drawer :open="showDrawer" :title="editing ? '编辑凭证' : '新增凭证'" @close="reset">
