@@ -178,14 +178,13 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
         <div class="host-picker">
           <div v-for="g in groupedResources" :key="g.tag" class="host-group">
             <div class="host-group-title">
-              <label class="host-group-check">
+              <label class="host-group-check" title="全选/取消本组">
                 <input type="checkbox" :checked="groupAllSelected(g.items)" @change="toggleGroup(g.items, ($event.target as HTMLInputElement).checked)">
-                <span class="host-group-name">{{g.tag}}</span>
-                <span class="muted host-group-count">{{g.items.length}} 台</span>
               </label>
-              <button type="button" class="group-toggle" @click="toggleGroupCollapse(g.tag)" :aria-label="isGroupCollapsed(g.tag) ? '展开分组' : '折叠分组'">
-                <span class="chev" :class="{collapsed:isGroupCollapsed(g.tag)}">▾</span>
-                <span class="muted">{{ isGroupCollapsed(g.tag) ? '展开' : '折叠' }}</span>
+              <button type="button" class="group-toggle" @click="toggleGroupCollapse(g.tag)" :aria-label="isGroupCollapsed(g.tag) ? '展开分组' : '折叠分组'" :aria-expanded="!isGroupCollapsed(g.tag)">
+                <span class="chev" :class="{open:!isGroupCollapsed(g.tag)}">▸</span>
+                <span class="host-group-name">{{g.tag}}</span>
+                <span class="muted host-group-count">{{g.items.length}}</span>
               </button>
             </div>
             <div v-show="!isGroupCollapsed(g.tag)" class="host-group-items">
@@ -273,16 +272,18 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
 .btn-xs{padding:2px 10px;font-size:12px;line-height:1.6}
 .host-picker{max-height:320px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;background:#fff}
 .host-group + .host-group{border-top:1px solid #eef0f3}
-.host-group-title{padding:8px 12px;background:#f8fafc;border-bottom:1px solid #eef0f3;display:flex;align-items:center;justify-content:space-between;gap:12px}
-.host-group-check{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#334155;cursor:pointer}
-.group-toggle{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:#64748b;font-size:12px;cursor:pointer;padding:4px 0}
+.host-group-title{padding:6px 10px;background:#f8fafc;border-bottom:1px solid #eef0f3;display:flex;align-items:center;gap:8px}
+.host-group-check{display:inline-flex;align-items:center;cursor:pointer}
+.group-toggle{display:inline-flex;align-items:center;gap:8px;border:0;background:transparent;color:#334155;font-size:13px;cursor:pointer;padding:2px 0;min-width:0;flex:1}
 .group-toggle:hover{color:#111827}
-.chev{display:inline-block;font-size:12px;line-height:1;transition:transform .15s ease}
-.chev.collapsed{transform:rotate(-90deg)}
+.chev{display:inline-block;width:12px;font-size:12px;line-height:1;transition:transform .15s ease;color:#64748b;flex:0 0 auto}
+.chev.open{transform:rotate(90deg)}
+.host-group-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.host-group-count{font-size:12px;font-weight:400;flex:0 0 auto}
 .host-group-check input,.host-opt input{width:16px;height:16px;margin:0;flex:0 0 auto}
 .host-group-count{font-weight:400}
-.host-group-items{padding:4px 8px}
-.host-opt{display:grid;grid-template-columns:18px minmax(120px,1.2fr) minmax(120px,1fr) minmax(60px,.5fr);align-items:center;gap:10px;padding:7px 6px;font-size:14px;border-radius:6px;cursor:pointer}
+.host-group-items{padding:2px 6px}
+.host-opt{display:grid;grid-template-columns:18px minmax(120px,1.2fr) minmax(120px,1fr) minmax(60px,.5fr);align-items:center;gap:10px;padding:6px 6px;font-size:13px;border-radius:6px;cursor:pointer}
 .host-opt:hover{background:#f8fafc}
 .host-name{color:#111827;word-break:break-word}
 .host-ip,.host-env{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
