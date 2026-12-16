@@ -100,3 +100,53 @@ func TestReleaseSignRequestDenied(t *testing.T) {
 		t.Fatalf("got=%+v", got)
 	}
 }
+
+func TestListReleaseSignRequests(t *testing.T) {
+	setupReleaseTaskTestDB(t)
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(CreateReleaseSignRequest(ReleaseSignRequest{RequestID: "r1", TaskID: 1, TaskRunID: 10, CredentialID: 5, Mode: "user", PublicKey: "ssh-ed25519 AAAA1", Principals: []string{"deploy"}, TTLSeconds: 300, Status: "pending", RequestedBy: "alice", ExpiresAt: "2099-01-01T00:00:00Z"}))
+	must(CreateReleaseSignRequest(ReleaseSignRequest{RequestID: "r2", TaskID: 2, TaskRunID: 20, CredentialID: 6, Mode: "host", PublicKey: "ssh-ed25519 AAAA2", Principals: []string{"host1"}, TTLSeconds: 600, Status: "pending", RequestedBy: "bob", ExpiresAt: "2099-01-01T00:00:00Z"}))
+	_, err := SubmitReleaseSignResult("r2", "denied", "", "{}", "nope")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := ListReleaseSignRequests(ReleaseSignRequestFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("len=%d", len(all))
+	}
+	if all[0].RequestID != "r2" || all[1].RequestID != "r1" { // desc by id
+		t.Fatalf("order=%+v", []string{all[0].RequestID, all[1].RequestID})
+	}
+
+	denied, err := ListReleaseSignRequests(ReleaseSignRequestFilter{Status: "denied"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(denied) != 1 || denied[0].RequestID != "r2" || denied[0].ErrorText != "nope" {
+		t.Fatalf("denied=%+v", denied)
+	}
+
+	byTask, err := ListReleaseSignRequests(ReleaseSignRequestFilter{TaskID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byTask) != 1 || byTask[0].RequestID != "r1" {
+		t.Fatalf("byTask=%+v", byTask)
+	}
+
+	none, err := ListReleaseSignRequests(ReleaseSignRequestFilter{Status: "signed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(none) != 0 {
+		t.Fatalf("none=%+v", none)
+	}
+}
