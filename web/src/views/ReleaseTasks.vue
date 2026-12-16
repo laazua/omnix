@@ -3,6 +3,8 @@ import { ref, onMounted, onUnmounted, computed } from 'vue'
 import YAML from 'yaml'
 import { api } from '../api/client'
 import YamlEditor from '../components/YamlEditor.vue'
+import PageHeader from '../components/PageHeader.vue'
+import Drawer from '../components/Drawer.vue'
 
 const tasks = ref<any[]>([])
 const credentials = ref<any[]>([])
@@ -16,6 +18,8 @@ const selectedRunId = ref<number>(0)
 const editing = ref<any>(null)
 const showLog = ref(false)
 const keepRuns = ref<number>(10)
+const showTaskDrawer = ref(false)
+const taskQuery = ref('')
 const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_ids:[] as number[], playbook:'', playbook_content:'', playbook_mode:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' })
 const playbooks = ref<any[]>([])
 const showPlaybookEditor = ref(false)
@@ -39,6 +43,11 @@ function onPbBlur(){ window.setTimeout(()=>{ pbOpen.value=false; if(!pbQuery.val
 let timer: any = null
 
 const hasRunning = computed(() => tasks.value.some((t:any)=>t.status==='running') || detail.value?.status==='running')
+const filteredTasks = computed(() => {
+  const q = taskQuery.value.trim().toLowerCase()
+  if (!q) return tasks.value
+  return tasks.value.filter((t:any) => [t.name, t.type, t.status, t.created_by, t.id].filter(v=>v!==undefined&&v!==null).join(' ').toLowerCase().includes(q))
+})
 const selectedRun = computed(() => {
   const runs = detail.value?.runs || []
   if (!runs.length) return null
@@ -144,8 +153,10 @@ function buildConfig(){
 function resetForm(){
   editing.value=null
   yamlMsg.value=''; yamlErr.value=false; pbMsg.value=''; pbErr.value=false; pbQuery.value=''
+  showTaskDrawer.value=false
   form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_ids:[], playbook:'', playbook_content:'', playbook_mode:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' }
 }
+function startCreate(){ resetForm(); error.value=''; showTaskDrawer.value=true }
 async function saveTask(){
   error.value=''; flash.value=''
   try{
@@ -179,6 +190,7 @@ async function startEdit(id:number){
     }
     await loadPlaybooks()
     pbQuery.value = form.value.playbook || ''
+    showTaskDrawer.value = true
   }catch(e:any){ error.value=e.message }
 }
 
@@ -283,13 +295,17 @@ onMounted(async ()=>{ await load(); timer = setInterval(poll, 2000) })
 onUnmounted(()=>{ if(timer) clearInterval(timer) })
 </script>
 <template>
-  <h1>发布任务</h1>
+  <PageHeader title="发布任务">
+    <template #actions>
+      <button class="btn" @click="startCreate">新建任务</button>
+    </template>
+  </PageHeader>
   <div v-if="flash" class="flash">{{flash}}</div>
-  <div v-if="error" class="flash error">{{error}}</div>
+  <div v-if="error && !showTaskDrawer" class="flash error">{{error}}</div>
 
-  <section class="card">
-    <h2>{{editing ? `编辑发布任务 #${editing.id}` : '新建发布任务'}}</h2>
-    <form class="form-grid" @submit.prevent="saveTask">
+  <Drawer :open="showTaskDrawer" :title="editing ? `编辑发布任务 #${editing.id}` : '新建发布任务'" @close="resetForm">
+    <div v-if="error" class="flash error" style="margin-bottom:12px">{{error}}</div>
+    <form class="form-grid drawer-form" @submit.prevent="saveTask">
       <label>任务名称<input v-model="form.name" required placeholder="发布-xxx"></label>
       <label>类型
         <select v-model="form.type">
@@ -369,21 +385,22 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
 
       <div class="form-actions">
         <button type="submit">{{editing ? '保存修改' : '创建任务'}}</button>
-        <button v-if="editing" type="button" class="btn ghost" @click="resetForm">取消编辑</button>
+        <button type="button" class="btn ghost" @click="resetForm">取消</button>
       </div>
     </form>
-  </section>
+  </Drawer>
 
   <section class="card">
     <h2>任务列表 <span v-if="hasRunning" class="muted" style="font-size:13px">（运行中，自动刷新）</span></h2>
     <div style="display:flex;gap:8px;align-items:center;margin:8px 0 12px;flex-wrap:wrap">
+      <input v-model="taskQuery" class="search" style="min-width:220px" placeholder="搜索名称/类型/状态/创建人" />
       <label class="muted">保留最近 <input v-model.number="keepRuns" type="number" min="1" max="100" style="width:80px"> 次运行日志</label>
       <button class="btn ghost" type="button" @click="saveSettings">保存设置</button>
     </div>
     <table>
       <thead><tr><th>ID</th><th>名称</th><th>类型</th><th>状态</th><th>创建人</th><th>时间</th><th>操作</th></tr></thead>
       <tbody>
-        <tr v-for="t in tasks" :key="t.id">
+        <tr v-for="t in filteredTasks" :key="t.id">
           <td>{{t.id}}</td>
           <td><a href="#" @click.prevent="startEdit(t.id)">{{t.name}}</a></td>
           <td>{{t.type}}</td>
@@ -398,7 +415,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
             <button class="btn ghost" @click="openDetail(t.id)">日志</button>
           </td>
         </tr>
-        <tr v-if="!tasks.length"><td colspan="7" class="muted">暂无任务</td></tr>
+        <tr v-if="!filteredTasks.length"><td colspan="7" class="muted">{{ taskQuery.trim() ? '无匹配任务' : '暂无任务' }}</td></tr>
       </tbody>
     </table>
   </section>
