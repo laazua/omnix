@@ -56,7 +56,8 @@ const groups = computed<Group[]>(() => {
       { label: '日志管理', to: '/pipeline-logs', icon: 'log', permission: 'release.logs' },
     ] },
     { name: 'AI助手', icon: 'ai', permission: 'assistant', items: [
-      { label: 'AI助手', to: '/assistant', icon: 'ai', permission: 'assistant' },
+      { label: 'AI诊断', to: '/assistant', icon: 'ai', permission: 'assistant' },
+      { label: '日志管理', to: '/assistant/logs', icon: 'log', permission: 'assistant.run' },
     ] },
   ]
   return defs
@@ -66,6 +67,7 @@ const groups = computed<Group[]>(() => {
 
 function active(to: string) {
   if (to === '/resources') return route.path === '/resources' || route.path.startsWith('/resources/')
+  if (to === '/assistant') return route.path === '/assistant'
   return route.path === to || route.path.startsWith(to + '/')
 }
 const title = computed(() => (route.meta.title as string) || 'Omnix 运维管理平台')

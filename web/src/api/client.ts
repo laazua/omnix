@@ -87,6 +87,6 @@ export const api = {
   diagnosisModel: () => req('/api/diagnosis/model'),
   updateDiagnosisModel: (d: any) => req('/api/diagnosis/model', { method: 'PUT', body: JSON.stringify(d) }),
   diagnosisRuns: () => req('/api/diagnosis/runs'),
+  diagnosisRun: (id: number) => req(`/api/diagnosis/runs/${id}`),
   createDiagnosisRun: (d: any) => req('/api/diagnosis/runs', { method: 'POST', body: JSON.stringify(d) }),
-  diagnosisRun: (id: any) => req(`/api/diagnosis/runs/${id}`),
 }

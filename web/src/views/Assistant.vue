@@ -14,7 +14,6 @@ const canRun = () => auth.user?.permissions?.includes('assistant.run') || auth.u
 const model = ref<any>({ base_url: '', model: '', has_api_key: false })
 const modelKey = ref('')
 const connections = ref<any[]>([])
-const runs = ref<any[]>([])
 const err = ref('')
 const msg = ref('')
 const loading = ref(false)
@@ -38,7 +37,6 @@ async function load() {
   try {
     if (canModel()) model.value = await api.diagnosisModel()
     if (canConn()) { const d = await api.diagnosisConnections(); connections.value = d.items || [] }
-    if (canRun()) { const d = await api.diagnosisRuns(); runs.value = d.items || [] }
   } catch (e: any) { err.value = e.message }
 }
 
@@ -175,22 +173,7 @@ onMounted(load)
       </div>
     </section>
 
-    <section class="card" v-if="canRun()">
-      <h2>诊断记录</h2>
-      <table v-if="runs.length">
-        <thead><tr><th>时间</th><th>连接</th><th>发起人</th><th>状态</th><th>现象</th></tr></thead>
-        <tbody>
-          <tr v-for="r in runs" :key="r.id">
-            <td>{{ r.created_at }}</td>
-            <td>{{ r.connection_id }}</td>
-            <td>{{ r.requester }}</td>
-            <td><span :class="['badge', r.status==='success' ? 'status-已完成' : (r.status==='running' ? 'status-处理中' : 'status-已驳回')]">{{ r.status }}</span></td>
-            <td style="max-width:360px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" :title="r.symptom">{{ r.symptom }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <EmptyState v-else title="暂无诊断记录" desc="发起一次诊断后，记录会显示在这里。" />
-    </section>
+
   </div>
 </template>
 
