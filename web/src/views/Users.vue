@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
@@ -20,9 +20,16 @@ const selected = ref<number[]>([])
 const rolesOpen = ref(false)
 const editing = ref<UserRow | null>(null)
 const showDrawer = ref(false)
+const q = ref('')
 const page = ref(1)
 const pageSize = ref(10)
-const pagedUsers = computed(() => users.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
+const filteredUsers = computed(() => {
+  const kw = q.value.trim().toLowerCase()
+  if (!kw) return users.value
+  return users.value.filter((u:any) => [u.username, ...(u.roles||[]), u.role].filter(Boolean).join(' ').toLowerCase().includes(kw))
+})
+const pagedUsers = computed(() => filteredUsers.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
+watch(q, () => { page.value = 1 })
 
 function toggle(id: number) {
   const i = selected.value.indexOf(id)
@@ -115,6 +122,9 @@ onMounted(load)
   <div v-if="error && !showDrawer" class="flash error">{{ error }}</div>
 
   <section class="card">
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
+      <input v-model="q" class="search" style="min-width:220px" placeholder="搜索用户名/角色" />
+    </div>
     <table>
       <thead>
         <tr><th>用户名</th><th>角色</th><th>操作</th></tr>
@@ -128,9 +138,10 @@ onMounted(load)
             <button class="btn ghost" @click="remove(u)">删除</button>
           </td>
         </tr>
+        <tr v-if="!filteredUsers.length"><td colspan="3" class="muted" style="padding:16px;text-align:center">{{ q.trim() ? '无匹配用户' : '暂无用户' }}</td></tr>
       </tbody>
     </table>
-    <Pager :total="users.length" v-model:page="page" v-model:pageSize="pageSize" />
+    <Pager :total="filteredUsers.length" v-model:page="page" v-model:pageSize="pageSize" />
   </section>
 
   <Drawer :open="showDrawer" :title="editing ? `编辑用户 ${editing.username}` : '新建用户'" @close="reset">

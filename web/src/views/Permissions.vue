@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
@@ -20,9 +20,16 @@ const sort = ref(0)
 
 const editing = ref<Permission | null>(null)
 const showDrawer = ref(false)
+const q = ref('')
 const page = ref(1)
 const pageSize = ref(10)
-const pagedItems = computed(() => items.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
+const filteredItems = computed(() => {
+  const kw = q.value.trim().toLowerCase()
+  if (!kw) return items.value
+  return items.value.filter((p:any) => [p.name, p.code, p.type, nameOf(p.parent_id)].filter(Boolean).join(' ').toLowerCase().includes(kw))
+})
+const pagedItems = computed(() => filteredItems.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
+watch(q, () => { page.value = 1 })
 
 const parentOptions = computed(() => items.value.filter((p) => !p.parent_id && p.id !== editing.value?.id))
 const nameOf = (id?: number | null) => items.value.find((p) => p.id === id)?.name || '-'
@@ -102,6 +109,9 @@ onMounted(load)
   <div v-if="error && !showDrawer" class="flash error">{{ error }}</div>
 
   <section class="card">
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
+      <input v-model="q" class="search" style="min-width:220px" placeholder="搜索名称/编码/类型" />
+    </div>
     <table>
       <thead>
         <tr><th>名称</th><th>编码</th><th>类型</th><th>父级</th><th>排序</th><th>操作</th></tr>
@@ -118,9 +128,10 @@ onMounted(load)
             <button class="btn ghost" :disabled="p.code === 'system.permissions'" @click="remove(p)">删除</button>
           </td>
         </tr>
+        <tr v-if="!filteredItems.length"><td colspan="6" class="muted" style="padding:16px;text-align:center">{{ q.trim() ? '无匹配权限' : '暂无权限' }}</td></tr>
       </tbody>
     </table>
-    <Pager :total="items.length" v-model:page="page" v-model:pageSize="pageSize" />
+    <Pager :total="filteredItems.length" v-model:page="page" v-model:pageSize="pageSize" />
   </section>
 
   <Drawer :open="showDrawer" :title="editing ? '编辑权限' : '新建权限'" @close="reset">
