@@ -120,6 +120,7 @@ function detailHostLabels(d:any){
 function resourceTags(r:any): string[] {
   try { const v = JSON.parse(r.tags || '[]'); return Array.isArray(v) ? v.filter(Boolean).map(String) : [] } catch { return [] }
 }
+const collapsedGroups = ref<Set<string>>(new Set())
 const groupedResources = computed(() => {
   const groups = new Map<string, any[]>()
   for (const r of resources.value) {
@@ -136,6 +137,12 @@ function toggleGroup(items:any[], checked:boolean){
   for(const r of items){ const id=Number(r.id); if(checked) ids.add(id); else ids.delete(id) }
   form.value.resource_ids = Array.from(ids)
 }
+function toggleGroupCollapse(tag:string){
+  const s = new Set(collapsedGroups.value)
+  if(s.has(tag)) s.delete(tag); else s.add(tag)
+  collapsedGroups.value = s
+}
+function isGroupCollapsed(tag:string){ return collapsedGroups.value.has(tag) }
 onMounted(async ()=>{ await load(); timer = setInterval(poll, 2000) })
 onUnmounted(()=>{ if(timer) clearInterval(timer) })
 </script>
@@ -176,8 +183,12 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
                 <span class="host-group-name">{{g.tag}}</span>
                 <span class="muted host-group-count">{{g.items.length}} 台</span>
               </label>
+              <button type="button" class="group-toggle" @click="toggleGroupCollapse(g.tag)" :aria-label="isGroupCollapsed(g.tag) ? '展开分组' : '折叠分组'">
+                <span class="chev" :class="{collapsed:isGroupCollapsed(g.tag)}">▾</span>
+                <span class="muted">{{ isGroupCollapsed(g.tag) ? '展开' : '折叠' }}</span>
+              </button>
             </div>
-            <div class="host-group-items">
+            <div v-show="!isGroupCollapsed(g.tag)" class="host-group-items">
               <label v-for="r in g.items" :key="r.id" class="host-opt">
                 <input type="checkbox" :value="Number(r.id)" v-model="form.resource_ids">
                 <span class="host-name">{{r.name}}</span>
@@ -262,8 +273,12 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
 .btn-xs{padding:2px 10px;font-size:12px;line-height:1.6}
 .host-picker{max-height:320px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;background:#fff}
 .host-group + .host-group{border-top:1px solid #eef0f3}
-.host-group-title{padding:8px 12px;background:#f8fafc;border-bottom:1px solid #eef0f3}
+.host-group-title{padding:8px 12px;background:#f8fafc;border-bottom:1px solid #eef0f3;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .host-group-check{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#334155;cursor:pointer}
+.group-toggle{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:#64748b;font-size:12px;cursor:pointer;padding:4px 0}
+.group-toggle:hover{color:#111827}
+.chev{display:inline-block;font-size:12px;line-height:1;transition:transform .15s ease}
+.chev.collapsed{transform:rotate(-90deg)}
 .host-group-check input,.host-opt input{width:16px;height:16px;margin:0;flex:0 0 auto}
 .host-group-count{font-weight:400}
 .host-group-items{padding:4px 8px}
