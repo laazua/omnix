@@ -2,7 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader.vue'
-import EmptyState from '../components/EmptyState.vue'
+import Drawer from '../components/Drawer.vue'
 import { confirmDialog, pushToast } from '../store/ui'
 
 type Role = { id: number; name: string; code: string }
@@ -18,11 +18,17 @@ const password = ref('')
 const selected = ref<number[]>([])
 const rolesOpen = ref(false)
 const editing = ref<UserRow | null>(null)
+const showDrawer = ref(false)
 
 function toggle(id: number) {
   const i = selected.value.indexOf(id)
   if (i >= 0) selected.value.splice(i, 1)
   else selected.value.push(id)
+}
+
+function startCreate() {
+  reset()
+  showDrawer.value = true
 }
 
 function startEdit(u: UserRow) {
@@ -32,7 +38,7 @@ function startEdit(u: UserRow) {
   selected.value = [...(u.role_ids || [])]
   rolesOpen.value = false
   error.value = ''
-  flash.value = ''
+  showDrawer.value = true
 }
 
 function reset() {
@@ -41,6 +47,7 @@ function reset() {
   password.value = ''
   selected.value = []
   rolesOpen.value = false
+  showDrawer.value = false
 }
 
 async function load() {
@@ -95,13 +102,35 @@ function selectedRoleSummary() {
 onMounted(load)
 </script>
 <template>
-  <h1>用户管理</h1>
+  <PageHeader title="用户管理">
+    <template #actions>
+      <button class="btn" @click="startCreate">新增用户</button>
+    </template>
+  </PageHeader>
   <div v-if="flash" class="flash">{{ flash }}</div>
-  <div v-if="error" class="flash error">{{ error }}</div>
+  <div v-if="error && !showDrawer" class="flash error">{{ error }}</div>
 
-  <div class="card" style="margin-bottom: 20px">
-    <h2>{{ editing ? `编辑用户 ${editing.username}` : '新建用户' }}</h2>
-    <div class="grid-form">
+  <section class="card">
+    <table>
+      <thead>
+        <tr><th>用户名</th><th>角色</th><th>操作</th></tr>
+      </thead>
+      <tbody>
+        <tr v-for="u in users" :key="u.id">
+          <td>{{ u.username }}</td>
+          <td>{{ roleNames(u) }}</td>
+          <td>
+            <button class="btn ghost" @click="startEdit(u)">编辑</button>
+            <button class="btn ghost" @click="remove(u)">删除</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <Drawer :open="showDrawer" :title="editing ? `编辑用户 ${editing.username}` : '新建用户'" @close="reset">
+    <div v-if="error" class="flash error" style="margin-bottom:12px">{{ error }}</div>
+    <div class="form-grid drawer-form">
       <label>用户名<input name="username" v-model="username" :disabled="!!editing" required /></label>
       <label>{{ editing ? '新密码（留空不变）' : '密码' }}<input name="password" v-model="password" type="password" :required="!editing" /></label>
       <div class="wide">
@@ -122,23 +151,7 @@ onMounted(load)
     </div>
     <div style="margin-top: 16px; display: flex; gap: 8px">
       <button class="btn" @click="save">{{ editing ? '保存' : '创建' }}</button>
-      <button v-if="editing" class="btn ghost" @click="reset">取消</button>
+      <button class="btn ghost" @click="reset">取消</button>
     </div>
-  </div>
-
-  <table>
-    <thead>
-      <tr><th>用户名</th><th>角色</th><th>操作</th></tr>
-    </thead>
-    <tbody>
-      <tr v-for="u in users" :key="u.id">
-        <td>{{ u.username }}</td>
-        <td>{{ roleNames(u) }}</td>
-        <td>
-          <button class="btn ghost" @click="startEdit(u)">编辑</button>
-          <button class="btn ghost" @click="remove(u)">删除</button>
-        </td>
-      </tr>
-    </tbody>
-  </table>
+  </Drawer>
 </template>
