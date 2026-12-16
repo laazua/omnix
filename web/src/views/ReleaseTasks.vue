@@ -503,7 +503,8 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
 .pb-select-wrap{position:relative}
 .pb-select-input{width:100%;box-sizing:border-box}
 .pb-suggest{z-index:30}
-.pb-suggest-item{grid-template-columns:minmax(120px,1fr) auto}
+.host-suggest-item.pb-suggest-item{grid-template-columns:minmax(120px,1fr) auto;gap:12px}
+.pb-suggest-item .muted{white-space:nowrap;text-align:right}
 .field-label{font-size:14px;color:var(--fg-soft);font-weight:500}
 .host-picker-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;min-height:32px}
 .host-picker-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
