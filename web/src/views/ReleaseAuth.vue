@@ -3,20 +3,23 @@ import { ref, onMounted } from 'vue'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
+import Drawer from '../components/Drawer.vue'
 import { confirmDialog, pushToast } from '../store/ui'
 
 const items = ref<any[]>([])
 const error = ref('')
 const flash = ref('')
 const editing = ref<any>(null)
+const showDrawer = ref(false)
 const form = ref<any>({ name:'', type:'ssh', auth_type:'password', username:'', port:22, secret:'' })
 
 async function load(){
   error.value=''
   try{ const d = await api.releaseCredentials(); items.value=d.items||[] }catch(e:any){ error.value=e.message }
 }
-function reset(){ editing.value=null; form.value={name:'',type:'ssh',auth_type:'password',username:'',port:22,secret:''} }
-function startEdit(c:any){ editing.value=c; form.value={name:c.name,type:c.type,auth_type:c.auth_type||(c.type==='ssh'?'password':''),username:c.username||'',port:c.port||22,secret:''}; error.value=''; flash.value='' }
+function reset(){ editing.value=null; showDrawer.value=false; form.value={name:'',type:'ssh',auth_type:'password',username:'',port:22,secret:''} }
+function startCreate(){ reset(); showDrawer.value=true }
+function startEdit(c:any){ editing.value=c; form.value={name:c.name,type:c.type,auth_type:c.auth_type||(c.type==='ssh'?'password':''),username:c.username||'',port:c.port||22,secret:''}; error.value=''; showDrawer.value=true }
 function secretLabel(){
   if(form.value.type==='kubernetes') return 'kubeconfig（敏感）'
   if(form.value.auth_type==='password') return '密码（敏感）'
@@ -49,39 +52,13 @@ async function remove(c:any){ const ok = await confirmDialog({title:'删除凭�
 onMounted(load)
 </script>
 <template>
-  <h1>认证管理</h1>
+  <PageHeader title="认证管理">
+    <template #actions>
+      <button class="btn" @click="startCreate">新增凭证</button>
+    </template>
+  </PageHeader>
   <div v-if="flash" class="flash">{{flash}}</div>
-  <div v-if="error" class="flash error">{{error}}</div>
-
-  <section class="card">
-    <h2>{{editing?'编辑凭证':'新增凭证'}}</h2>
-    <form class="form-grid" @submit.prevent="save">
-      <label>名称<input v-model="form.name" required></label>
-      <label>类型
-        <select v-model="form.type">
-          <option value="ssh">SSH（Ansible 主机）</option>
-          <option value="kubernetes">Kubernetes（kubeconfig）</option>
-        </select>
-      </label>
-      <label v-if="form.type==='ssh'">认证方式
-        <select v-model="form.auth_type">
-          <option value="password">密码认证</option>
-          <option value="private_key">私钥认证</option>
-          <option value="ssh_cert">SSH CA证书认证</option>
-        </select>
-      </label>
-      <label v-if="form.type==='ssh'">用户名<input v-model="form.username" :required="form.type==='ssh'"></label>
-      <label v-if="form.type==='ssh'">端口<input v-model.number="form.port" type="number" min="1" max="65535"></label>
-      <label class="wide">{{secretLabel()}}
-        <textarea v-model="form.secret" rows="5" :placeholder="secretPlaceholder()" :required="!editing"></textarea>
-      </label>
-      <div class="form-actions">
-        <button type="submit">{{editing?'保存修改':'创建'}}</button>
-        <button v-if="editing" type="button" class="btn ghost" @click="reset">取消</button>
-      </div>
-    </form>
-    <p class="muted" style="margin-top:8px">敏感信息使用 OMNIX_ENCRYPTION_KEY 加密存储，列表不回显明文。</p>
-  </section>
+  <div v-if="error && !showDrawer" class="flash error">{{error}}</div>
 
   <section class="card">
     <h2>凭证列表</h2>
@@ -104,4 +81,34 @@ onMounted(load)
       </tbody>
     </table>
   </section>
+
+  <Drawer :open="showDrawer" :title="editing ? '编辑凭证' : '新增凭证'" @close="reset">
+    <div v-if="error" class="flash error" style="margin-bottom:12px">{{error}}</div>
+    <form class="form-grid drawer-form" @submit.prevent="save">
+      <label>名称<input v-model="form.name" required></label>
+      <label>类型
+        <select v-model="form.type">
+          <option value="ssh">SSH（Ansible 主机）</option>
+          <option value="kubernetes">Kubernetes（kubeconfig）</option>
+        </select>
+      </label>
+      <label v-if="form.type==='ssh'">认证方式
+        <select v-model="form.auth_type">
+          <option value="password">密码认证</option>
+          <option value="private_key">私钥认证</option>
+          <option value="ssh_cert">SSH CA证书认证</option>
+        </select>
+      </label>
+      <label v-if="form.type==='ssh'">用户名<input v-model="form.username" :required="form.type==='ssh'"></label>
+      <label v-if="form.type==='ssh'">端口<input v-model.number="form.port" type="number" min="1" max="65535"></label>
+      <label class="wide">{{secretLabel()}}
+        <textarea v-model="form.secret" rows="5" :placeholder="secretPlaceholder()" :required="!editing"></textarea>
+      </label>
+      <p class="muted wide" style="margin:0">敏感信息使用 OMNIX_ENCRYPTION_KEY 加密存储，列表不回显明文。</p>
+      <div class="form-actions">
+        <button type="submit">{{editing?'保存修改':'创建'}}</button>
+        <button type="button" class="btn ghost" @click="reset">取消</button>
+      </div>
+    </form>
+  </Drawer>
 </template>

@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader.vue'
-import EmptyState from '../components/EmptyState.vue'
+import Drawer from '../components/Drawer.vue'
 import { confirmDialog, pushToast } from '../store/ui'
 
 type Permission = { id: number; code: string; name: string; type: string; parent_id?: number | null; sort: number }
@@ -18,6 +18,7 @@ const parentID = ref<number | null>(null)
 const sort = ref(0)
 
 const editing = ref<Permission | null>(null)
+const showDrawer = ref(false)
 
 const parentOptions = computed(() => items.value.filter((p) => !p.parent_id && p.id !== editing.value?.id))
 const nameOf = (id?: number | null) => items.value.find((p) => p.id === id)?.name || '-'
@@ -25,6 +26,11 @@ const nameOf = (id?: number | null) => items.value.find((p) => p.id === id)?.nam
 async function load() {
   const d = await api.permissions()
   items.value = d.items || []
+}
+
+function startCreate() {
+  reset()
+  showDrawer.value = true
 }
 
 function startEdit(p: Permission) {
@@ -35,7 +41,7 @@ function startEdit(p: Permission) {
   parentID.value = p.parent_id ?? null
   sort.value = p.sort
   error.value = ''
-  flash.value = ''
+  showDrawer.value = true
 }
 
 function reset() {
@@ -45,23 +51,18 @@ function reset() {
   type.value = 'page'
   parentID.value = null
   sort.value = 0
+  showDrawer.value = false
 }
 
 async function save() {
   error.value = ''
   flash.value = ''
   try {
-    const payload: any = {
-      name: name.value,
-      type: type.value,
-      parent_id: parentID.value,
-      sort: Number(sort.value) || 0,
-    }
     if (editing.value) {
-      await api.updatePermission(editing.value.id, payload)
+      await api.updatePermission(editing.value.id, { code: code.value.trim(), name: name.value, type: type.value, parent_id: parentID.value, sort: sort.value })
       flash.value = '已保存'
     } else {
-      await api.createPermission({ ...payload, code: code.value })
+      await api.createPermission({ code: code.value.trim(), name: name.value, type: type.value, parent_id: parentID.value, sort: sort.value })
       flash.value = '已创建'
     }
     reset()
@@ -72,7 +73,7 @@ async function save() {
 }
 
 async function remove(p: Permission) {
-  const ok = await confirmDialog({title:'删除权限', message:`确认删除权限「${p.name}」？已绑定该权限的角色会失去它。`, okText:'删除', tone:'danger'}); if (!ok) return
+  const ok = await confirmDialog({title:'删除权限', message:`确认删除权限「${p.name}」(${p.code})？`, okText:'删除', tone:'danger'}); if (!ok) return
   error.value = ''
   flash.value = ''
   try {
@@ -88,13 +89,38 @@ async function remove(p: Permission) {
 onMounted(load)
 </script>
 <template>
-  <h1>权限管理</h1>
+  <PageHeader title="权限管理">
+    <template #actions>
+      <button class="btn" @click="startCreate">新增权限</button>
+    </template>
+  </PageHeader>
   <div v-if="flash" class="flash">{{ flash }}</div>
-  <div v-if="error" class="flash error">{{ error }}</div>
+  <div v-if="error && !showDrawer" class="flash error">{{ error }}</div>
 
-  <div class="card" style="margin-bottom: 20px">
-    <h2>{{ editing ? '编辑权限' : '新建权限' }}</h2>
-    <div class="grid-form">
+  <section class="card">
+    <table>
+      <thead>
+        <tr><th>名称</th><th>编码</th><th>类型</th><th>父级</th><th>排序</th><th>操作</th></tr>
+      </thead>
+      <tbody>
+        <tr v-for="p in items" :key="p.id">
+          <td>{{ p.name }}</td>
+          <td><code>{{ p.code }}</code></td>
+          <td>{{ p.type === 'group' ? '分组' : '页面' }}</td>
+          <td>{{ nameOf(p.parent_id) }}</td>
+          <td>{{ p.sort }}</td>
+          <td>
+            <button class="btn ghost" @click="startEdit(p)">编辑</button>
+            <button class="btn ghost" :disabled="p.code === 'system.permissions'" @click="remove(p)">删除</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <Drawer :open="showDrawer" :title="editing ? '编辑权限' : '新建权限'" @close="reset">
+    <div v-if="error" class="flash error" style="margin-bottom:12px">{{ error }}</div>
+    <div class="form-grid drawer-form">
       <label>权限编码<input v-model="code" placeholder="如 resource.report" /></label>
       <p v-if="editing" class="muted" style="margin:-4px 0 0;color:#b45309;font-size:12px">修改权限编码会影响按 code 鉴权的功能/接口，请确认已同步代码与配置。</p>
       <label>名称<input v-model="name" required /></label>
@@ -114,26 +140,7 @@ onMounted(load)
     </div>
     <div style="margin-top: 16px; display: flex; gap: 8px">
       <button class="btn" @click="save">{{ editing ? '保存' : '创建' }}</button>
-      <button v-if="editing" class="btn ghost" @click="reset">取消</button>
+      <button class="btn ghost" @click="reset">取消</button>
     </div>
-  </div>
-
-  <table>
-    <thead>
-      <tr><th>名称</th><th>编码</th><th>类型</th><th>父级</th><th>排序</th><th>操作</th></tr>
-    </thead>
-    <tbody>
-      <tr v-for="p in items" :key="p.id">
-        <td>{{ p.name }}</td>
-        <td><code>{{ p.code }}</code></td>
-        <td>{{ p.type === 'group' ? '分组' : '页面' }}</td>
-        <td>{{ nameOf(p.parent_id) }}</td>
-        <td>{{ p.sort }}</td>
-        <td>
-          <button class="btn ghost" @click="startEdit(p)">编辑</button>
-          <button class="btn ghost" :disabled="p.code === 'system.permissions'" @click="remove(p)">删除</button>
-        </td>
-      </tr>
-    </tbody>
-  </table>
+  </Drawer>
 </template>

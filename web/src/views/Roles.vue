@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader.vue'
-import EmptyState from '../components/EmptyState.vue'
+import Drawer from '../components/Drawer.vue'
 import { confirmDialog, pushToast } from '../store/ui'
 
 type Permission = { id: number; code: string; name: string; type: string; parent_id?: number | null }
@@ -21,6 +21,7 @@ const openGroups = ref<number[]>([])
 const permsOpen = ref(false)
 
 const editing = ref<Role | null>(null)
+const showDrawer = ref(false)
 
 const rootPermissions = computed(() => permissions.value.filter((p) => !p.parent_id))
 const childrenOf = (id: number) => permissions.value.filter((p) => p.parent_id === id)
@@ -55,6 +56,11 @@ function toggle(id: number) {
   else selected.value.push(id)
 }
 
+function startCreate() {
+  reset()
+  showDrawer.value = true
+}
+
 function startEdit(role: Role) {
   editing.value = role
   name.value = role.name
@@ -64,7 +70,7 @@ function startEdit(role: Role) {
   openGroups.value = []
   permsOpen.value = false
   error.value = ''
-  flash.value = ''
+  showDrawer.value = true
 }
 
 function reset() {
@@ -75,6 +81,7 @@ function reset() {
   selected.value = []
   openGroups.value = []
   permsOpen.value = false
+  showDrawer.value = false
 }
 
 async function save() {
@@ -121,13 +128,37 @@ async function remove(role: Role) {
 onMounted(load)
 </script>
 <template>
-  <h1>角色管理</h1>
+  <PageHeader title="角色管理">
+    <template #actions>
+      <button class="btn" @click="startCreate">新增角色</button>
+    </template>
+  </PageHeader>
   <div v-if="flash" class="flash">{{ flash }}</div>
-  <div v-if="error" class="flash error">{{ error }}</div>
+  <div v-if="error && !showDrawer" class="flash error">{{ error }}</div>
 
-  <div class="card" style="margin-bottom: 20px">
-    <h2>{{ editing ? '编辑角色' : '新建角色' }}</h2>
-    <div class="grid-form">
+  <section class="card">
+    <table>
+      <thead>
+        <tr><th>名称</th><th>编码</th><th>描述</th><th>权限数</th><th>操作</th></tr>
+      </thead>
+      <tbody>
+        <tr v-for="r in roles" :key="r.id">
+          <td>{{ r.name }}</td>
+          <td><code>{{ r.code }}</code></td>
+          <td>{{ r.description }}</td>
+          <td>{{ r.permission_ids.length }}</td>
+          <td>
+            <button class="btn ghost" @click="startEdit(r)">编辑</button>
+            <button class="btn ghost" @click="remove(r)">删除</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <Drawer :open="showDrawer" :title="editing ? '编辑角色' : '新建角色'" @close="reset">
+    <div v-if="error" class="flash error" style="margin-bottom:12px">{{ error }}</div>
+    <div class="form-grid drawer-form">
       <label>角色名称<input v-model="name" required /></label>
       <label>角色编码<input v-model="code" :disabled="!!editing" placeholder="如 devops" /></label>
       <label class="wide">描述<input v-model="description" /></label>
@@ -165,25 +196,7 @@ onMounted(load)
     </div>
     <div style="margin-top: 16px; display: flex; gap: 8px">
       <button class="btn" @click="save">{{ editing ? '保存' : '创建' }}</button>
-      <button v-if="editing" class="btn ghost" @click="reset">取消</button>
+      <button class="btn ghost" @click="reset">取消</button>
     </div>
-  </div>
-
-  <table>
-    <thead>
-      <tr><th>名称</th><th>编码</th><th>描述</th><th>权限数</th><th>操作</th></tr>
-    </thead>
-    <tbody>
-      <tr v-for="r in roles" :key="r.id">
-        <td>{{ r.name }}</td>
-        <td><code>{{ r.code }}</code></td>
-        <td>{{ r.description }}</td>
-        <td>{{ r.permission_ids.length }}</td>
-        <td>
-          <button class="btn ghost" @click="startEdit(r)">编辑</button>
-          <button class="btn ghost" @click="remove(r)">删除</button>
-        </td>
-      </tr>
-    </tbody>
-  </table>
+  </Drawer>
 </template>
