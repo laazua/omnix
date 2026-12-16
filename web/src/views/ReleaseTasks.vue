@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import YAML from 'yaml'
 import { api } from '../api/client'
 import YamlEditor from '../components/YamlEditor.vue'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
+import Pager from '../components/Pager.vue'
+import { confirmDialog, pushToast } from '../store/ui'
 
 const tasks = ref<any[]>([])
 const credentials = ref<any[]>([])
@@ -20,6 +22,8 @@ const showLog = ref(false)
 const keepRuns = ref<number>(10)
 const showTaskDrawer = ref(false)
 const taskQuery = ref('')
+const page = ref(1)
+const pageSize = ref(10)
 const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_ids:[] as number[], playbook:'', playbook_content:'', playbook_mode:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' })
 const playbooks = ref<any[]>([])
 const showPlaybookEditor = ref(false)
@@ -48,6 +52,8 @@ const filteredTasks = computed(() => {
   if (!q) return tasks.value
   return tasks.value.filter((t:any) => [t.name, t.type, t.status, t.created_by, t.id].filter(v=>v!==undefined&&v!==null).join(' ').toLowerCase().includes(q))
 })
+const pagedTasks = computed(() => filteredTasks.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
+watch(taskQuery, () => { page.value = 1 })
 const selectedRun = computed(() => {
   const runs = detail.value?.runs || []
   if (!runs.length) return null
@@ -400,7 +406,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
     <table>
       <thead><tr><th>ID</th><th>名称</th><th>类型</th><th>状态</th><th>创建人</th><th>时间</th><th>操作</th></tr></thead>
       <tbody>
-        <tr v-for="t in filteredTasks" :key="t.id">
+        <tr v-for="t in pagedTasks" :key="t.id">
           <td>{{t.id}}</td>
           <td><a href="#" @click.prevent="startEdit(t.id)">{{t.name}}</a></td>
           <td>{{t.type}}</td>
@@ -418,6 +424,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
         <tr v-if="!filteredTasks.length"><td colspan="7" class="muted">{{ taskQuery.trim() ? '无匹配任务' : '暂无任务' }}</td></tr>
       </tbody>
     </table>
+    <Pager :total="filteredTasks.length" v-model:page="page" v-model:pageSize="pageSize" />
   </section>
 
   <section v-if="detail" class="card">

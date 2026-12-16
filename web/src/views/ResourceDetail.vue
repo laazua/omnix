@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { auth } from '../store/auth'
@@ -7,8 +7,13 @@ import PageHeader from '../components/PageHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
 import { confirmDialog, pushToast } from '../store/ui'
+import Pager from '../components/Pager.vue'
 const route=useRoute(); const router=useRouter()
 const r = ref<any>(null); const logs = ref<any[]>([]); const actionLogs = ref<any[]>([]); const actions = ref<any[]>([])
+const page=ref(1); const pageSize=ref(10)
+const actionPage=ref(1); const actionPageSize=ref(10)
+const pagedLogs=computed(()=>logs.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
+const pagedActionLogs=computed(()=>actionLogs.value.slice((actionPage.value-1)*actionPageSize.value, actionPage.value*actionPageSize.value))
 const flash = ref(''); const error = ref(''); const notFound = ref(false)
 async function load(){
   try {
@@ -70,7 +75,7 @@ onMounted(async()=>{ await load(); if(route.query.flash) flash.value=String(rout
   <table class="logs" v-if="logs.length">
     <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>变更</th></tr></thead>
     <tbody>
-      <tr v-for="l in logs" :key="l.id">
+      <tr v-for="l in pagedLogs" :key="l.id">
         <td>{{l.created_at}}</td><td>{{l.actor}}</td><td>{{({create:'创建',update:'修改',delete:'删除'} as any)[l.action]||l.action}}</td>
         <td><div v-for="row in (l.rows||[])" :key="row.field"><code>{{row.field}}</code>: {{row.text}}</div></td>
       </tr>
@@ -82,7 +87,7 @@ onMounted(async()=>{ await load(); if(route.query.flash) flash.value=String(rout
   <table class="logs" v-if="actionLogs.length">
     <thead><tr><th>时间</th><th>更新时间</th><th>操作人</th><th>操作</th><th>状态</th><th>目标 / 原因</th></tr></thead>
     <tbody>
-      <tr v-for="l in actionLogs" :key="l.ID||l.id">
+      <tr v-for="l in pagedActionLogs" :key="l.ID||l.id">
         <td>{{l.CreatedAt||l.created_at}}</td><td>{{l.UpdatedAt||l.updated_at}}</td><td>{{l.Actor||l.actor}}</td><td>{{l.ActionName||l.action_name}}</td><td>{{l.Status||l.status}}</td>
         <td><div v-if="l.TargetURL||l.target_url">{{l.TargetURL||l.target_url}}</div><div v-if="l.Reason||l.reason">{{l.Reason||l.reason}}</div><div v-if="(l.CallbackToken||l.callback_token) && auth.can('resource.manage')"><code>POST /action-callbacks/{{l.ID||l.id}} token={{l.CallbackToken||l.callback_token}}</code></div></td>
       </tr>

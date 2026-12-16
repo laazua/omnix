@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { api } from '../api/client'
 import { auth } from '../store/auth'
 import PageHeader from '../components/PageHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
+import Pager from '../components/Pager.vue'
 import { confirmDialog, pushToast } from '../store/ui'
 const items = ref<any[]>([])
 const providers = ref<string[]>(['aliyun','tencent','aws'])
 const error = ref(''); const flash = ref('')
 const form = ref<any>({name:'', provider:'aliyun', access_key_id:'', secret:'', endpoint:'', regions_text:'cn-hangzhou', enabled:true})
 const editing = ref<any>(null)
+const page = ref(1)
+const pageSize = ref(10)
+const pagedItems = computed(() => items.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 
 async function load(){
   const d = await api.cloudAccounts(); items.value=d.items||[]; providers.value=d.providers||providers.value
@@ -52,7 +56,7 @@ onMounted(load)
     <table v-if="items.length">
       <thead><tr><th>名称</th><th>Provider</th><th>AK</th><th>区域</th><th>Endpoint</th><th>状态</th><th></th></tr></thead>
       <tbody>
-        <tr v-for="a in items" :key="a.id">
+        <tr v-for="a in pagedItems" :key="a.id">
           <td>{{a.name}}</td><td>{{a.provider}}</td><td>{{a.secret_masked || a.access_key_id}}</td>
           <td>{{(a.regions||[]).join(', ')}}</td>
           <td>{{a.endpoint || '—'}}</td>
@@ -64,6 +68,7 @@ onMounted(load)
         </tr>
       </tbody>
     </table>
+    <Pager v-if="items.length" :total="items.length" v-model:page="page" v-model:pageSize="pageSize" />
     <EmptyState v-else title="暂无云账号" desc="新增一个云账号后即可同步资源。" />
   </template>
 </template>

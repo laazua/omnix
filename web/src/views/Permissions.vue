@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
+import Pager from '../components/Pager.vue'
 import { confirmDialog, pushToast } from '../store/ui'
 
 type Permission = { id: number; code: string; name: string; type: string; parent_id?: number | null; sort: number }
@@ -19,6 +20,9 @@ const sort = ref(0)
 
 const editing = ref<Permission | null>(null)
 const showDrawer = ref(false)
+const page = ref(1)
+const pageSize = ref(10)
+const pagedItems = computed(() => items.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 
 const parentOptions = computed(() => items.value.filter((p) => !p.parent_id && p.id !== editing.value?.id))
 const nameOf = (id?: number | null) => items.value.find((p) => p.id === id)?.name || '-'
@@ -103,7 +107,7 @@ onMounted(load)
         <tr><th>名称</th><th>编码</th><th>类型</th><th>父级</th><th>排序</th><th>操作</th></tr>
       </thead>
       <tbody>
-        <tr v-for="p in items" :key="p.id">
+        <tr v-for="p in pagedItems" :key="p.id">
           <td>{{ p.name }}</td>
           <td><code>{{ p.code }}</code></td>
           <td>{{ p.type === 'group' ? '分组' : '页面' }}</td>
@@ -116,6 +120,7 @@ onMounted(load)
         </tr>
       </tbody>
     </table>
+    <Pager :total="items.length" v-model:page="page" v-model:pageSize="pageSize" />
   </section>
 
   <Drawer :open="showDrawer" :title="editing ? '编辑权限' : '新建权限'" @close="reset">

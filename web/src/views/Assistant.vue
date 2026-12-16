@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { api } from '../api/client'
 import { auth } from '../store/auth'
 import PageHeader from '../components/PageHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
+import Pager from '../components/Pager.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
 import { confirmDialog, pushToast } from '../store/ui'
 
@@ -14,6 +15,9 @@ const canRun = () => auth.user?.permissions?.includes('assistant.run') || auth.u
 const model = ref<any>({ base_url: '', model: '', has_api_key: false })
 const modelKey = ref('')
 const connections = ref<any[]>([])
+const page = ref(1)
+const pageSize = ref(10)
+const pagedConnections = computed(() => connections.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 const err = ref('')
 const msg = ref('')
 const loading = ref(false)
@@ -119,7 +123,7 @@ onMounted(load)
       <table v-if="connections.length" style="margin-top:12px">
         <thead><tr><th>名称</th><th>类型</th><th>目标</th><th>凭据</th><th></th></tr></thead>
         <tbody>
-          <tr v-for="c in connections" :key="c.id">
+          <tr v-for="c in pagedConnections" :key="c.id">
             <td>{{ c.name }}</td>
             <td>{{ c.type }}</td>
             <td>{{ c.type==='ssh' ? `${c.host}:${c.port} (${c.username})` : (c.kube_context || 'default') }}</td>
@@ -128,6 +132,7 @@ onMounted(load)
           </tr>
         </tbody>
       </table>
+      <Pager v-if="connections.length" :total="connections.length" v-model:page="page" v-model:pageSize="pageSize" />
       <EmptyState v-else title="暂无诊断连接" desc="先创建 SSH 或 K8s 连接，再发起诊断。" />
     </section>
 
