@@ -1,6 +1,7 @@
 package releaseexec
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -91,5 +92,42 @@ func TestLoadAnsibleTargetsMissingIP(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "没有可用 IP") || !strings.Contains(err.Error(), "host-a") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestResolveAnsiblePlaybookInline(t *testing.T) {
+	dir := t.TempDir()
+	p, err := resolveAnsiblePlaybook(map[string]any{"playbook_mode": "inline", "playbook_content": "- hosts: all\n  tasks: []\n"}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p != dir+"/playbook.yml" {
+		t.Fatalf("path=%s", p)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "- hosts: all") || !strings.Contains(string(b), "tasks: []") {
+		t.Fatalf("content=%q", string(b))
+	}
+}
+
+func TestResolveAnsiblePlaybookPath(t *testing.T) {
+	dir := t.TempDir()
+	p, err := resolveAnsiblePlaybook(map[string]any{"playbook_mode": "path", "playbook": "/srv/deploy.yml"}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p != "/srv/deploy.yml" {
+		t.Fatalf("path=%s", p)
+	}
+}
+
+func TestResolveAnsiblePlaybookInlineEmpty(t *testing.T) {
+	dir := t.TempDir()
+	_, err := resolveAnsiblePlaybook(map[string]any{"playbook_mode": "inline", "playbook_content": ""}, dir)
+	if err == nil {
+		t.Fatal("expected error")
 	}
 }

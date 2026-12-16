@@ -79,3 +79,59 @@ func TestCreateAnsibleTaskRequiresResourceIDs(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestCreateReleaseTaskInlinePlaybook(t *testing.T) {
+	setupReleaseTaskTestDB(t)
+	id, err := CreateReleaseTask("deploy", "ansible_host", 1, 0, []int64{1}, map[string]any{
+		"playbook_mode":    "inline",
+		"playbook_content": "- hosts: all\n  tasks: []\n",
+		"extra_vars":       "{}",
+	}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := GetReleaseTask(id)
+	if err != nil || got == nil {
+		t.Fatalf("get err=%v", err)
+	}
+	if got.Config == "" {
+		t.Fatal("empty config")
+	}
+}
+
+func TestCreateReleaseTaskInlinePlaybookInvalidYAML(t *testing.T) {
+	setupReleaseTaskTestDB(t)
+	_, err := CreateReleaseTask("deploy", "ansible_host", 1, 0, []int64{1}, map[string]any{
+		"playbook_mode":    "inline",
+		"playbook_content": ":\n  - bad",
+	}, "admin")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestCreateReleaseTaskInlinePlaybookTooLarge(t *testing.T) {
+	setupReleaseTaskTestDB(t)
+	big := make([]byte, 256*1024+1)
+	for i := range big {
+		big[i] = 'a'
+	}
+	_, err := CreateReleaseTask("deploy", "ansible_host", 1, 0, []int64{1}, map[string]any{
+		"playbook_mode":    "inline",
+		"playbook_content": string(big),
+	}, "admin")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestCreateReleaseTaskPathModeRequiresPlaybook(t *testing.T) {
+	setupReleaseTaskTestDB(t)
+	_, err := CreateReleaseTask("deploy", "ansible_host", 1, 0, []int64{1}, map[string]any{
+		"playbook_mode": "path",
+		"playbook":      "",
+	}, "admin")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}

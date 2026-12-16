@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed } from 'vue'
+import YAML from 'yaml'
 import { api } from '../api/client'
+import YamlEditor from '../components/YamlEditor.vue'
 
 const tasks = ref<any[]>([])
 const credentials = ref<any[]>([])
 const resources = ref<any[]>([])
 const error = ref('')
 const flash = ref('')
+const yamlMsg = ref('')
+const yamlErr = ref(false)
 const detail = ref<any>(null)
 const selectedRunId = ref<number>(0)
 const editing = ref<any>(null)
 const showLog = ref(false)
 const keepRuns = ref<number>(10)
-const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_ids:[] as number[], playbook:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' })
+const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_ids:[] as number[], playbook_mode:'path', playbook:'', playbook_content:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' })
 let timer: any = null
 
 const hasRunning = computed(() => tasks.value.some((t:any)=>t.status==='running') || detail.value?.status==='running')
@@ -36,13 +40,40 @@ async function saveSettings(){
   error.value=''; flash.value=''
   try{ const d = await api.updateReleaseSettings({keep_runs: Number(keepRuns.value)}); keepRuns.value=d.keep_runs; flash.value=`已保存：保留最近 ${d.keep_runs} 次日志` }catch(e:any){ error.value=e.message }
 }
+
+function formatPlaybookYaml(){
+  yamlErr.value=false; yamlMsg.value=''
+  try{
+    const obj = YAML.parse(form.value.playbook_content || '')
+    form.value.playbook_content = YAML.stringify(obj ?? '')
+    yamlMsg.value = '已格式化'
+  }catch(e:any){ yamlErr.value=true; yamlMsg.value = 'YAML 格式错误：' + (e?.message || String(e)) }
+}
+function validatePlaybookYaml(){
+  yamlErr.value=false; yamlMsg.value=''
+  try{
+    YAML.parse(form.value.playbook_content || '')
+    yamlMsg.value = 'YAML 校验通过'
+  }catch(e:any){ yamlErr.value=true; yamlMsg.value = 'YAML 格式错误：' + (e?.message || String(e)) }
+}
 function buildConfig(){
-  if(form.value.type==='ansible_host') return { playbook: form.value.playbook, ansible_bin: form.value.ansible_bin || 'ansible-playbook', pythonpath: form.value.pythonpath || '', extra_vars: form.value.extra_vars }
+  if(form.value.type==='ansible_host') {
+    const mode = form.value.playbook_mode === 'inline' ? 'inline' : 'path'
+    const cfg:any = { playbook_mode: mode, ansible_bin: form.value.ansible_bin || 'ansible-playbook', pythonpath: form.value.pythonpath || '', extra_vars: form.value.extra_vars }
+    if (mode === 'inline') {
+      cfg.playbook_content = form.value.playbook_content || ''
+      cfg.playbook = form.value.playbook || ''
+    } else {
+      cfg.playbook = form.value.playbook || ''
+    }
+    return cfg
+  }
   return { namespace: form.value.namespace, deployment: form.value.deployment, container: form.value.container, image: form.value.image, tag: form.value.tag, kubectl_bin: form.value.kubectl_bin || 'kubectl' }
 }
 function resetForm(){
   editing.value=null
-  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_ids:[], playbook:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' }
+  yamlMsg.value=''; yamlErr.value=false
+  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_ids:[], playbook_mode:'path', playbook:'', playbook_content:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' }
 }
 async function saveTask(){
   error.value=''; flash.value=''
@@ -61,16 +92,18 @@ async function saveTask(){
   }catch(e:any){ error.value=e.message }
 }
 async function startEdit(id:number){
-  error.value=''; flash.value=''
+  error.value=''; flash.value=''; yamlMsg.value=''; yamlErr.value=false
   try{
     const t = await api.releaseTask(id)
     editing.value = t
     let cfg:any = {}
     try{ cfg = JSON.parse(t.config || '{}') }catch{ cfg = {} }
     const ids = Array.isArray(t.resource_ids) && t.resource_ids.length ? t.resource_ids : (t.resource_id ? [t.resource_id] : [])
+    const mode = cfg.playbook_mode === 'inline' ? 'inline' : (cfg.playbook_content ? 'inline' : 'path')
     form.value = {
       name: t.name || '', type: t.type || 'ansible_host', credential_id: t.credential_id || 0, resource_ids: ids,
-      playbook: cfg.playbook || '', ansible_bin: cfg.ansible_bin || 'ansible-playbook', pythonpath: cfg.pythonpath || '', extra_vars: cfg.extra_vars || '{}',
+      playbook_mode: mode, playbook: cfg.playbook || '', playbook_content: cfg.playbook_content || '',
+      ansible_bin: cfg.ansible_bin || 'ansible-playbook', pythonpath: cfg.pythonpath || '', extra_vars: cfg.extra_vars || '{}',
       namespace: cfg.namespace || 'default', deployment: cfg.deployment || '', container: cfg.container || '', image: cfg.image || '', tag: cfg.tag || '', kubectl_bin: cfg.kubectl_bin || 'kubectl'
     }
     window.scrollTo({top:0, behavior:'smooth'})
@@ -226,7 +259,29 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
           </div>
         </div>
       </div>
-      <label v-if="form.type==='ansible_host'" class="wide">Playbook 路径<input v-model="form.playbook" placeholder="/srv/playbooks/deploy.yml" required></label>
+      <div v-if="form.type==='ansible_host'" class="wide">
+        <div class="playbook-head">
+          <span class="field-label">Playbook 配置</span>
+          <div class="playbook-modes">
+            <label class="mode-opt"><input type="radio" value="path" v-model="form.playbook_mode"> 服务器路径</label>
+            <label class="mode-opt"><input type="radio" value="inline" v-model="form.playbook_mode"> 在线编辑 YAML</label>
+          </div>
+        </div>
+        <label v-if="form.playbook_mode!=='inline'" class="field-block">Playbook 路径
+          <input v-model="form.playbook" placeholder="/srv/playbooks/deploy.yml" :required="form.playbook_mode!=='inline'">
+        </label>
+        <div v-else class="field-block">
+          <div class="yaml-toolbar">
+            <span class="muted">单文件 YAML（执行时写入临时 playbook.yml）</span>
+            <div class="host-picker-actions">
+              <button type="button" class="btn ghost btn-xs" @click="formatPlaybookYaml">格式化</button>
+              <button type="button" class="btn ghost btn-xs" @click="validatePlaybookYaml">校验</button>
+            </div>
+          </div>
+          <YamlEditor v-model="form.playbook_content" />
+          <div v-if="yamlMsg" class="yaml-msg" :class="{error:yamlErr}">{{yamlMsg}}</div>
+        </div>
+      </div>
       <label v-if="form.type==='ansible_host'" class="wide">Ansible 执行路径<input v-model="form.ansible_bin" placeholder="ansible-playbook 或 /usr/bin/ansible-playbook"></label>
       <label v-if="form.type==='ansible_host'" class="wide">PYTHONPATH（可选）<input v-model="form.pythonpath" placeholder="/home/zhangsan/ansible/lib/python3.x/site-packages"></label>
       <label v-if="form.type==='ansible_host'" class="wide">extra_vars (JSON)<textarea v-model="form.extra_vars" rows="3" placeholder='{"version":"v1.0.0"}'></textarea></label>
@@ -338,9 +393,17 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
 .form-grid .wide{grid-column:1 / -1}
 .form-grid > label,.form-grid > .wide{margin:0}
 .form-grid label{min-width:0}
-.form-grid input,.form-grid select,.form-grid textarea{width:100%;box-sizing:border-box}
+.form-grid input:not([type="checkbox"]):not([type="radio"]),.form-grid select,.form-grid textarea{width:100%;box-sizing:border-box}
 .form-grid textarea{min-height:96px;resize:vertical;line-height:1.5}
 .form-actions{grid-column:1 / -1;display:flex;align-items:center;gap:10px;padding-top:4px}
+.playbook-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;flex-wrap:wrap}
+.playbook-modes{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.mode-opt{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--fg-soft);margin:0;cursor:pointer}
+.mode-opt input{width:auto;margin:0}
+.field-block{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--fg-soft);font-weight:500}
+.yaml-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.yaml-msg{margin-top:8px;font-size:12px;color:#059669}
+.yaml-msg.error{color:#dc2626}
 .field-label{font-size:14px;color:var(--fg-soft);font-weight:500}
 .host-picker-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;min-height:32px}
 .host-picker-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
