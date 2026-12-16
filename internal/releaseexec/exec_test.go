@@ -131,3 +131,31 @@ func TestResolveAnsiblePlaybookInlineEmpty(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestResolveAnsiblePlaybookFileMode(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OMNIX_PLAYBOOK_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "deploy.yml"), []byte("- hosts: all\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := resolveAnsiblePlaybook(map[string]any{"playbook_mode": "file", "playbook": "deploy.yml"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p != filepath.Join(dir, "deploy.yml") && p != filepath.Clean(filepath.Join(dir, "deploy.yml")) {
+		// compare abs
+		abs, _ := filepath.Abs(filepath.Join(dir, "deploy.yml"))
+		if p != abs {
+			t.Fatalf("path=%s", p)
+		}
+	}
+}
+
+func TestResolveAnsiblePlaybookFileModeMissing(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OMNIX_PLAYBOOK_DIR", dir)
+	_, err := resolveAnsiblePlaybook(map[string]any{"playbook_mode": "file", "playbook": "missing.yml"}, t.TempDir())
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}

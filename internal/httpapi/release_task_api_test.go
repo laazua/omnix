@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"omnix/internal/store"
@@ -160,5 +161,48 @@ func TestReleaseTaskInlinePlaybookValidation(t *testing.T) {
 	})
 	if resp.StatusCode == 200 || resp.StatusCode == 201 {
 		t.Fatalf("expected validation error, got %d body=%s", resp.StatusCode, body)
+	}
+}
+
+func TestReleasePlaybookFileAPI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OMNIX_PLAYBOOK_DIR", dir)
+	env := newTestEnv(t)
+	env.mustLogin("admin", "adminpw")
+
+	resp, body := env.putJSON("/api/release/playbooks/deploy.yml", map[string]any{
+		"content": "- hosts: all\n  tasks: []\n",
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("save status=%d body=%s", resp.StatusCode, body)
+	}
+
+	resp, body = env.doJSON("GET", "/api/release/playbooks", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("list status=%d body=%s", resp.StatusCode, body)
+	}
+	var list struct {
+		Items []struct {
+			Name string `json:"name"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Items[0].Name != "deploy.yml" {
+		t.Fatalf("list=%s", body)
+	}
+
+	resp, body = env.doJSON("GET", "/api/release/playbooks/deploy.yml", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("get status=%d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "hosts: all") {
+		t.Fatalf("body=%s", body)
+	}
+
+	resp, body = env.putJSON("/api/release/playbooks/../bad.yml", map[string]any{"content": "x"})
+	if resp.StatusCode == 200 {
+		t.Fatalf("expected bad status, body=%s", body)
 	}
 }

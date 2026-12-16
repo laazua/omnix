@@ -312,6 +312,10 @@ func loadAnsibleTargets(task domain.ReleaseTask, cfg map[string]any) ([]ansibleT
 	return targets, nil
 }
 
+func isPlaybookFileName(name string) bool {
+	return ValidatePlaybookName(name) == nil
+}
+
 func resolveAnsiblePlaybook(cfg map[string]any, dir string) (string, error) {
 	mode := strings.TrimSpace(str(cfg, "playbook_mode"))
 	content := str(cfg, "playbook_content")
@@ -319,6 +323,8 @@ func resolveAnsiblePlaybook(cfg map[string]any, dir string) (string, error) {
 	if mode == "" {
 		if strings.TrimSpace(content) != "" {
 			mode = "inline"
+		} else if isPlaybookFileName(playbook) {
+			mode = "file"
 		} else {
 			mode = "path"
 		}
@@ -336,7 +342,32 @@ func resolveAnsiblePlaybook(cfg map[string]any, dir string) (string, error) {
 			return "", err
 		}
 		return p, nil
+	case "file":
+		p, err := ResolvePlaybookPath(playbook)
+		if err != nil {
+			return "", err
+		}
+		if _, err := os.Stat(p); err != nil {
+			if os.IsNotExist(err) {
+				return "", fmt.Errorf("playbook 文件不存在: %s", filepath.Base(playbook))
+			}
+			return "", err
+		}
+		return p, nil
 	case "path":
+		if isPlaybookFileName(playbook) {
+			p, err := ResolvePlaybookPath(playbook)
+			if err != nil {
+				return "", err
+			}
+			if _, err := os.Stat(p); err != nil {
+				if os.IsNotExist(err) {
+					return "", fmt.Errorf("playbook 文件不存在: %s", filepath.Base(playbook))
+				}
+				return "", err
+			}
+			return p, nil
+		}
 		if playbook == "" || !safeName.MatchString(playbook) {
 			return "", fmt.Errorf("playbook 路径无效")
 		}

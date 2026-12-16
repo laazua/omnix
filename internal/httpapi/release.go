@@ -5,6 +5,7 @@ import (
 	"omnix/internal/domain"
 	"omnix/internal/releaseexec"
 	"omnix/internal/store"
+	"os"
 	"strings"
 )
 
@@ -267,4 +268,52 @@ func writeStoreErr(w http.ResponseWriter, err error) {
 		return
 	}
 	writeAPIError(w, http.StatusBadRequest, err.Error())
+}
+
+func (a *App) apiReleasePlaybooks(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.tasks") == nil {
+		return
+	}
+	items, err := releaseexec.ListPlaybooks()
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *App) apiReleasePlaybookGet(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.tasks") == nil {
+		return
+	}
+	name := r.PathValue("name")
+	content, err := releaseexec.ReadPlaybook(name)
+	if err != nil {
+		if os.IsNotExist(err) {
+			writeAPIError(w, http.StatusNotFound, "playbook 不存在")
+			return
+		}
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"name": name, "content": content})
+}
+
+func (a *App) apiReleasePlaybookSave(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.tasks") == nil {
+		return
+	}
+	name := r.PathValue("name")
+	var in struct {
+		Content string `json:"content"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if err := releaseexec.SavePlaybook(name, in.Content); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name})
 }
