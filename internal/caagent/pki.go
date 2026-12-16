@@ -20,6 +20,7 @@ type PKICertOptions struct {
 	DNSNames   []string
 	IPs        []net.IP
 	Days       int
+	Server     bool
 }
 
 func InitRootCA(certPath, keyPath string, opts PKICertOptions) error {
@@ -98,12 +99,16 @@ func IssueClientCert(caCertPath, caKeyPath, certPath, keyPath string, opts PKICe
 	if err != nil {
 		return err
 	}
+	usage := []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
+	if opts.Server {
+		usage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
+	}
 	tmpl := &x509.Certificate{
 		SerialNumber: randomSerialBig(),
 		Subject:      pkix.Name{CommonName: opts.CommonName},
 		NotBefore:    time.Now().UTC().Add(-5 * time.Minute),
 		NotAfter:     time.Now().UTC().Add(time.Duration(opts.Days) * 24 * time.Hour),
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		ExtKeyUsage:  usage,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		DNSNames:     opts.DNSNames,
 		IPAddresses:  opts.IPs,

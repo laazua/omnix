@@ -1,6 +1,9 @@
 package app
 
 import (
+	"crypto/tls"
+	"crypto/x509"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -55,7 +58,39 @@ func Run() error {
 	}
 	notify.StartScheduler()
 	srv := newHTTPServer(addr, httpapi.NewApp(actions, syncer))
+	if err := configureServerTLS(srv); err != nil {
+		return err
+	}
+	certFile := os.Getenv("OMNIX_TLS_CERT_FILE")
+	keyFile := os.Getenv("OMNIX_TLS_KEY_FILE")
+	if certFile != "" || keyFile != "" {
+		if certFile == "" || keyFile == "" {
+			return fmt.Errorf("OMNIX_TLS_CERT_FILE 与 OMNIX_TLS_KEY_FILE 必须同时配置")
+		}
+		return srv.ListenAndServeTLS(certFile, keyFile)
+	}
 	return srv.ListenAndServe()
+}
+
+func configureServerTLS(srv *http.Server) error {
+	caFile := os.Getenv("OMNIX_CA_CLIENT_CA_FILE")
+	if caFile == "" {
+		return nil
+	}
+	b, err := os.ReadFile(caFile)
+	if err != nil {
+		return fmt.Errorf("read OMNIX_CA_CLIENT_CA_FILE: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(b) {
+		return fmt.Errorf("invalid OMNIX_CA_CLIENT_CA_FILE")
+	}
+	if srv.TLSConfig == nil {
+		srv.TLSConfig = &tls.Config{}
+	}
+	srv.TLSConfig.ClientCAs = pool
+	srv.TLSConfig.ClientAuth = tls.VerifyClientCertIfGiven
+	return nil
 }
 
 func newHTTPServer(addr string, handler http.Handler) *http.Server {

@@ -70,6 +70,27 @@ func main() {
 			fatal(err)
 		}
 		fmt.Println("client cert generated")
+	case "issue-server":
+		fs := flag.NewFlagSet("issue-server", flag.ExitOnError)
+		caCert := fs.String("ca-cert", "intermediate-ca.crt", "issuer cert")
+		caKey := fs.String("ca-key", "intermediate-ca.key", "issuer key")
+		cert := fs.String("cert", "server.crt", "output cert")
+		key := fs.String("key", "server.key", "output key")
+		cn := fs.String("cn", "", "common name (required)")
+		days := fs.Int("days", 365, "validity days")
+		dns := fs.String("dns", "", "comma-separated DNS names")
+		ips := fs.String("ips", "", "comma-separated IPs")
+		_ = fs.Parse(os.Args[2:])
+		opts := caagent.PKICertOptions{CommonName: *cn, Days: *days, DNSNames: caagent.ParseCSV(*dns), Server: true}
+		for _, s := range caagent.ParseCSV(*ips) {
+			if ip := net.ParseIP(s); ip != nil {
+				opts.IPs = append(opts.IPs, ip)
+			}
+		}
+		if err := caagent.IssueClientCert(*caCert, *caKey, *cert, *key, opts); err != nil {
+			fatal(err)
+		}
+		fmt.Println("server cert generated")
 	case "verify":
 		fs := flag.NewFlagSet("verify", flag.ExitOnError)
 		caCert := fs.String("ca-cert", "root-ca.crt", "ca cert")
