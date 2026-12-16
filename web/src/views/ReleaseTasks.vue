@@ -123,11 +123,12 @@ function resourceTags(r:any): string[] {
 const activeTag = ref<string>('全部')
 const showHostPicker = ref(false)
 const hostQuery = ref('')
+const selectableResources = computed(() => resources.value.filter((r:any) => r.status !== '已回收'))
 const hostSuggestions = computed(() => {
   const q = hostQuery.value.trim().toLowerCase()
   if (!q) return []
   const selected = new Set((form.value.resource_ids||[]).map((n:any)=>Number(n)))
-  return resources.value.filter((r:any) => {
+  return selectableResources.value.filter((r:any) => {
     const hay = [r.name, r.ip, r.private_ip, r.public_ip, r.env, ...(resourceTags(r))].filter(Boolean).join(' ').toLowerCase()
     return hay.includes(q)
   }).slice(0, 8).map((r:any) => ({...r, _selected: selected.has(Number(r.id))}))
@@ -151,7 +152,7 @@ function pickFirstSuggestion(){
 }
 const groupedResources = computed(() => {
   const groups = new Map<string, any[]>()
-  for (const r of resources.value) {
+  for (const r of selectableResources.value) {
     const tags = resourceTags(r)
     const key = tags[0] || '未分组'
     if (!groups.has(key)) groups.set(key, [])
@@ -160,7 +161,7 @@ const groupedResources = computed(() => {
   return Array.from(groups.entries()).map(([tag, items]) => ({ tag, items }))
 })
 const visibleItems = computed(() => {
-  if (activeTag.value === '全部') return resources.value
+  if (activeTag.value === '全部') return selectableResources.value
   const g = groupedResources.value.find((x:any)=>x.tag===activeTag.value)
   return g ? g.items : []
 })
@@ -198,7 +199,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
       </label>
       <div v-if="form.type==='ansible_host'" class="wide">
         <div class="host-picker-head">
-          <label>目标主机（已选 {{(form.resource_ids||[]).length}} / {{resources.length}}）</label>
+          <label>目标主机（已选 {{(form.resource_ids||[]).length}} / {{selectableResources.length}}）</label>
           <div class="host-picker-actions">
             <button type="button" class="btn ghost btn-xs" @click="showHostPicker=true">选择主机</button>
             <button type="button" class="btn ghost btn-xs" @click="form.resource_ids=[]">清空</button>
@@ -296,12 +297,12 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
       <div class="host-picker-modal-head">
         <div>
           <h3>选择目标主机</h3>
-          <div class="muted">已选 {{(form.resource_ids||[]).length}} / {{resources.length}} 台</div>
+          <div class="muted">已选 {{(form.resource_ids||[]).length}} / {{selectableResources.length}} 台</div>
         </div>
         <button type="button" class="btn ghost" @click="showHostPicker=false">完成</button>
       </div>
       <div class="tag-tabs">
-        <button type="button" class="tag-tab" :class="{active:activeTag==='全部'}" @click="activeTag='全部'">全部 <span class="tag-tab-count">{{resources.length}}</span></button>
+        <button type="button" class="tag-tab" :class="{active:activeTag==='全部'}" @click="activeTag='全部'">全部 <span class="tag-tab-count">{{selectableResources.length}}</span></button>
         <button v-for="g in groupedResources" :key="g.tag" type="button" class="tag-tab" :class="{active:activeTag===g.tag}" @click="activeTag=g.tag">
           {{g.tag}} <span class="tag-tab-count">{{selectedInGroup(g.items)}}/{{g.items.length}}</span>
         </button>
