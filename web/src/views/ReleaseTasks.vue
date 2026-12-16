@@ -117,6 +117,25 @@ function detailHostLabels(d:any){
   const ids = Array.isArray(d?.resource_ids) && d.resource_ids.length ? d.resource_ids : (d?.resource_id ? [d.resource_id] : [])
   return ids.map((id:any)=>hostLabel(Number(id)))
 }
+function resourceTags(r:any): string[] {
+  try { const v = JSON.parse(r.tags || '[]'); return Array.isArray(v) ? v.filter(Boolean).map(String) : [] } catch { return [] }
+}
+const groupedResources = computed(() => {
+  const groups = new Map<string, any[]>()
+  for (const r of resources.value) {
+    const tags = resourceTags(r)
+    const key = tags[0] || '未分组'
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(r)
+  }
+  return Array.from(groups.entries()).map(([tag, items]) => ({ tag, items }))
+})
+function groupAllSelected(items:any[]){ return items.length>0 && items.every((r:any) => (form.value.resource_ids||[]).map(Number).includes(Number(r.id))) }
+function toggleGroup(items:any[], checked:boolean){
+  const ids = new Set<number>((form.value.resource_ids||[]).map((n:any)=>Number(n)))
+  for(const r of items){ const id=Number(r.id); if(checked) ids.add(id); else ids.delete(id) }
+  form.value.resource_ids = Array.from(ids)
+}
 onMounted(async ()=>{ await load(); timer = setInterval(poll, 2000) })
 onUnmounted(()=>{ if(timer) clearInterval(timer) })
 </script>
@@ -142,13 +161,32 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
         </select>
       </label>
       <div v-if="form.type==='ansible_host'" class="wide">
-        <label>目标主机（已选 {{(form.resource_ids||[]).length}} 台）</label>
+        <div class="host-picker-head">
+          <label>目标主机（已选 {{(form.resource_ids||[]).length}} / {{resources.length}} 台）</label>
+          <div class="host-picker-actions">
+            <button type="button" class="btn ghost btn-xs" @click="form.resource_ids = resources.map((r:any)=>Number(r.id))">全选</button>
+            <button type="button" class="btn ghost btn-xs" @click="form.resource_ids = []">清空</button>
+          </div>
+        </div>
         <div class="host-picker">
-          <label v-for="r in resources" :key="r.id" class="host-opt">
-            <input type="checkbox" :value="Number(r.id)" v-model="form.resource_ids">
-            <span>{{r.name}} <span class="muted">{{r.ip || r.private_ip || r.public_ip || '-'}}</span></span>
-          </label>
-          <div v-if="!resources.length" class="muted">暂无可选主机</div>
+          <div v-for="g in groupedResources" :key="g.tag" class="host-group">
+            <div class="host-group-title">
+              <label class="host-group-check">
+                <input type="checkbox" :checked="groupAllSelected(g.items)" @change="toggleGroup(g.items, ($event.target as HTMLInputElement).checked)">
+                <span class="host-group-name">{{g.tag}}</span>
+                <span class="muted host-group-count">{{g.items.length}} 台</span>
+              </label>
+            </div>
+            <div class="host-group-items">
+              <label v-for="r in g.items" :key="r.id" class="host-opt">
+                <input type="checkbox" :value="Number(r.id)" v-model="form.resource_ids">
+                <span class="host-name">{{r.name}}</span>
+                <span class="host-ip muted">{{r.ip || r.private_ip || r.public_ip || '-'}}</span>
+                <span class="host-env muted">{{r.env || ''}}</span>
+              </label>
+            </div>
+          </div>
+          <div v-if="!resources.length" class="muted" style="padding:8px 0">暂无可选主机</div>
         </div>
       </div>
       <label v-if="form.type==='ansible_host'" class="wide">Playbook 路径<input v-model="form.playbook" placeholder="/srv/playbooks/deploy.yml" required></label>
@@ -219,7 +257,22 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
 </template>
 
 <style scoped>
-.host-picker{max-height:220px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;background:#fff}
-.host-opt{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:14px}
-.host-opt input{width:16px;height:16px}
+.host-picker-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.host-picker-actions{display:flex;gap:8px}
+.btn-xs{padding:2px 10px;font-size:12px;line-height:1.6}
+.host-picker{max-height:320px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;background:#fff}
+.host-group + .host-group{border-top:1px solid #eef0f3}
+.host-group-title{padding:8px 12px;background:#f8fafc;border-bottom:1px solid #eef0f3}
+.host-group-check{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#334155;cursor:pointer}
+.host-group-check input,.host-opt input{width:16px;height:16px;margin:0;flex:0 0 auto}
+.host-group-count{font-weight:400}
+.host-group-items{padding:4px 8px}
+.host-opt{display:grid;grid-template-columns:18px minmax(120px,1.2fr) minmax(120px,1fr) minmax(60px,.5fr);align-items:center;gap:10px;padding:7px 6px;font-size:14px;border-radius:6px;cursor:pointer}
+.host-opt:hover{background:#f8fafc}
+.host-name{color:#111827;word-break:break-word}
+.host-ip,.host-env{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width: 900px){
+  .host-opt{grid-template-columns:18px 1fr;}
+  .host-ip,.host-env{grid-column:2}
+}
 </style>
