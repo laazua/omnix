@@ -80,6 +80,8 @@ func NewApp(actions []Action, syncer *cloud.Syncer) http.Handler {
 	mux.HandleFunc("GET /api/release/tasks/{id}", app.apiReleaseTaskDetail)
 	mux.HandleFunc("PUT /api/release/tasks/{id}", app.apiReleaseTaskUpdate)
 	mux.HandleFunc("POST /api/release/tasks/{id}/run", app.apiReleaseTaskRun)
+	mux.HandleFunc("POST /api/internal/ca-sign/pull", app.apiCASignPull)
+	mux.HandleFunc("POST /api/internal/ca-sign/result", app.apiCASignResult)
 	mux.HandleFunc("GET /api/diagnosis/connections", app.apiDiagnosisConnections)
 	mux.HandleFunc("POST /api/diagnosis/connections", app.apiDiagnosisConnectionCreate)
 	mux.HandleFunc("GET /api/diagnosis/connections/{id}", app.apiDiagnosisConnectionDetail)

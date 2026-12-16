@@ -15,7 +15,8 @@ const showDrawer = ref(false)
 const q = ref('')
 const page = ref(1)
 const pageSize = ref(10)
-const form = ref<any>({ name:'', type:'ssh', auth_type:'password', username:'', port:22, secret:'' })
+const emptyMeta = () => ({ ca_mode:'user', principals_text:'', ttl_seconds:600, ca_profile:'' })
+const form = ref<any>({ name:'', type:'ssh', auth_type:'password', username:'', port:22, secret:'', meta: emptyMeta() })
 const filteredItems = computed(() => {
   const kw = q.value.trim().toLowerCase()
   if (!kw) return items.value
@@ -24,13 +25,25 @@ const filteredItems = computed(() => {
 const pagedItems = computed(() => filteredItems.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 watch(q, () => { page.value = 1 })
 
+function parseMeta(metaJSON: string) {
+  const m = emptyMeta()
+  try {
+    const obj = JSON.parse(metaJSON || '{}')
+    if (obj?.ca_mode) m.ca_mode = obj.ca_mode
+    if (Array.isArray(obj?.principals)) m.principals_text = obj.principals.join(',')
+    if (obj?.ttl_seconds) m.ttl_seconds = Number(obj.ttl_seconds)
+    if (obj?.ca_profile) m.ca_profile = obj.ca_profile
+  } catch {}
+  return m
+}
+
 async function load(){
   error.value=''
   try{ const d = await api.releaseCredentials(); items.value=d.items||[] }catch(e:any){ error.value=e.message }
 }
-function reset(){ editing.value=null; showDrawer.value=false; form.value={name:'',type:'ssh',auth_type:'password',username:'',port:22,secret:''} }
+function reset(){ editing.value=null; showDrawer.value=false; form.value={name:'',type:'ssh',auth_type:'password',username:'',port:22,secret:'',meta:emptyMeta()} }
 function startCreate(){ reset(); showDrawer.value=true }
-function startEdit(c:any){ editing.value=c; form.value={name:c.name,type:c.type,auth_type:c.auth_type||(c.type==='ssh'?'password':''),username:c.username||'',port:c.port||22,secret:''}; error.value=''; showDrawer.value=true }
+function startEdit(c:any){ editing.value=c; form.value={name:c.name,type:c.type,auth_type:c.auth_type||(c.type==='ssh'?'password':''),username:c.username||'',port:c.port||22,secret:'',meta:parseMeta(c.meta_json||'{}')}; error.value=''; showDrawer.value=true }
 function secretLabel(){
   if(form.value.type==='kubernetes') return 'kubeconfig（敏感）'
   if(form.value.auth_type==='password') return '密码（敏感）'
@@ -47,14 +60,28 @@ function secretPlaceholder(){
 function authTypeText(c:any){
   if(c.type!=='ssh') return '—'
   if(c.auth_type==='ssh_cert') return 'SSH CA证书'
+  if(c.auth_type==='ssh_ca_agent') return 'SSH CA签发代理'
   if(c.auth_type==='private_key') return '私钥'
   return '密码'
+}
+function buildPayload() {
+  const p:any = { ...form.value }
+  if (p.type==='ssh' && p.auth_type==='ssh_ca_agent') {
+    const principals = String(p.meta?.principals_text||'').split(/[,\s]+/).map((s:string)=>s.trim()).filter(Boolean)
+    p.meta_json = JSON.stringify({ ca_mode: p.meta?.ca_mode || 'user', principals, ttl_seconds: Number(p.meta?.ttl_seconds||600), ca_profile: String(p.meta?.ca_profile||'').trim() })
+    delete p.secret
+  } else {
+    p.meta_json = '{}'
+  }
+  delete p.meta
+  return p
 }
 async function save(){
   error.value=''; flash.value=''
   try{
-    if(editing.value) await api.updateReleaseCredential(editing.value.id, form.value)
-    else await api.createReleaseCredential(form.value)
+    const payload = buildPayload()
+    if(editing.value) await api.updateReleaseCredential(editing.value.id, payload)
+    else await api.createReleaseCredential(payload)
     flash.value = editing.value ? '凭证已更新' : '凭证已创建'
     reset(); await load()
   }catch(e:any){ error.value=e.message }
@@ -111,13 +138,26 @@ onMounted(load)
         <select v-model="form.auth_type">
           <option value="password">密码认证</option>
           <option value="private_key">私钥认证</option>
-          <option value="ssh_cert">SSH CA证书认证</option>
+          <option value="ssh_cert">SSH CA证书认证（手工粘贴）</option>
+          <option value="ssh_ca_agent">SSH CA签发代理（内网agent）</option>
         </select>
       </label>
       <label v-if="form.type==='ssh'">用户名<input v-model="form.username" :required="form.type==='ssh'"></label>
       <label v-if="form.type==='ssh'">端口<input v-model.number="form.port" type="number" min="1" max="65535"></label>
-      <label class="wide">{{secretLabel()}}
-        <textarea v-model="form.secret" rows="5" :placeholder="secretPlaceholder()" :required="!editing"></textarea>
+      <template v-if="form.type==='ssh' && form.auth_type==='ssh_ca_agent'">
+        <label>签发模式
+          <select v-model="form.meta.ca_mode">
+            <option value="user">user（用户证书）</option>
+            <option value="host">host（主机证书）</option>
+          </select>
+        </label>
+        <label>TTL(秒)<input v-model.number="form.meta.ttl_seconds" type="number" min="60" max="86400"></label>
+        <label class="wide">Principals（逗号分隔）<input v-model="form.meta.principals_text" placeholder="deploy,ops"></label>
+        <label class="wide">CA Profile（可选）<input v-model="form.meta.ca_profile" placeholder="default"></label>
+        <p class="muted wide" style="margin:0">不保存 CA 私钥；执行时由内网 CA agent 出站签发短期证书。</p>
+      </template>
+      <label v-if="!(form.type==='ssh' && form.auth_type==='ssh_ca_agent')" class="wide">{{secretLabel()}}
+        <textarea v-model="form.secret" rows="5" :placeholder="secretPlaceholder()" :required="!editing && !(form.type==='ssh' && form.auth_type==='ssh_ca_agent')"></textarea>
       </label>
       <p class="muted wide" style="margin:0">敏感信息使用 OMNIX_ENCRYPTION_KEY 加密存储，列表不回显明文。</p>
       <div class="form-actions">

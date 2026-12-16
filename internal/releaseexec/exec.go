@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -377,6 +379,160 @@ func resolveAnsiblePlaybook(cfg map[string]any, dir string) (string, error) {
 	}
 }
 
+func randomHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
+func caSignTimeout() time.Duration {
+	sec := 30
+	if v := strings.TrimSpace(os.Getenv("OMNIX_CA_SIGN_TIMEOUT_SECONDS")); v != "" {
+		var n int
+		_, err := fmt.Sscanf(v, "%d", &n)
+		if err == nil && n > 0 && n <= 600 {
+			sec = n
+		}
+	}
+	return time.Duration(sec) * time.Second
+}
+
+func parseSSHCAMeta(metaJSON string) (store.SSHCAMeta, error) {
+	var m store.SSHCAMeta
+	if err := json.Unmarshal([]byte(metaJSON), &m); err != nil {
+		return m, fmt.Errorf("凭证CA元数据无效")
+	}
+	if m.CAMode != "user" && m.CAMode != "host" {
+		return m, fmt.Errorf("凭证CA模式无效")
+	}
+	if len(m.Principals) == 0 {
+		return m, fmt.Errorf("凭证CA principals 为空")
+	}
+	if m.TTLSeconds <= 0 {
+		m.TTLSeconds = 600
+	}
+	return m, nil
+}
+
+func requestSSHCertificate(task domain.ReleaseTask, cred *domain.ReleaseCredential, sink *logSink, pubKey string) (string, error) {
+	meta, err := parseSSHCAMeta(cred.Meta)
+	if err != nil {
+		return "", err
+	}
+	reqID := fmt.Sprintf("sr-%d-%d-%s", task.ID, time.Now().Unix(), randomHex(4))
+	expiresAt := time.Now().UTC().Add(caSignTimeout() + 10*time.Second).Format(time.RFC3339)
+	err = store.CreateReleaseSignRequest(store.ReleaseSignRequest{
+		RequestID:    reqID,
+		TaskID:       task.ID,
+		TaskRunID:    sink.runID,
+		CredentialID: cred.ID,
+		Mode:         meta.CAMode,
+		PublicKey:    strings.TrimSpace(pubKey),
+		Principals:   meta.Principals,
+		TTLSeconds:   meta.TTLSeconds,
+		Status:       "pending",
+		RequestedBy:  task.CreatedBy,
+		ExpiresAt:    expiresAt,
+	})
+	if err != nil {
+		return "", fmt.Errorf("创建签发请求失败: %v", err)
+	}
+	sink.Write([]byte(fmt.Sprintf("ca-sign: request_id=%s mode=%s ttl=%ds principals=%v\n", reqID, meta.CAMode, meta.TTLSeconds, meta.Principals)))
+	deadline := time.Now().Add(caSignTimeout())
+	for time.Now().Before(deadline) {
+		r, err := store.GetReleaseSignRequest(reqID)
+		if err != nil {
+			return "", fmt.Errorf("查询签发请求失败: %v", err)
+		}
+		if r == nil {
+			return "", fmt.Errorf("签发请求不存在")
+		}
+		switch r.Status {
+		case "signed":
+			cert := strings.TrimSpace(r.CertPEM)
+			if cert == "" {
+				return "", fmt.Errorf("签发结果缺少证书")
+			}
+			// basic validation: must look like an ssh cert line
+			if !strings.Contains(cert, "-cert-v01@openssh.com") && !strings.Contains(cert, "CERTIFICATE") {
+				return "", fmt.Errorf("签发证书格式无效")
+			}
+			return cert, nil
+		case "denied", "error":
+			msg := strings.TrimSpace(r.ErrorText)
+			if msg == "" {
+				msg = r.Status
+			}
+			return "", fmt.Errorf("签发失败: %s", msg)
+		case "expired":
+			return "", fmt.Errorf("签发请求已过期")
+		}
+		time.Sleep(1 * time.Second)
+	}
+	_ = store.ExpireReleaseSignRequest(reqID)
+	return "", fmt.Errorf("签发超时")
+}
+
+type ansibleAuthPreparer func(task domain.ReleaseTask, cred *domain.ReleaseCredential, secret, dir string, sink *logSink) (string, error)
+
+func prepareAnsibleAuth(task domain.ReleaseTask, cred *domain.ReleaseCredential, secret, dir string, sink *logSink) (string, error) {
+	authType := strings.TrimSpace(cred.AuthType)
+	if authType == "" { // 兼容旧数据
+		if strings.Contains(secret, "PRIVATE KEY-----") {
+			authType = "private_key"
+		} else {
+			authType = "password"
+		}
+	}
+	preparers := map[string]ansibleAuthPreparer{
+		"password": func(_ domain.ReleaseTask, _ *domain.ReleaseCredential, secret, _ string, _ *logSink) (string, error) {
+			return "ansible_password=" + inventoryEscape(secret), nil
+		},
+		"private_key": prepareAnsibleKeyAuth,
+		"ssh_cert":    prepareAnsibleKeyAuth,
+		"ssh_ca_agent": func(task domain.ReleaseTask, cred *domain.ReleaseCredential, _ string, dir string, sink *logSink) (string, error) {
+			keyPath := filepath.Join(dir, "id_key")
+			gen := exec.CommandContext(context.Background(), "ssh-keygen", "-t", "ed25519", "-N", "", "-f", keyPath, "-C", "omnix-ca")
+			if out, err := gen.CombinedOutput(); err != nil {
+				return "", fmt.Errorf("生成临时密钥失败: %v: %s", err, strings.TrimSpace(string(out)))
+			}
+			pub, err := os.ReadFile(keyPath + ".pub")
+			if err != nil {
+				return "", fmt.Errorf("读取临时公钥失败: %v", err)
+			}
+			cert, err := requestSSHCertificate(task, cred, sink, string(pub))
+			if err != nil {
+				return "", err
+			}
+			if err := os.WriteFile(keyPath+"-cert.pub", []byte(strings.TrimSpace(cert)+"\n"), 0600); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("ansible_ssh_private_key_file=%s", keyPath), nil
+		},
+	}
+	fn, ok := preparers[authType]
+	if !ok {
+		return "", fmt.Errorf("不支持的 SSH 认证方式")
+	}
+	return fn(task, cred, secret, dir, sink)
+}
+
+func prepareAnsibleKeyAuth(_ domain.ReleaseTask, _ *domain.ReleaseCredential, secret, dir string, _ *logSink) (string, error) {
+	keyPath := filepath.Join(dir, "id_key")
+	keyContent, certContent := splitKeyAndCert(secret)
+	if err := os.WriteFile(keyPath, []byte(strings.TrimSpace(keyContent)+"\n"), 0600); err != nil {
+		return "", err
+	}
+	if certContent != "" {
+		if err := os.WriteFile(keyPath+"-cert.pub", []byte(strings.TrimSpace(certContent)+"\n"), 0600); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("ansible_ssh_private_key_file=%s", keyPath), nil
+}
+
 func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (string, error) {
 	cred, err := store.GetReleaseCredential(task.CredentialID)
 	if err != nil || cred == nil {
@@ -424,32 +580,9 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (str
 		return "", err
 	}
 
-	authLine := ""
-	authType := strings.TrimSpace(cred.AuthType)
-	if authType == "" { // 兼容旧数据
-		if strings.Contains(secret, "PRIVATE KEY-----") {
-			authType = "private_key"
-		} else {
-			authType = "password"
-		}
-	}
-	switch authType {
-	case "password":
-		authLine = "ansible_password=" + inventoryEscape(secret)
-	case "private_key", "ssh_cert":
-		keyPath := filepath.Join(dir, "id_key")
-		keyContent, certContent := splitKeyAndCert(secret)
-		if err := os.WriteFile(keyPath, []byte(strings.TrimSpace(keyContent)+"\n"), 0600); err != nil {
-			return "", err
-		}
-		if certContent != "" {
-			if err := os.WriteFile(keyPath+"-cert.pub", []byte(strings.TrimSpace(certContent)+"\n"), 0600); err != nil {
-				return "", err
-			}
-		}
-		authLine = fmt.Sprintf("ansible_ssh_private_key_file=%s", keyPath)
-	default:
-		return "", fmt.Errorf("不支持的 SSH 认证方式")
+	authLine, err := prepareAnsibleAuth(task, cred, secret, dir, sink)
+	if err != nil {
+		return "", err
 	}
 	inventory := buildAnsibleInventory(targets, cred.Username, cred.Port, authLine)
 	invPath := filepath.Join(dir, "inventory.ini")

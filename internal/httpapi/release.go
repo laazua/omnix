@@ -35,12 +35,13 @@ func (a *App) apiReleaseCredentialCreate(w http.ResponseWriter, r *http.Request)
 		Username string `json:"username"`
 		Port     int    `json:"port"`
 		Secret   string `json:"secret"`
+		Meta     string `json:"meta_json"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	id, err := store.CreateReleaseCredential(in.Name, in.Type, in.AuthType, in.Username, in.Port, in.Secret, "{}")
+	id, err := store.CreateReleaseCredential(in.Name, in.Type, in.AuthType, in.Username, in.Port, in.Secret, in.Meta)
 	if err != nil {
 		writeStoreErr(w, err)
 		return
@@ -63,12 +64,13 @@ func (a *App) apiReleaseCredentialUpdate(w http.ResponseWriter, r *http.Request)
 		Username string `json:"username"`
 		Port     int    `json:"port"`
 		Secret   string `json:"secret"`
+		Meta     string `json:"meta_json"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	if err := store.UpdateReleaseCredential(id, in.Name, in.Type, in.AuthType, in.Username, in.Port, in.Secret, "{}"); err != nil {
+	if err := store.UpdateReleaseCredential(id, in.Name, in.Type, in.AuthType, in.Username, in.Port, in.Secret, in.Meta); err != nil {
 		writeStoreErr(w, err)
 		return
 	}

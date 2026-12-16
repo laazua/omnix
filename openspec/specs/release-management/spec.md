@@ -8,12 +8,17 @@
 
 ### Requirement: 发布凭证管理
 
-系统 SHALL 支持管理发布所需凭证，包括 SSH 用户名/密码、SSH 私钥、Kubernetes kubeconfig/token。凭证明文 MUST 加密存储，前端与列表接口 MUST NOT 返回明文。
+系统 SHALL 支持管理发布所需凭证，包括 SSH 用户名/密码、SSH 私钥、SSH CA 签发代理（`ssh_ca_agent`，由内网 CA agent 出站签发短期证书）、手工粘贴的 SSH CA 证书（`ssh_cert`）、Kubernetes kubeconfig/token。凭证明文/敏感字段 MUST 加密存储，前端与列表接口 MUST NOT 返回明文。`ssh_ca_agent` 凭据 MUST 仅保存签发元数据（模式、主体、TTL 等），MUST NOT 要求或保存 CA 私钥。
 
 #### Scenario: 创建 SSH 凭证
 
 - **WHEN** 管理员创建类型为 `ssh` 的凭证并提交名称、用户名、密码或私钥
 - **THEN** 系统保存凭证，敏感字段加密存储，列表仅显示脱敏信息
+
+#### Scenario: 创建 SSH CA 签发代理凭证
+
+- **WHEN** 管理员创建类型为 `ssh`、认证方式为 `ssh_ca_agent` 的凭证并提交名称、用户名、签发模式（user/host）、主体与 TTL 等元数据
+- **THEN** 系统保存凭证元数据，不要求 CA 私钥或证书内容，列表仅显示非敏感信息
 
 #### Scenario: 创建 Kubernetes 凭证
 
@@ -27,7 +32,7 @@
 
 ### Requirement: Ansible 主机发布任务
 
-系统 SHALL 支持创建并执行 Ansible 主机发布任务。任务 MUST 关联一个或多个目标云主机与一个 SSH 凭证（同一任务共用同一凭据），并记录执行状态与日志。Playbook MUST 来自受限目录 `OMNIX_PLAYBOOK_DIR`（默认 `./playbooks`）内的 `.yml`/`.yaml` 文件：用户可从目录已有文件中选择，也可通过页面编辑器以自定义文件名保存到该目录后再选择。选择已有文件时界面 MUST 支持按名称搜索过滤。新建 playbook 时界面 MUST 支持从已有 playbook 导入内容作为模板，且 MUST NOT 自动复用原文件名。系统 MUST 拒绝路径穿越或目录外文件。创建、更新或执行引用凭证的任务时，系统 MUST 校验调用者具备该凭证的使用授权（`system.credentials`），不得仅凭 `release.tasks` 使用任意已存凭证。
+系统 SHALL 支持创建并执行 Ansible 主机发布任务。任务 MUST 关联一个或多个目标云主机与一个 SSH 凭证（同一任务共用同一凭据），并记录执行状态与日志。Playbook MUST 来自受限目录 `OMNIX_PLAYBOOK_DIR`（默认 `./playbooks`）内的 `.yml`/`.yaml` 文件：用户可从目录已有文件中选择，也可通过页面编辑器以自定义文件名保存到该目录后再选择。选择已有文件时界面 MUST 支持按名称搜索过滤。新建 playbook 时界面 MUST 支持从已有 playbook 导入内容作为模板，且 MUST NOT 自动复用原文件名。系统 MUST 拒绝路径穿越或目录外文件。创建、更新或执行引用凭证的任务时，系统 MUST 校验调用者具备该凭证的使用授权（`system.credentials`），不得仅凭 `release.tasks` 使用任意已存凭证。凭证为 `ssh_ca_agent` 时，系统 MUST 通过内网 CA agent 出站拉取/回传机制获取短期证书后再执行，且不得降级为其他认证方式。
 
 #### Scenario: 创建单主机 Ansible 发布任务
 
@@ -68,6 +73,16 @@
 
 - **WHEN** 用户触发执行引用目录内 playbook 的 Ansible 发布任务（一个或多个目标主机）
 - **THEN** 系统在受限目录内解析所选 playbook，生成包含全部目标主机的 inventory 并执行一次 ansible-playbook，将输出写入日志并更新最终状态
+
+#### Scenario: 使用 SSH CA 签发代理凭证执行任务
+
+- **WHEN** 用户触发执行引用 `ssh_ca_agent` 凭证的 Ansible 发布任务
+- **THEN** 系统生成临时密钥对并创建签发请求，等待内网 CA agent 回传签名证书后使用临时证书执行；任务结束清理临时密钥材料
+
+#### Scenario: SSH CA 签发超时或被拒绝
+
+- **WHEN** `ssh_ca_agent` 签发请求超时、被拒绝或返回无效证书
+- **THEN** 系统将任务标记为失败并记录可理解错误，不使用其他凭证方式降级执行
 
 #### Scenario: 目标主机缺少地址
 
@@ -169,3 +184,46 @@
 
 - **WHEN** 系统在执行发布任务后读取或清理运行记录保留数量
 - **THEN** 后续的发布任务查询、创建与状态更新仍可正常访问数据库
+
+### Requirement: SSH CA 签发请求与内网 Agent 接口
+
+系统 SHALL 为 `ssh_ca_agent` 凭证提供签发请求记录与内网 agent 出站接口。agent 接口 MUST 使用独立鉴权（非用户会话），且请求/结果处理 MUST 幂等。
+
+#### Scenario: agent 拉取待签请求
+
+- **WHEN** 已鉴权的内网 CA agent 出站调用 pull 接口
+- **THEN** 系统返回待处理签发请求（含 request_id、公钥、模式、主体、TTL、任务上下文），无待处理时返回空结果
+
+#### Scenario: agent 回传签名证书
+
+- **WHEN** 已鉴权的内网 CA agent 回传与待处理请求匹配的签名结果
+- **THEN** 系统记录证书结果并使对应执行流程继续，重复回传同一 request_id 不产生重复生效结果
+
+#### Scenario: agent 回传失败结果
+
+- **WHEN** 已鉴权的内网 CA agent 回传拒绝或错误结果
+- **THEN** 系统记录失败原因并使对应执行流程失败
+
+#### Scenario: 未鉴权访问 agent 接口
+
+- **WHEN** 未提供有效 agent 鉴权的调用方访问 pull/result 接口
+- **THEN** 系统拒绝请求且不泄露签发请求内容
+
+### Requirement: 内部签发接口 mTLS 与限流
+
+系统 SHALL 对内部 CA 签发接口（pull/result）提供可配置的 mTLS 客户端证书校验与按 agent 身份限流。
+
+#### Scenario: 启用 mTLS 后校验客户端证书
+
+- **WHEN** Omnix 配置了受信 CA 且 agent 访问内部签发接口
+- **THEN** 系统仅接受具备受信 client 证书的请求，未提供或不受信证书的请求被拒绝
+
+#### Scenario: mTLS 与 token 叠加
+
+- **WHEN** 部署同时启用 client 证书校验与 agent token 校验
+- **THEN** 系统要求两者同时满足才允许访问内部签发接口
+
+#### Scenario: 超限返回 429
+
+- **WHEN** 同一 agent 身份在限流窗口内超过 pull/result 请求配额
+- **THEN** 系统返回 429 并不泄露签发请求内容

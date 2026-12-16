@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"omnix/internal/domain"
 	"omnix/internal/store"
@@ -157,5 +158,84 @@ func TestResolveAnsiblePlaybookFileModeMissing(t *testing.T) {
 	_, err := resolveAnsiblePlaybook(map[string]any{"playbook_mode": "file", "playbook": "missing.yml"}, t.TempDir())
 	if err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func setupExecTestDB(t *testing.T) {
+	t.Helper()
+	store.DBPath = filepath.Join(t.TempDir(), "test.db")
+	if err := store.InitDB(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRequestSSHCertificateSigned(t *testing.T) {
+	setupExecTestDB(t)
+	cred := &domain.ReleaseCredential{ID: 1, Name: "c1", Type: "ssh", AuthType: "ssh_ca_agent", Username: "root", Port: 22, Meta: `{"ca_mode":"user","principals":["deploy"],"ttl_seconds":600}`}
+	task := domain.ReleaseTask{ID: 7, CreatedBy: "admin"}
+	sink := &logSink{taskID: 7}
+	// pre-create request will be done by function; simulate agent by submitting in background
+	go func() {
+		time.Sleep(1200 * time.Millisecond)
+		// find pending request
+		items, _ := store.PullPendingReleaseSignRequests(10)
+		for _, it := range items {
+			_, _ = store.SubmitReleaseSignResult(it.RequestID, "signed", "ssh-ed25519-cert-v01@openssh.com AAAACERT", "{}", "")
+		}
+	}()
+	cert, err := requestSSHCertificate(task, cred, sink, "ssh-ed25519 AAAAPUB test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(cert, "cert-v01@openssh.com") {
+		t.Fatalf("cert=%q", cert)
+	}
+}
+
+func TestRequestSSHCertificateDenied(t *testing.T) {
+	setupExecTestDB(t)
+	cred := &domain.ReleaseCredential{ID: 1, Name: "c1", Type: "ssh", AuthType: "ssh_ca_agent", Username: "root", Port: 22, Meta: `{"ca_mode":"user","principals":["deploy"],"ttl_seconds":600}`}
+	task := domain.ReleaseTask{ID: 8, CreatedBy: "admin"}
+	sink := &logSink{taskID: 8}
+	go func() {
+		time.Sleep(1200 * time.Millisecond)
+		items, _ := store.PullPendingReleaseSignRequests(10)
+		for _, it := range items {
+			_, _ = store.SubmitReleaseSignResult(it.RequestID, "denied", "", "{}", "nope")
+		}
+	}()
+	_, err := requestSSHCertificate(task, cred, sink, "ssh-ed25519 AAAAPUB test")
+	if err == nil || !strings.Contains(err.Error(), "签发失败") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestRequestSSHCertificateInvalidCert(t *testing.T) {
+	setupExecTestDB(t)
+	cred := &domain.ReleaseCredential{ID: 1, Name: "c1", Type: "ssh", AuthType: "ssh_ca_agent", Username: "root", Port: 22, Meta: `{"ca_mode":"user","principals":["deploy"],"ttl_seconds":600}`}
+	task := domain.ReleaseTask{ID: 9, CreatedBy: "admin"}
+	sink := &logSink{taskID: 9}
+	go func() {
+		time.Sleep(1200 * time.Millisecond)
+		items, _ := store.PullPendingReleaseSignRequests(10)
+		for _, it := range items {
+			_, _ = store.SubmitReleaseSignResult(it.RequestID, "signed", "not-a-cert", "{}", "")
+		}
+	}()
+	_, err := requestSSHCertificate(task, cred, sink, "ssh-ed25519 AAAAPUB test")
+	if err == nil || !strings.Contains(err.Error(), "格式无效") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestRequestSSHCertificateTimeout(t *testing.T) {
+	setupExecTestDB(t)
+	t.Setenv("OMNIX_CA_SIGN_TIMEOUT_SECONDS", "1")
+	cred := &domain.ReleaseCredential{ID: 1, Name: "c1", Type: "ssh", AuthType: "ssh_ca_agent", Username: "root", Port: 22, Meta: `{"ca_mode":"user","principals":["deploy"],"ttl_seconds":600}`}
+	task := domain.ReleaseTask{ID: 10, CreatedBy: "admin"}
+	sink := &logSink{taskID: 10}
+	_, err := requestSSHCertificate(task, cred, sink, "ssh-ed25519 AAAAPUB test")
+	if err == nil || !strings.Contains(err.Error(), "超时") {
+		t.Fatalf("err=%v", err)
 	}
 }
