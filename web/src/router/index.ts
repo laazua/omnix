@@ -35,7 +35,8 @@ const routes = [
   { path: '/pipeline-logs', component: () => import('../views/ReleaseLogs.vue'), meta: { title: '日志管理', permission: 'release.logs' } },
   { path: '/system/credentials', component: () => import('../views/ReleaseAuth.vue'), meta: { title: '认证管理', permission: 'release.auth' } },
   { path: '/pipeline-auth', redirect: '/system/credentials' },
-  { path: '/assistant', component: () => import('../views/Assistant.vue'), meta: { title: 'AI助手', permission: 'assistant' } },
+  { path: '/assistant', component: () => import('../views/Assistant.vue'), meta: { title: 'AI诊断', permission: 'assistant' } },
+  { path: '/assistant/logs', component: () => import('../views/DiagnosisLogs.vue'), meta: { title: '日志管理', permission: 'assistant.run' } },
 ]
 
 const router = createRouter({ history: createWebHistory(), routes })
