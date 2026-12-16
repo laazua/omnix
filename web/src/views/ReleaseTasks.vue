@@ -24,7 +24,18 @@ const pbContent = ref('')
 const pbMsg = ref('')
 const pbErr = ref(false)
 const pbSaving = ref(false)
+const pbQuery = ref('')
+const pbOpen = ref(false)
 const legacyInline = computed(() => form.value.type==='ansible_host' && !!(form.value.playbook_content && String(form.value.playbook_content).trim()))
+const filteredPlaybooks = computed(() => {
+  const q = pbQuery.value.trim().toLowerCase()
+  const items = playbooks.value || []
+  if (!q) return items
+  return items.filter((p:any) => String(p.name||'').toLowerCase().includes(q))
+})
+function selectPlaybook(name:string){ form.value.playbook = name; pbQuery.value = name; pbOpen.value = false }
+function onPbFocus(){ pbOpen.value = true; if (pbQuery.value === form.value.playbook) pbQuery.value = '' }
+function onPbBlur(){ window.setTimeout(()=>{ pbOpen.value=false; if(!pbQuery.value) pbQuery.value=form.value.playbook||'' }, 150) }
 let timer: any = null
 
 const hasRunning = computed(() => tasks.value.some((t:any)=>t.status==='running') || detail.value?.status==='running')
@@ -98,6 +109,7 @@ async function savePlaybookFile(){
     await api.saveReleasePlaybook(name, pbContent.value || '')
     await loadPlaybooks()
     form.value.playbook = name
+    pbQuery.value = name
     form.value.playbook_mode = ''
     form.value.playbook_content = ''
     pbMsg.value='已保存到 playbook 目录'
@@ -121,7 +133,7 @@ function buildConfig(){
 }
 function resetForm(){
   editing.value=null
-  yamlMsg.value=''; yamlErr.value=false; pbMsg.value=''; pbErr.value=false
+  yamlMsg.value=''; yamlErr.value=false; pbMsg.value=''; pbErr.value=false; pbQuery.value=''
   form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_ids:[], playbook:'', playbook_content:'', playbook_mode:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' }
 }
 async function saveTask(){
@@ -156,6 +168,7 @@ async function startEdit(id:number){
       namespace: cfg.namespace || 'default', deployment: cfg.deployment || '', container: cfg.container || '', image: cfg.image || '', tag: cfg.tag || '', kubectl_bin: cfg.kubectl_bin || 'kubectl'
     }
     await loadPlaybooks()
+    pbQuery.value = form.value.playbook || ''
   }catch(e:any){ error.value=e.message }
 }
 
@@ -317,11 +330,20 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
             <button type="button" class="btn ghost btn-xs" @click="loadPlaybooks">刷新</button>
           </div>
         </div>
-        <select v-model="form.playbook" :required="!legacyInline">
-          <option value="">请选择 playbook（目录内 .yml/.yaml）</option>
-          <option v-for="p in playbooks" :key="p.name" :value="p.name">{{p.name}}</option>
-          <option v-if="form.playbook && !playbooks.find((p:any)=>p.name===form.playbook)" :value="form.playbook">{{form.playbook}}（历史/外部路径）</option>
-        </select>
+        <div class="pb-select-wrap">
+          <input v-model="pbQuery" class="pb-select-input" type="text" :placeholder="form.playbook ? `当前: ${form.playbook}` : '搜索并选择 playbook...'" @focus="onPbFocus" @blur="onPbBlur" @input="pbOpen=true; if(!pbQuery.trim()) form.playbook=''" :required="!legacyInline && !form.playbook">
+          <div v-if="pbOpen" class="host-suggest pb-suggest">
+            <button v-for="p in filteredPlaybooks" :key="p.name" type="button" class="host-suggest-item pb-suggest-item" @mousedown.prevent="selectPlaybook(p.name)">
+              <span class="host-name">{{p.name}}</span>
+              <span class="muted">{{p.mod_time || ''}}</span>
+            </button>
+            <button v-if="form.playbook && !playbooks.find((p:any)=>p.name===form.playbook)" type="button" class="host-suggest-item pb-suggest-item" @mousedown.prevent="selectPlaybook(form.playbook)">
+              <span class="host-name">{{form.playbook}}</span>
+              <span class="muted">历史/外部路径</span>
+            </button>
+            <div v-if="!filteredPlaybooks.length && !(form.playbook && !playbooks.find((p:any)=>p.name===form.playbook))" class="muted" style="padding:8px 10px;font-size:12px">无匹配 playbook</div>
+          </div>
+        </div>
         <div v-if="legacyInline" class="muted" style="margin-top:8px;font-size:12px">该任务为历史 inline playbook（仍可执行）。选择目录 playbook 并保存后将改为文件引用。</div>
       </div>
       <label v-if="form.type==='ansible_host'" class="wide">Ansible 执行路径<input v-model="form.ansible_bin" placeholder="ansible-playbook 或 /usr/bin/ansible-playbook"></label>
@@ -478,6 +500,10 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
 .playbook-modal-body{padding:16px;overflow:auto}
 .playbook-modal-body .field-block{margin-bottom:12px}
 .playbook-modal{width:min(980px,100%)}
+.pb-select-wrap{position:relative}
+.pb-select-input{width:100%;box-sizing:border-box}
+.pb-suggest{z-index:30}
+.pb-suggest-item{grid-template-columns:minmax(120px,1fr) auto}
 .field-label{font-size:14px;color:var(--fg-soft);font-weight:500}
 .host-picker-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;min-height:32px}
 .host-picker-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
