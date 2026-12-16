@@ -1,5 +1,6 @@
 *.db
 /omnix
+/ca-agent
 __pycache__/
 .pytest_cache/
 .venv/
@@ -16,3 +17,5 @@ omnix.db-shm
 omnix.db-wal
 
 playbooks/
+pki/
+

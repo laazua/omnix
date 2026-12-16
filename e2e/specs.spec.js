@@ -11,6 +11,7 @@ async function login(page, username, password, expected = /\/home$/) {
 
 async function createUser(page, username, password, roleCode) {
   await page.goto('/users');
+  await page.getByRole('button', { name: '新增用户' }).click();
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(password);
   await page.locator('.collapse-picker-head').click();
@@ -80,6 +81,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   test('角色权限配置生效：仅首页角色隐藏菜单并拦截直访', async ({ page }) => {
     await login(page, 'admin', 'adminpw123');
     await page.goto('/roles');
+    await page.getByRole('button', { name: '新增角色' }).click();
     await page.getByLabel('角色名称').fill('仅首页');
     await page.getByLabel('角色编码').fill('homeonly');
     await page.locator('.collapse-picker-head', { hasText: '未选择权限' }).click();
