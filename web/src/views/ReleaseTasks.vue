@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import YamlEditor from '../components/YamlEditor.vue'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
+import { confirmDialog, pushToast } from '../store/ui'
 
 const tasks = ref<any[]>([])
 const credentials = ref<any[]>([])
@@ -192,6 +193,20 @@ async function startEdit(id:number){
     pbQuery.value = form.value.playbook || ''
     showTaskDrawer.value = true
   }catch(e:any){ error.value=e.message }
+}
+
+async function removeTask(t:any){
+  const ok = await confirmDialog({title:'删除发布任务', message:`确认删除任务「${t.name}」？相关运行日志也会一并删除。`, okText:'删除', tone:'danger'});
+  if(!ok) return
+  error.value=''; flash.value=''
+  try{
+    await api.deleteReleaseTask(t.id)
+    flash.value='任务已删除'
+    pushToast('任务已删除','success')
+    if(editing.value?.id===t.id) resetForm()
+    if(detail.value?.id===t.id){ detail.value=null; showLog.value=false }
+    await load()
+  }catch(e:any){ error.value=e.message; pushToast(e.message,'error') }
 }
 
 async function openDetail(id:number, silent=false){
@@ -413,6 +428,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
           <td>
             <button class="btn ghost" @click="runTask(t)" :disabled="t.status==='running'">执行</button>
             <button class="btn ghost" @click="openDetail(t.id)">日志</button>
+            <button class="btn ghost" @click="removeTask(t)" :disabled="t.status==='running'">删除</button>
           </td>
         </tr>
         <tr v-if="!filteredTasks.length"><td colspan="7" class="muted">{{ taskQuery.trim() ? '无匹配任务' : '暂无任务' }}</td></tr>

@@ -79,6 +79,7 @@ func NewApp(actions []Action, syncer *cloud.Syncer) http.Handler {
 	mux.HandleFunc("POST /api/release/tasks", app.apiReleaseTaskCreate)
 	mux.HandleFunc("GET /api/release/tasks/{id}", app.apiReleaseTaskDetail)
 	mux.HandleFunc("PUT /api/release/tasks/{id}", app.apiReleaseTaskUpdate)
+	mux.HandleFunc("DELETE /api/release/tasks/{id}", app.apiReleaseTaskDelete)
 	mux.HandleFunc("POST /api/release/tasks/{id}/run", app.apiReleaseTaskRun)
 	mux.HandleFunc("GET /api/diagnosis/connections", app.apiDiagnosisConnections)
 	mux.HandleFunc("POST /api/diagnosis/connections", app.apiDiagnosisConnectionCreate)

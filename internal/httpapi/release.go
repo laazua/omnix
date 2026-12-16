@@ -171,6 +171,21 @@ func (a *App) apiReleaseTaskDetail(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (a *App) apiReleaseTaskDelete(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.tasks") == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	if err := store.DeleteReleaseTask(id); err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (a *App) apiReleaseTaskUpdate(w http.ResponseWriter, r *http.Request) {
 	u := apiRequirePermission(w, r, "release.tasks")
 	if u == nil {

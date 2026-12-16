@@ -716,3 +716,41 @@ func UpdateReleaseTask(id int64, name, typ string, credentialID, resourceID int6
 	}
 	return nil
 }
+
+func DeleteReleaseTask(id int64) error {
+	db, err := Open()
+	if err != nil {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	var status string
+	if err := tx.QueryRow(`SELECT status FROM release_task WHERE id=$1`, id).Scan(&status); err != nil {
+		tx.Rollback()
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("任务不存在")
+		}
+		return err
+	}
+	if status == "running" {
+		tx.Rollback()
+		return fmt.Errorf("任务正在执行中")
+	}
+	if _, err := tx.Exec(`DELETE FROM release_task_run WHERE task_id=$1`, id); err != nil {
+		tx.Rollback()
+		return err
+	}
+	res, err := tx.Exec(`DELETE FROM release_task WHERE id=$1 AND status <> 'running'`, id)
+	if err != nil {
+		tx.Rollback()
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		tx.Rollback()
+		return fmt.Errorf("任务不存在或正在执行中")
+	}
+	return tx.Commit()
+}

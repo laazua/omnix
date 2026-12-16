@@ -149,3 +149,46 @@ func TestCreateReleaseTaskPlaybookFileName(t *testing.T) {
 		t.Fatalf("get err=%v", err)
 	}
 }
+
+func TestDeleteReleaseTask(t *testing.T) {
+	setupReleaseTaskTestDB(t)
+	id, err := CreateReleaseTask("deploy", "ansible_host", 1, 0, []int64{2}, map[string]any{"playbook": "a.yml"}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateReleaseTaskRun(id, "deploy", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteReleaseTask(id); err != nil {
+		t.Fatal(err)
+	}
+	got, err := GetReleaseTask(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != nil {
+		t.Fatalf("expected deleted, got %+v", got)
+	}
+	runs, err := ListReleaseTaskRuns(id, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 0 {
+		t.Fatalf("runs=%d", len(runs))
+	}
+}
+
+func TestDeleteReleaseTaskRunningRejected(t *testing.T) {
+	setupReleaseTaskTestDB(t)
+	id, err := CreateReleaseTask("deploy", "ansible_host", 1, 0, []int64{2}, map[string]any{"playbook": "a.yml"}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, err := MarkReleaseTaskRunning(id)
+	if err != nil || !ok {
+		t.Fatalf("mark running ok=%v err=%v", ok, err)
+	}
+	if err := DeleteReleaseTask(id); err == nil {
+		t.Fatal("expected error")
+	}
+}
