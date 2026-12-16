@@ -135,3 +135,17 @@ func TestCreateReleaseTaskPathModeRequiresPlaybook(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestCreateReleaseTaskPlaybookFileName(t *testing.T) {
+	setupReleaseTaskTestDB(t)
+	id, err := CreateReleaseTask("deploy", "ansible_host", 1, 0, []int64{1}, map[string]any{
+		"playbook": "deploy.yml",
+	}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := GetReleaseTask(id)
+	if err != nil || got == nil {
+		t.Fatalf("get err=%v", err)
+	}
+}

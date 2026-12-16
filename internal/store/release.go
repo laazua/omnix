@@ -367,6 +367,23 @@ func strAny(v any) string {
 	return s
 }
 
+func isPlaybookBasename(name string) bool {
+	if name == "" || name != filepathBase(name) || strings.Contains(name, "/") || strings.Contains(name, `\`) || strings.Contains(name, "..") {
+		return false
+	}
+	lower := strings.ToLower(name)
+	return strings.HasSuffix(lower, ".yml") || strings.HasSuffix(lower, ".yaml")
+}
+
+func filepathBase(name string) string {
+	// local tiny helper to avoid importing path/filepath in store
+	i := strings.LastIndexAny(name, "/\\")
+	if i >= 0 {
+		return name[i+1:]
+	}
+	return name
+}
+
 func normalizeAnsibleReleaseConfig(config map[string]any) (map[string]any, error) {
 	if config == nil {
 		config = map[string]any{}
@@ -377,6 +394,8 @@ func normalizeAnsibleReleaseConfig(config map[string]any) (map[string]any, error
 	if mode == "" {
 		if strings.TrimSpace(content) != "" {
 			mode = "inline"
+		} else if isPlaybookBasename(playbook) {
+			mode = "file"
 		} else {
 			mode = "path"
 		}
@@ -396,9 +415,22 @@ func normalizeAnsibleReleaseConfig(config map[string]any) (map[string]any, error
 		config["playbook_mode"] = "inline"
 		config["playbook_content"] = content
 		config["playbook"] = playbook
+	case "file":
+		if !isPlaybookBasename(playbook) {
+			return nil, &domain.ValidationError{Messages: []string{"playbook 文件名无效"}}
+		}
+		config["playbook_mode"] = "file"
+		config["playbook"] = playbook
+		delete(config, "playbook_content")
 	case "path":
 		if playbook == "" {
 			return nil, &domain.ValidationError{Messages: []string{"playbook 路径不能为空"}}
+		}
+		if isPlaybookBasename(playbook) {
+			config["playbook_mode"] = "file"
+			config["playbook"] = playbook
+			delete(config, "playbook_content")
+			return config, nil
 		}
 		if !releasePlaybookPathRe.MatchString(playbook) {
 			return nil, &domain.ValidationError{Messages: []string{"playbook 路径无效"}}
