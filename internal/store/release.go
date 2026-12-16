@@ -59,6 +59,25 @@ func MigrateRelease(db *sql.DB) error {
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL DEFAULT ''
 );`,
+			`CREATE TABLE IF NOT EXISTS release_sign_request (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  request_id TEXT NOT NULL UNIQUE,
+  task_id BIGINT NOT NULL DEFAULT 0,
+  task_run_id BIGINT NOT NULL DEFAULT 0,
+  credential_id BIGINT NOT NULL DEFAULT 0,
+  mode TEXT NOT NULL DEFAULT '',
+  public_key TEXT NOT NULL DEFAULT '',
+  principals_json TEXT NOT NULL DEFAULT '[]',
+  ttl_seconds INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  cert_pem TEXT NOT NULL DEFAULT '',
+  cert_meta_json TEXT NOT NULL DEFAULT '{}',
+  error_text TEXT NOT NULL DEFAULT '',
+  requested_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL DEFAULT ''
+);`,
 		}
 		for _, stmt := range stmts {
 			if _, err := db.Exec(stmt); err != nil {
@@ -113,6 +132,25 @@ func MigrateRelease(db *sql.DB) error {
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL DEFAULT ''
 );`,
+		`CREATE TABLE IF NOT EXISTS release_sign_request (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_id TEXT NOT NULL UNIQUE,
+  task_id INTEGER NOT NULL DEFAULT 0,
+  task_run_id INTEGER NOT NULL DEFAULT 0,
+  credential_id INTEGER NOT NULL DEFAULT 0,
+  mode TEXT NOT NULL DEFAULT '',
+  public_key TEXT NOT NULL DEFAULT '',
+  principals_json TEXT NOT NULL DEFAULT '[]',
+  ttl_seconds INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  cert_pem TEXT NOT NULL DEFAULT '',
+  cert_meta_json TEXT NOT NULL DEFAULT '{}',
+  error_text TEXT NOT NULL DEFAULT '',
+  requested_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL DEFAULT ''
+);`,
 	}
 	for _, st := range stmts {
 		if _, err := db.Exec(st); err != nil {
@@ -135,7 +173,53 @@ func maskSecret(s string) string {
 	return "****" + s[len(s)-4:]
 }
 
-func ValidateReleaseCredential(name, typ, authType, username string, port int) []string {
+type SSHCAMeta struct {
+	CAMode     string   `json:"ca_mode"`
+	Principals []string `json:"principals"`
+	TTLSeconds int      `json:"ttl_seconds"`
+	CAProfile  string   `json:"ca_profile,omitempty"`
+}
+
+func normalizeSSHCAMeta(metaJSON string) (SSHCAMeta, string, []string) {
+	var m SSHCAMeta
+	raw := strings.TrimSpace(metaJSON)
+	if raw == "" || raw == "{}" {
+		return m, "{}", []string{"缺少必填字段: meta"}
+	}
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return m, "{}", []string{"meta_json 无效"}
+	}
+	m.CAMode = strings.TrimSpace(m.CAMode)
+	m.CAProfile = strings.TrimSpace(m.CAProfile)
+	clean := make([]string, 0, len(m.Principals))
+	seen := map[string]struct{}{}
+	for _, p := range m.Principals {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if _, ok := seen[p]; ok {
+			continue
+		}
+		seen[p] = struct{}{}
+		clean = append(clean, p)
+	}
+	m.Principals = clean
+	var msgs []string
+	if !domain.Contains([]string{"user", "host"}, m.CAMode) {
+		msgs = append(msgs, "ca_mode 无效")
+	}
+	if len(m.Principals) == 0 {
+		msgs = append(msgs, "缺少必填字段: principals")
+	}
+	if m.TTLSeconds <= 0 || m.TTLSeconds > 86400 {
+		msgs = append(msgs, "ttl_seconds 无效")
+	}
+	b, _ := json.Marshal(m)
+	return m, string(b), msgs
+}
+
+func ValidateReleaseCredential(name, typ, authType, username string, port int, metaJSON string) []string {
 	var msgs []string
 	if strings.TrimSpace(name) == "" {
 		msgs = append(msgs, "缺少必填字段: name")
@@ -147,7 +231,7 @@ func ValidateReleaseCredential(name, typ, authType, username string, port int) [
 		if authType == "" {
 			authType = "password"
 		}
-		if !domain.Contains([]string{"password", "private_key", "ssh_cert"}, authType) {
+		if !domain.Contains([]string{"password", "private_key", "ssh_cert", "ssh_ca_agent"}, authType) {
 			msgs = append(msgs, "auth_type 无效")
 		}
 		if strings.TrimSpace(username) == "" {
@@ -155,6 +239,10 @@ func ValidateReleaseCredential(name, typ, authType, username string, port int) [
 		}
 		if port <= 0 || port > 65535 {
 			msgs = append(msgs, "port 无效")
+		}
+		if authType == "ssh_ca_agent" {
+			_, _, m := normalizeSSHCAMeta(metaJSON)
+			msgs = append(msgs, m...)
 		}
 	}
 	return msgs
@@ -174,18 +262,25 @@ func CreateReleaseCredential(name, typ, authType, username string, port int, sec
 	if typ == "ssh" && authType == "" {
 		authType = "password"
 	}
-	if msgs := ValidateReleaseCredential(name, typ, authType, username, port); len(msgs) > 0 {
+	if msgs := ValidateReleaseCredential(name, typ, authType, username, port, metaJSON); len(msgs) > 0 {
 		return 0, &domain.ValidationError{Messages: msgs}
-	}
-	if strings.TrimSpace(secret) == "" {
-		return 0, &domain.ValidationError{Messages: []string{"缺少必填字段: secret"}}
-	}
-	ct, nonce, err := EncryptSecret(secret)
-	if err != nil {
-		return 0, err
 	}
 	if strings.TrimSpace(metaJSON) == "" {
 		metaJSON = "{}"
+	}
+	var ct, nonce string
+	if typ == "ssh" && authType == "ssh_ca_agent" {
+		_, normalized, _ := normalizeSSHCAMeta(metaJSON)
+		metaJSON = normalized
+	} else {
+		if strings.TrimSpace(secret) == "" {
+			return 0, &domain.ValidationError{Messages: []string{"缺少必填字段: secret"}}
+		}
+		var err error
+		ct, nonce, err = EncryptSecret(secret)
+		if err != nil {
+			return 0, err
+		}
 	}
 	db, err := Open()
 	if err != nil {
@@ -275,17 +370,27 @@ func UpdateReleaseCredential(id int64, name, typ, authType, username string, por
 	if typ == "ssh" && authType == "" {
 		authType = "password"
 	}
-	if msgs := ValidateReleaseCredential(name, typ, authType, username, port); len(msgs) > 0 {
+	if msgs := ValidateReleaseCredential(name, typ, authType, username, port, metaJSON); len(msgs) > 0 {
 		return &domain.ValidationError{Messages: msgs}
 	}
 	if strings.TrimSpace(metaJSON) == "" {
 		metaJSON = "{}"
+	}
+	if typ == "ssh" && authType == "ssh_ca_agent" {
+		_, normalized, _ := normalizeSSHCAMeta(metaJSON)
+		metaJSON = normalized
+		secret = ""
 	}
 	db, err := Open()
 	if err != nil {
 		return err
 	}
 	now := domain.Now()
+	if typ == "ssh" && authType == "ssh_ca_agent" {
+		_, err = db.Exec(`UPDATE release_credential SET name=$1,type=$2,auth_type=$3,username=$4,port=$5,secret_ciphertext=$6,secret_nonce=$7,meta_json=$8,updated_at=$9 WHERE id=$10`,
+			name, typ, authType, username, port, "", "", metaJSON, now, id)
+		return err
+	}
 	if strings.TrimSpace(secret) != "" {
 		ct, nonce, err := EncryptSecret(secret)
 		if err != nil {

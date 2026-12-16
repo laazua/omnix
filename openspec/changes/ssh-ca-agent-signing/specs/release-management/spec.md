@@ -1,0 +1,132 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: 发布凭证管理
+
+系统 SHALL 支持管理发布所需凭证，包括 SSH 用户名/密码、SSH 私钥、SSH CA 签发代理（`ssh_ca_agent`，由内网 CA agent 出站签发短期证书）、手工粘贴的 SSH CA 证书（`ssh_cert`）、Kubernetes kubeconfig/token。凭证明文/敏感字段 MUST 加密存储，前端与列表接口 MUST NOT 返回明文。`ssh_ca_agent` 凭据 MUST 仅保存签发元数据（模式、主体、TTL 等），MUST NOT 要求或保存 CA 私钥。
+
+#### Scenario: 创建 SSH 凭证
+
+- **WHEN** 管理员创建类型为 `ssh` 的凭证并提交名称、用户名、密码或私钥
+- **THEN** 系统保存凭证，敏感字段加密存储，列表仅显示脱敏信息
+
+#### Scenario: 创建 SSH CA 签发代理凭证
+
+- **WHEN** 管理员创建类型为 `ssh`、认证方式为 `ssh_ca_agent` 的凭证并提交名称、用户名、签发模式（user/host）、主体与 TTL 等元数据
+- **THEN** 系统保存凭证元数据，不要求 CA 私钥或证书内容，列表仅显示非敏感信息
+
+#### Scenario: 创建 Kubernetes 凭证
+
+- **WHEN** 管理员创建类型为 `kubernetes` 的凭证并提交名称、kubeconfig 或集群地址与 token
+- **THEN** 系统保存凭证，敏感字段加密存储，列表仅显示脱敏信息
+
+#### Scenario: 无权限访问
+
+- **WHEN** 不具备 `system.credentials` 权限的用户访问凭证接口
+- **THEN** 系统拒绝并返回权限不足
+
+### Requirement: Ansible 主机发布任务
+
+系统 SHALL 支持创建并执行 Ansible 主机发布任务。任务 MUST 关联一个或多个目标云主机与一个 SSH 凭证（同一任务共用同一凭据），并记录执行状态与日志。Playbook MUST 来自受限目录 `OMNIX_PLAYBOOK_DIR`（默认 `./playbooks`）内的 `.yml`/`.yaml` 文件：用户可从目录已有文件中选择，也可通过页面编辑器以自定义文件名保存到该目录后再选择。选择已有文件时界面 MUST 支持按名称搜索过滤。新建 playbook 时界面 MUST 支持从已有 playbook 导入内容作为模板，且 MUST NOT 自动复用原文件名。系统 MUST 拒绝路径穿越或目录外文件。创建、更新或执行引用凭证的任务时，系统 MUST 校验调用者具备该凭证的使用授权（`system.credentials`），不得仅凭 `release.tasks` 使用任意已存凭证。凭证为 `ssh_ca_agent` 时，系统 MUST 通过内网 CA agent 出站拉取/回传机制获取短期证书后再执行，且不得降级为其他认证方式。
+
+#### Scenario: 创建单主机 Ansible 发布任务
+
+- **WHEN** 具备 `release.tasks` 权限的用户提交 Ansible 发布任务（单个目标主机、凭证、所选 playbook、版本变量）
+- **THEN** 系统创建任务记录，初始状态为待执行，任务目标主机包含所选主机
+
+#### Scenario: 创建多主机 Ansible 发布任务
+
+- **WHEN** 具备 `release.tasks` 权限的用户提交 Ansible 发布任务并选择多个目标主机（同一凭证、同一 playbook、版本变量）
+- **THEN** 系统创建任务记录，初始状态为待执行，任务目标主机包含全部所选主机
+
+#### Scenario: 选择目录内已有 Playbook 创建任务
+
+- **WHEN** 具备 `release.tasks` 权限的用户从受限目录下拉列表选择一个已有 `.yml/.yaml` playbook 并提交 Ansible 发布任务
+- **THEN** 系统保存任务配置中的 playbook 文件名/引用，任务可被正常执行
+
+#### Scenario: 搜索过滤 Playbook
+
+- **WHEN** 用户在 Playbook 选择框输入关键字
+- **THEN** 列表仅显示名称匹配的 playbook，用户可从过滤结果中选择
+
+#### Scenario: 导入已有 Playbook 作为新建模板
+
+- **WHEN** 用户在 Playbook 编辑弹窗选择一个已有 playbook 进行导入
+- **THEN** 系统将该 playbook 内容载入编辑器但不自动填充文件名，用户可填写新文件名后保存为新文件
+
+#### Scenario: 新建自定义文件名 Playbook
+
+- **WHEN** 用户在 Playbook 编辑弹窗中输入合法自定义文件名与合法 YAML 内容并保存
+- **THEN** 系统将文件保存到 `OMNIX_PLAYBOOK_DIR` 目录内，文件名可被后续下拉选择
+
+#### Scenario: 拒绝非法 Playbook 文件名或路径
+
+- **WHEN** 用户尝试保存或选择包含路径分隔、越界路径、非 `.yml/.yaml` 后缀或空名称的 playbook
+- **THEN** 系统拒绝请求并返回可理解的校验错误
+
+#### Scenario: 执行选中目录 Playbook 的任务（多主机一次执行）
+
+- **WHEN** 用户触发执行引用目录内 playbook 的 Ansible 发布任务（一个或多个目标主机）
+- **THEN** 系统在受限目录内解析所选 playbook，生成包含全部目标主机的 inventory 并执行一次 ansible-playbook，将输出写入日志并更新最终状态
+
+#### Scenario: 使用 SSH CA 签发代理凭证执行任务
+
+- **WHEN** 用户触发执行引用 `ssh_ca_agent` 凭证的 Ansible 发布任务
+- **THEN** 系统生成临时密钥对并创建签发请求，等待内网 CA agent 回传签名证书后使用临时证书执行；任务结束清理临时密钥材料
+
+#### Scenario: SSH CA 签发超时或被拒绝
+
+- **WHEN** `ssh_ca_agent` 签发请求超时、被拒绝或返回无效证书
+- **THEN** 系统将任务标记为失败并记录可理解错误，不使用其他凭证方式降级执行
+
+#### Scenario: 目标主机缺少地址
+
+- **WHEN** 任一目标主机没有可用 IP
+- **THEN** 系统拒绝执行并返回可理解错误，错误信息标识缺少地址的主机
+
+#### Scenario: 无凭据授权的任务执行被拒绝
+
+- **WHEN** 仅具备 `release.tasks` 但不具备 `system.credentials` 的用户尝试创建、更新或执行引用已存凭证的 Ansible 发布任务
+- **THEN** 系统拒绝请求并返回权限不足，且不泄露凭证明文、不执行任务
+
+#### Scenario: 兼容旧单主机任务
+
+- **WHEN** 系统读取或执行仅包含旧 `resource_id`（无 `resource_ids`）的历史 Ansible 任务
+- **THEN** 系统按单目标主机正常展示与执行，行为与升级前一致
+
+#### Scenario: 兼容旧路径模式任务
+
+- **WHEN** 系统读取或执行仅包含历史 `playbook` 路径且无 inline 内容的旧 Ansible 任务
+- **THEN** 系统按原路径模式正常展示与执行，行为与升级前一致
+
+#### Scenario: 兼容旧 inline Playbook 任务
+
+- **WHEN** 系统读取或执行历史 `playbook_mode=inline` 且包含 `playbook_content` 的旧 Ansible 任务
+- **THEN** 系统按 inline 内容正常展示与执行，行为与升级前一致
+
+## ADDED Requirements
+
+### Requirement: SSH CA 签发请求与内网 Agent 接口
+
+系统 SHALL 为 `ssh_ca_agent` 凭证提供签发请求记录与内网 agent 出站接口。agent 接口 MUST 使用独立鉴权（非用户会话），且请求/结果处理 MUST 幂等。
+
+#### Scenario: agent 拉取待签请求
+
+- **WHEN** 已鉴权的内网 CA agent 出站调用 pull 接口
+- **THEN** 系统返回待处理签发请求（含 request_id、公钥、模式、主体、TTL、任务上下文），无待处理时返回空结果
+
+#### Scenario: agent 回传签名证书
+
+- **WHEN** 已鉴权的内网 CA agent 回传与待处理请求匹配的签名结果
+- **THEN** 系统记录证书结果并使对应执行流程继续，重复回传同一 request_id 不产生重复生效结果
+
+#### Scenario: agent 回传失败结果
+
+- **WHEN** 已鉴权的内网 CA agent 回传拒绝或错误结果
+- **THEN** 系统记录失败原因并使对应执行流程失败
+
+#### Scenario: 未鉴权访问 agent 接口
+
+- **WHEN** 未提供有效 agent 鉴权的调用方访问 pull/result 接口
+- **THEN** 系统拒绝请求且不泄露签发请求内容
