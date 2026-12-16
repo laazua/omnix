@@ -1,0 +1,34 @@
+<script setup lang="ts">
+import { computed, watch } from 'vue'
+const props = withDefaults(defineProps<{ total: number; page: number; pageSize: number; sizes?: number[] }>(), { sizes: () => [10, 20, 50] })
+const emit = defineEmits<{ (e: 'update:page', v: number): void; (e: 'update:pageSize', v: number): void }>()
+const pages = computed(() => Math.max(1, Math.ceil(props.total / (props.pageSize || 10))))
+const from = computed(() => props.total === 0 ? 0 : (props.page - 1) * props.pageSize + 1)
+const to = computed(() => Math.min(props.page * props.pageSize, props.total))
+function setPage(p: number) { emit('update:page', Math.min(Math.max(1, p), pages.value)) }
+function setSize(e: Event) { emit('update:pageSize', Number((e.target as HTMLSelectElement).value)); emit('update:page', 1) }
+watch(pages, (n) => { if (props.page > n) emit('update:page', n) })
+</script>
+
+<template>
+  <div v-if="total > 0" class="pager">
+    <span class="muted pager-info">共 {{ total }} 条，第 {{ from }}-{{ to }} 条</span>
+    <div class="pager-actions">
+      <label class="muted pager-size">每页
+        <select :value="pageSize" @change="setSize">
+          <option v-for="s in sizes" :key="s" :value="s">{{ s }}</option>
+        </select>
+      </label>
+      <button class="btn ghost btn-xs" type="button" :disabled="page <= 1" @click="setPage(page - 1)">上一页</button>
+      <span class="muted pager-page">{{ page }} / {{ pages }}</span>
+      <button class="btn ghost btn-xs" type="button" :disabled="page >= pages" @click="setPage(page + 1)">下一页</button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.pager { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0 4px; flex-wrap:wrap; }
+.pager-info, .pager-page, .pager-size { font-size:12px; }
+.pager-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.pager-size select { margin-left:6px; padding:4px 6px; font-size:12px; }
+</style>

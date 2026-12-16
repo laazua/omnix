@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
 import Drawer from '../components/Drawer.vue'
+import Pager from '../components/Pager.vue'
 import { confirmDialog, pushToast } from '../store/ui'
 
 const items = ref<any[]>([])
@@ -11,7 +12,10 @@ const error = ref('')
 const flash = ref('')
 const editing = ref<any>(null)
 const showDrawer = ref(false)
+const page = ref(1)
+const pageSize = ref(10)
 const form = ref<any>({ name:'', type:'ssh', auth_type:'password', username:'', port:22, secret:'' })
+const pagedItems = computed(() => items.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 
 async function load(){
   error.value=''
@@ -65,7 +69,7 @@ onMounted(load)
     <table>
       <thead><tr><th>名称</th><th>类型</th><th>认证方式</th><th>用户/端口</th><th>密钥</th><th>时间</th><th>操作</th></tr></thead>
       <tbody>
-        <tr v-for="c in items" :key="c.id">
+        <tr v-for="c in pagedItems" :key="c.id">
           <td>{{c.name}}</td>
           <td>{{c.type}}</td>
           <td>{{authTypeText(c)}}</td>
@@ -80,6 +84,7 @@ onMounted(load)
         <tr v-if="!items.length"><td colspan="7"><EmptyState title="暂无凭证" desc="创建一个凭证供发布任务引用。" /></td></tr>
       </tbody>
     </table>
+    <Pager :total="items.length" v-model:page="page" v-model:pageSize="pageSize" />
   </section>
 
   <Drawer :open="showDrawer" :title="editing ? '编辑凭证' : '新增凭证'" @close="reset">

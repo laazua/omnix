@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
+import Pager from '../components/Pager.vue'
 import { confirmDialog, pushToast } from '../store/ui'
 
 type Role = { id: number; name: string; code: string }
@@ -19,6 +20,9 @@ const selected = ref<number[]>([])
 const rolesOpen = ref(false)
 const editing = ref<UserRow | null>(null)
 const showDrawer = ref(false)
+const page = ref(1)
+const pageSize = ref(10)
+const pagedUsers = computed(() => users.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 
 function toggle(id: number) {
   const i = selected.value.indexOf(id)
@@ -116,7 +120,7 @@ onMounted(load)
         <tr><th>用户名</th><th>角色</th><th>操作</th></tr>
       </thead>
       <tbody>
-        <tr v-for="u in users" :key="u.id">
+        <tr v-for="u in pagedUsers" :key="u.id">
           <td>{{ u.username }}</td>
           <td>{{ roleNames(u) }}</td>
           <td>
@@ -126,6 +130,7 @@ onMounted(load)
         </tr>
       </tbody>
     </table>
+    <Pager :total="users.length" v-model:page="page" v-model:pageSize="pageSize" />
   </section>
 
   <Drawer :open="showDrawer" :title="editing ? `编辑用户 ${editing.username}` : '新建用户'" @close="reset">

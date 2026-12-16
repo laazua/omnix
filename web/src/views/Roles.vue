@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
+import Pager from '../components/Pager.vue'
 import { confirmDialog, pushToast } from '../store/ui'
 
 type Permission = { id: number; code: string; name: string; type: string; parent_id?: number | null }
@@ -22,6 +23,9 @@ const permsOpen = ref(false)
 
 const editing = ref<Role | null>(null)
 const showDrawer = ref(false)
+const page = ref(1)
+const pageSize = ref(10)
+const pagedRoles = computed(() => roles.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 
 const rootPermissions = computed(() => permissions.value.filter((p) => !p.parent_id))
 const childrenOf = (id: number) => permissions.value.filter((p) => p.parent_id === id)
@@ -142,7 +146,7 @@ onMounted(load)
         <tr><th>名称</th><th>编码</th><th>描述</th><th>权限数</th><th>操作</th></tr>
       </thead>
       <tbody>
-        <tr v-for="r in roles" :key="r.id">
+        <tr v-for="r in pagedRoles" :key="r.id">
           <td>{{ r.name }}</td>
           <td><code>{{ r.code }}</code></td>
           <td>{{ r.description }}</td>
@@ -154,6 +158,7 @@ onMounted(load)
         </tr>
       </tbody>
     </table>
+    <Pager :total="roles.length" v-model:page="page" v-model:pageSize="pageSize" />
   </section>
 
   <Drawer :open="showDrawer" :title="editing ? '编辑角色' : '新建角色'" @close="reset">

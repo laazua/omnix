@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { api } from '../api/client'
+import Pager from '../components/Pager.vue'
 
 const tasks = ref<any[]>([])
 const detail = ref<any>(null)
 const error = ref('')
 const showLog = ref(true)
+const page = ref(1)
+const pageSize = ref(10)
+const pagedTasks = computed(() => tasks.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 
 async function load(){
   error.value=''
@@ -24,7 +28,7 @@ onMounted(load)
     <table>
       <thead><tr><th>ID</th><th>任务</th><th>类型</th><th>状态</th><th>结束时间</th><th>操作</th></tr></thead>
       <tbody>
-        <tr v-for="t in tasks" :key="t.id">
+        <tr v-for="t in pagedTasks" :key="t.id">
           <td>{{t.id}}</td>
           <td>{{t.name}}</td>
           <td>{{t.type}}</td>
@@ -35,6 +39,7 @@ onMounted(load)
         <tr v-if="!tasks.length"><td colspan="6" class="muted">暂无日志</td></tr>
       </tbody>
     </table>
+    <Pager :total="tasks.length" v-model:page="page" v-model:pageSize="pageSize" />
   </section>
   <section v-if="detail" class="card">
     <h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>日志 #{{detail.id}} - {{detail.name}}</span><button class="btn ghost" type="button" @click="showLog=!showLog">{{showLog ? '折叠日志' : '展开日志'}}</button></h2>

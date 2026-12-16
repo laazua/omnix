@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { api } from '../api/client'
 import EmptyState from '../components/EmptyState.vue'
+import Pager from '../components/Pager.vue'
 
 const runs = ref<any[]>([])
 const error = ref('')
 const detail = ref<any>(null)
+const page = ref(1)
+const pageSize = ref(10)
+const pagedRuns = computed(() => runs.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 
 function evidenceItems(r:any){
   try { const v = JSON.parse(r?.evidence_json || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
@@ -35,7 +39,7 @@ onMounted(load)
     <table v-if="runs.length">
       <thead><tr><th>时间</th><th>连接</th><th>发起人</th><th>状态</th><th>现象</th><th>操作</th></tr></thead>
       <tbody>
-        <tr v-for="r in runs" :key="r.id">
+        <tr v-for="r in pagedRuns" :key="r.id">
           <td>{{ r.created_at }}</td>
           <td>{{ r.connection_id }}</td>
           <td>{{ r.requester }}</td>
@@ -45,6 +49,7 @@ onMounted(load)
         </tr>
       </tbody>
     </table>
+    <Pager v-if="runs.length" :total="runs.length" v-model:page="page" v-model:pageSize="pageSize" />
     <EmptyState v-else title="暂无诊断记录" desc="发起一次诊断后，记录会显示在这里。" />
   </section>
 

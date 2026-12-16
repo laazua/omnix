@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { auth } from '../store/auth'
 import PageHeader from '../components/PageHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
+import Pager from '../components/Pager.vue'
 const route = useRoute(); const router = useRouter()
 const items = ref<any[]>([])
 const types = ref<string[]>([])
@@ -27,6 +28,9 @@ const cloudAccounts = ref<any[]>([])
 const syncAccountID = ref<number>(0)
 const syncLoading = ref(false)
 const loading = ref(false)
+const page = ref(1)
+const pageSize = ref(10)
+const pagedItems = computed(() => items.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 
 async function load(){
   loading.value = true
@@ -118,7 +122,7 @@ function costText(r:any){
   return `${r.cost_amount} ${r.currency||'CNY'}${r.billing_cycle?'/'+r.billing_cycle:''}`
 }
 onMounted(load)
-watch(() => route.fullPath, load)
+watch(() => route.fullPath, () => { page.value = 1; load() })
 </script>
 <template>
   <PageHeader title="资源台账" desc="统一管理云资源与自建资源，支持筛选、导入与同步。">
@@ -182,7 +186,7 @@ watch(() => route.fullPath, load)
   <table v-else>
     <thead><tr><th>名称</th><th>类型</th><th>状态</th><th>IP</th><th>负责人</th><th>部门</th><th>到期</th><th>成本</th><th>标签</th></tr></thead>
     <tbody>
-      <tr v-for="r in items" :key="r.id" :class="['row-'+(expiryState(r)||'normal')]">
+      <tr v-for="r in pagedItems" :key="r.id" :class="['row-'+(expiryState(r)||'normal')]">
         <td>
           <a :href="`/resources/${r.id}`" @click.prevent="router.push(`/resources/${r.id}`)">{{r.name}}</a>
           <div v-if="r.released_at" class="muted small">已退出持有</div>

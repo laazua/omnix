@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { auth } from '../store/auth'
+import Pager from '../components/Pager.vue'
 const route=useRoute(); const router=useRouter()
 const t=ref<any>(null); const logs=ref<any[]>([]); const candidates=ref<any[]>([]); const resource=ref<any>(null)
 const reason=ref(''); const resourceId=ref<number|undefined>(undefined); const flash=ref(''); const error=ref('')
+const page=ref(1); const pageSize=ref(10)
+const pagedLogs=computed(()=>logs.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 async function load(){
   error.value=''
   try {
@@ -47,7 +50,7 @@ onMounted(load)
   <table class="logs" v-if="logs.length">
     <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>变更</th></tr></thead>
     <tbody>
-      <tr v-for="l in logs" :key="l.id">
+      <tr v-for="l in pagedLogs" :key="l.id">
         <td>{{l.created_at}}</td><td>{{l.actor}}</td>
         <td>{{({approve:'审批通过',reject:'驳回',start:'开始处理',fulfill:'完成',cancel:'取消'} as any)[l.action]||l.action}}</td>
         <td><div v-for="row in (l.rows||[])" :key="row.field"><code>{{row.field}}</code>: {{row.text}}</div></td>
