@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"omnix/internal/domain"
+	"regexp"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 func MigrateRelease(db *sql.DB) error {
@@ -355,6 +358,59 @@ func firstReleaseResourceID(ids []int64) int64 {
 	return ids[0]
 }
 
+const maxPlaybookContentBytes = 256 * 1024
+
+var releasePlaybookPathRe = regexp.MustCompile(`^[A-Za-z0-9._@:/+=,\-]+$`)
+
+func strAny(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+func normalizeAnsibleReleaseConfig(config map[string]any) (map[string]any, error) {
+	if config == nil {
+		config = map[string]any{}
+	}
+	mode := strings.TrimSpace(strAny(config["playbook_mode"]))
+	content := strAny(config["playbook_content"])
+	playbook := strings.TrimSpace(strAny(config["playbook"]))
+	if mode == "" {
+		if strings.TrimSpace(content) != "" {
+			mode = "inline"
+		} else {
+			mode = "path"
+		}
+	}
+	switch mode {
+	case "inline":
+		if strings.TrimSpace(content) == "" {
+			return nil, &domain.ValidationError{Messages: []string{"playbook_content 不能为空"}}
+		}
+		if len([]byte(content)) > maxPlaybookContentBytes {
+			return nil, &domain.ValidationError{Messages: []string{"playbook_content 超过大小上限(256KB)"}}
+		}
+		var v any
+		if err := yaml.Unmarshal([]byte(content), &v); err != nil {
+			return nil, &domain.ValidationError{Messages: []string{"playbook_content 不是合法 YAML"}}
+		}
+		config["playbook_mode"] = "inline"
+		config["playbook_content"] = content
+		config["playbook"] = playbook
+	case "path":
+		if playbook == "" {
+			return nil, &domain.ValidationError{Messages: []string{"playbook 路径不能为空"}}
+		}
+		if !releasePlaybookPathRe.MatchString(playbook) {
+			return nil, &domain.ValidationError{Messages: []string{"playbook 路径无效"}}
+		}
+		config["playbook_mode"] = "path"
+		config["playbook"] = playbook
+	default:
+		return nil, &domain.ValidationError{Messages: []string{"playbook_mode 无效"}}
+	}
+	return config, nil
+}
+
 func CreateReleaseTask(name, typ string, credentialID, resourceID int64, resourceIDs []int64, config map[string]any, createdBy string) (int64, error) {
 	name = strings.TrimSpace(name)
 	typ = strings.TrimSpace(typ)
@@ -371,6 +427,13 @@ func CreateReleaseTask(name, typ string, credentialID, resourceID int64, resourc
 	}
 	if typ == "ansible_host" && len(ids) == 0 {
 		return 0, &domain.ValidationError{Messages: []string{"缺少必填字段: resource_ids"}}
+	}
+	if typ == "ansible_host" {
+		nc, err := normalizeAnsibleReleaseConfig(config)
+		if err != nil {
+			return 0, err
+		}
+		config = nc
 	}
 	b, _ := json.Marshal(config)
 	db, err := Open()
@@ -597,6 +660,13 @@ func UpdateReleaseTask(id int64, name, typ string, credentialID, resourceID int6
 	}
 	if typ == "ansible_host" && len(ids) == 0 {
 		return &domain.ValidationError{Messages: []string{"缺少必填字段: resource_ids"}}
+	}
+	if typ == "ansible_host" {
+		nc, err := normalizeAnsibleReleaseConfig(config)
+		if err != nil {
+			return err
+		}
+		config = nc
 	}
 	b, _ := json.Marshal(config)
 	db, err := Open()

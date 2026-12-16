@@ -127,3 +127,38 @@ func fmtInt64(v int64) string {
 	}
 	return string(b[i:])
 }
+
+func TestReleaseTaskInlinePlaybookValidation(t *testing.T) {
+	t.Setenv("OMNIX_ENCRYPTION_KEY", "test-release-key-123456")
+	env := newTestEnv(t)
+	env.mustLogin("admin", "adminpw")
+
+	r1, _, err := store.CreateResource(map[string]string{"name": "h1", "type": "云主机", "status": "在用", "owner": "ops", "department": "it", "ip": "1.1.1.1"}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body := env.postJSON("/api/release/credentials", map[string]any{
+		"name": "cred1", "type": "ssh", "auth_type": "password", "username": "root", "port": 22, "secret": "pw",
+	})
+	var credRes map[string]any
+	_ = json.Unmarshal([]byte(body), &credRes)
+	credID := int64(credRes["id"].(float64))
+
+	resp, body = env.postJSON("/api/release/tasks", map[string]any{
+		"name": "deploy-inline", "type": "ansible_host", "credential_id": credID,
+		"resource_ids": []int64{r1},
+		"config":       map[string]any{"playbook_mode": "inline", "playbook_content": "- hosts: all\n  tasks: []\n"},
+	})
+	if resp.StatusCode != 200 && resp.StatusCode != 201 {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
+	}
+
+	resp, body = env.postJSON("/api/release/tasks", map[string]any{
+		"name": "bad-inline", "type": "ansible_host", "credential_id": credID,
+		"resource_ids": []int64{r1},
+		"config":       map[string]any{"playbook_mode": "inline", "playbook_content": ":\n  - bad"},
+	})
+	if resp.StatusCode == 200 || resp.StatusCode == 201 {
+		t.Fatalf("expected validation error, got %d body=%s", resp.StatusCode, body)
+	}
+}

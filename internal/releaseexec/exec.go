@@ -312,6 +312,40 @@ func loadAnsibleTargets(task domain.ReleaseTask, cfg map[string]any) ([]ansibleT
 	return targets, nil
 }
 
+func resolveAnsiblePlaybook(cfg map[string]any, dir string) (string, error) {
+	mode := strings.TrimSpace(str(cfg, "playbook_mode"))
+	content := str(cfg, "playbook_content")
+	playbook := str(cfg, "playbook")
+	if mode == "" {
+		if strings.TrimSpace(content) != "" {
+			mode = "inline"
+		} else {
+			mode = "path"
+		}
+	}
+	switch mode {
+	case "inline":
+		if strings.TrimSpace(content) == "" {
+			return "", fmt.Errorf("playbook_content 不能为空")
+		}
+		if len([]byte(content)) > 256*1024 {
+			return "", fmt.Errorf("playbook_content 超过大小上限(256KB)")
+		}
+		p := filepath.Join(dir, "playbook.yml")
+		if err := os.WriteFile(p, []byte(content), 0600); err != nil {
+			return "", err
+		}
+		return p, nil
+	case "path":
+		if playbook == "" || !safeName.MatchString(playbook) {
+			return "", fmt.Errorf("playbook 路径无效")
+		}
+		return playbook, nil
+	default:
+		return "", fmt.Errorf("playbook_mode 无效")
+	}
+}
+
 func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (string, error) {
 	cred, err := store.GetReleaseCredential(task.CredentialID)
 	if err != nil || cred == nil {
@@ -327,10 +361,6 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (str
 	targets, err := loadAnsibleTargets(task, cfg)
 	if err != nil {
 		return "", err
-	}
-	playbook := str(cfg, "playbook")
-	if playbook == "" || !safeName.MatchString(playbook) {
-		return "", fmt.Errorf("playbook 路径无效")
 	}
 	ansibleBin := str(cfg, "ansible_bin")
 	if ansibleBin == "" {
@@ -357,6 +387,11 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (str
 		return "", err
 	}
 	defer os.RemoveAll(dir)
+
+	playbookArg, err := resolveAnsiblePlaybook(cfg, dir)
+	if err != nil {
+		return "", err
+	}
 
 	authLine := ""
 	authType := strings.TrimSpace(cred.AuthType)
@@ -404,7 +439,7 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (str
 	if pythonPath != "" {
 		env = append(env, "PYTHONPATH="+pythonPath)
 	}
-	out, err := runCmd(ctx, ansibleBin, []string{"-i", invPath, playbook, "--extra-vars", extraVars}, env, sink)
+	out, err := runCmd(ctx, ansibleBin, []string{"-i", invPath, playbookArg, "--extra-vars", extraVars}, env, sink)
 	return header + out, err
 }
 
