@@ -183,48 +183,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
               <span class="selected-host-name">{{hostLabel(Number(id))}}</span>
               <button type="button" class="chip-remove" @click="form.resource_ids=(form.resource_ids||[]).filter((x:any)=>Number(x)!==Number(id))" :aria-label="`移除 ${hostLabel(Number(id))}`">×</button>
             </span>
-          
-  <div v-if="showHostPicker" class="host-picker-overlay" @click.self="showHostPicker=false">
-    <div class="host-picker-modal" role="dialog" aria-label="选择目标主机">
-      <div class="host-picker-modal-head">
-        <div>
-          <h3>选择目标主机</h3>
-          <div class="muted">已选 {{(form.resource_ids||[]).length}} / {{resources.length}} 台</div>
-        </div>
-        <button type="button" class="btn ghost" @click="showHostPicker=false">完成</button>
-      </div>
-      <div class="tag-tabs">
-        <button type="button" class="tag-tab" :class="{active:activeTag==='全部'}" @click="activeTag='全部'">全部 <span class="tag-tab-count">{{resources.length}}</span></button>
-        <button v-for="g in groupedResources" :key="g.tag" type="button" class="tag-tab" :class="{active:activeTag===g.tag}" @click="activeTag=g.tag">
-          {{g.tag}} <span class="tag-tab-count">{{selectedInGroup(g.items)}}/{{g.items.length}}</span>
-        </button>
-      </div>
-      <div class="host-list-head">
-        <label class="host-group-check" title="全选/取消当前列表">
-          <input type="checkbox" :checked="groupAllSelected(visibleItems)" @change="toggleGroup(visibleItems, ($event.target as HTMLInputElement).checked)">
-          <span class="host-list-title">{{activeGroupLabel}}</span>
-        </label>
-        <div class="host-picker-actions">
-          <span class="muted">{{visibleItems.length}} 台</span>
-          <button type="button" class="btn ghost btn-xs" @click="toggleGroup(visibleItems,true)">选中当前</button>
-          <button type="button" class="btn ghost btn-xs" @click="toggleGroup(visibleItems,false)">取消当前</button>
-        </div>
-      </div>
-      <div class="host-group-items picker-list">
-        <label v-for="r in visibleItems" :key="r.id" class="host-opt">
-          <input type="checkbox" :value="Number(r.id)" v-model="form.resource_ids">
-          <span class="host-name">{{r.name}}</span>
-          <span class="host-ip muted">{{r.ip || r.private_ip || r.public_ip || '-'}}</span>
-          <span class="host-meta muted">
-            <span v-if="activeTag==='全部'" class="host-tag">{{(resourceTags(r)[0] || '未分组')}}</span>
-            <span v-if="r.env">{{r.env}}</span>
-          </span>
-        </label>
-        <div v-if="!visibleItems.length" class="muted" style="padding:10px 6px">暂无可选主机</div>
-      </div>
-    </div>
-  </div>
-</template>
+          </template>
           <span v-else class="muted">未选择主机，点击“选择主机”进行勾选</span>
         </div>
       </div>
@@ -293,6 +252,47 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
     </div>
     <pre v-if="showLog" style="white-space:pre-wrap;background:#111;color:#eee;padding:12px;border-radius:8px;max-height:500px;overflow:auto">{{shownLog}}</pre>
   </section>
+
+  <div v-if="showHostPicker" class="host-picker-overlay" @click.self="showHostPicker=false">
+    <div class="host-picker-modal" role="dialog" aria-label="选择目标主机">
+      <div class="host-picker-modal-head">
+        <div>
+          <h3>选择目标主机</h3>
+          <div class="muted">已选 {{(form.resource_ids||[]).length}} / {{resources.length}} 台</div>
+        </div>
+        <button type="button" class="btn ghost" @click="showHostPicker=false">完成</button>
+      </div>
+      <div class="tag-tabs">
+        <button type="button" class="tag-tab" :class="{active:activeTag==='全部'}" @click="activeTag='全部'">全部 <span class="tag-tab-count">{{resources.length}}</span></button>
+        <button v-for="g in groupedResources" :key="g.tag" type="button" class="tag-tab" :class="{active:activeTag===g.tag}" @click="activeTag=g.tag">
+          {{g.tag}} <span class="tag-tab-count">{{selectedInGroup(g.items)}}/{{g.items.length}}</span>
+        </button>
+      </div>
+      <div class="host-list-head">
+        <label class="host-group-check" title="全选/取消当前列表">
+          <input type="checkbox" :checked="groupAllSelected(visibleItems)" @change="toggleGroup(visibleItems, ($event.target as HTMLInputElement).checked)">
+          <span class="host-list-title">{{activeGroupLabel}}</span>
+        </label>
+        <div class="host-picker-actions">
+          <span class="muted">{{visibleItems.length}} 台</span>
+          <button type="button" class="btn ghost btn-xs" @click="toggleGroup(visibleItems,true)">选中当前</button>
+          <button type="button" class="btn ghost btn-xs" @click="toggleGroup(visibleItems,false)">取消当前</button>
+        </div>
+      </div>
+      <div class="host-group-items picker-list">
+        <label v-for="r in visibleItems" :key="r.id" class="host-opt">
+          <input type="checkbox" :value="Number(r.id)" v-model="form.resource_ids">
+          <span class="host-name">{{r.name}}</span>
+          <span class="host-ip muted">{{r.ip || r.private_ip || r.public_ip || '-'}}</span>
+          <span class="host-meta muted">
+            <span v-if="activeTag==='全部'" class="host-tag">{{(resourceTags(r)[0] || '未分组')}}</span>
+            <span v-if="r.env">{{r.env}}</span>
+          </span>
+        </label>
+        <div v-if="!visibleItems.length" class="muted" style="padding:10px 6px">暂无可选主机</div>
+      </div>
+    </div>
+  </div>
 </template>
 
 <style scoped>
