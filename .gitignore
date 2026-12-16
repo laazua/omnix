@@ -14,3 +14,5 @@ cloud-sandbox.db
 
 omnix.db-shm
 omnix.db-wal
+
+playbooks/
