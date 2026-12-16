@@ -122,6 +122,33 @@ function resourceTags(r:any): string[] {
 }
 const activeTag = ref<string>('全部')
 const showHostPicker = ref(false)
+const hostQuery = ref('')
+const hostSuggestions = computed(() => {
+  const q = hostQuery.value.trim().toLowerCase()
+  if (!q) return []
+  const selected = new Set((form.value.resource_ids||[]).map((n:any)=>Number(n)))
+  return resources.value.filter((r:any) => {
+    const hay = [r.name, r.ip, r.private_ip, r.public_ip, r.env, ...(resourceTags(r))].filter(Boolean).join(' ').toLowerCase()
+    return hay.includes(q)
+  }).slice(0, 8).map((r:any) => ({...r, _selected: selected.has(Number(r.id))}))
+})
+function addHost(id:number){
+  const ids = new Set<number>((form.value.resource_ids||[]).map((n:any)=>Number(n)))
+  ids.add(Number(id))
+  form.value.resource_ids = Array.from(ids)
+}
+function toggleHostById(id:number){
+  const ids = new Set<number>((form.value.resource_ids||[]).map((n:any)=>Number(n)))
+  const n = Number(id)
+  if(ids.has(n)) ids.delete(n); else ids.add(n)
+  form.value.resource_ids = Array.from(ids)
+}
+function pickFirstSuggestion(){
+  const first = hostSuggestions.value[0]
+  if(!first) return
+  toggleHostById(Number(first.id))
+  hostQuery.value = ''
+}
 const groupedResources = computed(() => {
   const groups = new Map<string, any[]>()
   for (const r of resources.value) {
@@ -177,14 +204,25 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
             <button type="button" class="btn ghost btn-xs" @click="form.resource_ids=[]">清空</button>
           </div>
         </div>
-        <div class="selected-hosts" :class="{empty:!(form.resource_ids||[]).length}">
-          <template v-if="(form.resource_ids||[]).length">
-            <span v-for="id in (form.resource_ids||[])" :key="id" class="selected-host-chip">
-              <span class="selected-host-name">{{hostLabel(Number(id))}}</span>
-              <button type="button" class="chip-remove" @click="form.resource_ids=(form.resource_ids||[]).filter((x:any)=>Number(x)!==Number(id))" :aria-label="`移除 ${hostLabel(Number(id))}`">×</button>
-            </span>
-          </template>
-          <span v-else class="muted">未选择主机，点击“选择主机”进行勾选</span>
+        <div class="selected-hosts-wrap">
+          <div class="selected-hosts" :class="{empty:!(form.resource_ids||[]).length}">
+            <template v-if="(form.resource_ids||[]).length">
+              <span v-for="id in (form.resource_ids||[])" :key="id" class="selected-host-chip">
+                <span class="selected-host-name">{{hostLabel(Number(id))}}</span>
+                <button type="button" class="chip-remove" @click="form.resource_ids=(form.resource_ids||[]).filter((x:any)=>Number(x)!==Number(id))" :aria-label="`移除 ${hostLabel(Number(id))}`">×</button>
+              </span>
+            </template>
+            <input v-model="hostQuery" class="host-search-input" type="text" :placeholder="(form.resource_ids||[]).length ? '搜索并添加主机...' : '搜索主机名/IP/标签进行选择...'" @keydown.enter.prevent="pickFirstSuggestion()" @keydown.esc="hostQuery=''">
+          </div>
+          <div v-if="hostQuery.trim()" class="host-suggest">
+            <button v-for="r in hostSuggestions" :key="r.id" type="button" class="host-suggest-item" @click="toggleHostById(Number(r.id)); hostQuery=''">
+              <span class="suggest-check" :class="{on:r._selected}">{{r._selected ? '✓' : '+'}}</span>
+              <span class="host-name">{{r.name}}</span>
+              <span class="host-ip muted">{{r.ip || r.private_ip || r.public_ip || '-'}}</span>
+              <span class="host-tag">{{(resourceTags(r)[0] || '未分组')}}</span>
+            </button>
+            <div v-if="!hostSuggestions.length" class="muted" style="padding:8px 10px;font-size:12px">无匹配主机</div>
+          </div>
         </div>
       </div>
       <label v-if="form.type==='ansible_host'" class="wide">Playbook 路径<input v-model="form.playbook" placeholder="/srv/playbooks/deploy.yml" required></label>
@@ -299,8 +337,15 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
 .host-picker-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
 .host-picker-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .btn-xs{padding:2px 10px;font-size:12px;line-height:1.6}
+.selected-hosts-wrap{position:relative}
 .selected-hosts{min-height:42px;max-height:96px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;background:#fff;padding:8px;display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start}
 .selected-hosts.empty{align-items:center}
+.host-search-input{border:0;outline:none;min-width:180px;flex:1 1 180px;padding:4px 2px;font-size:13px;background:transparent;color:#111827}
+.host-suggest{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;background:#fff;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 10px 24px rgba(15,23,42,.12);max-height:260px;overflow:auto}
+.host-suggest-item{width:100%;display:grid;grid-template-columns:24px minmax(100px,1fr) minmax(100px,1fr) auto;gap:10px;align-items:center;padding:8px 10px;border:0;background:#fff;text-align:left;cursor:pointer;font-size:13px}
+.host-suggest-item:hover{background:#f8fafc}
+.suggest-check{width:20px;height:20px;border-radius:999px;border:1px solid #cbd5e1;display:inline-flex;align-items:center;justify-content:center;color:#64748b;font-size:12px}
+.suggest-check.on{background:#eff6ff;border-color:#93c5fd;color:#2563eb}
 .selected-host-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 8px;border-radius:999px;background:#f1f5f9;color:#334155;font-size:12px;line-height:1.4}
 .selected-host-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
 .chip-remove{border:0;background:transparent;color:#64748b;cursor:pointer;padding:0 2px;font-size:14px;line-height:1}
