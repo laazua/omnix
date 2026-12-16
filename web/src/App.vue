@@ -44,6 +44,7 @@ const groups = computed<Group[]>(() => {
       { label: '用户管理', to: '/users', icon: 'users', permission: 'system.users' },
       { label: '角色管理', to: '/roles', icon: 'role', permission: 'system.roles' },
       { label: '权限管理', to: '/permissions', icon: 'lock', permission: 'system.permissions' },
+      { label: '认证管理', to: '/system/credentials', icon: 'key', permission: 'release.auth' },
     ] },
     { name: '资源管理', icon: 'resource', permission: 'resource', items: [
       { label: '资源列表', to: '/resources', icon: 'resource', permission: 'resource.list' },
@@ -53,7 +54,6 @@ const groups = computed<Group[]>(() => {
     { name: '发版管理', icon: 'pipeline', permission: 'release', items: [
       { label: '发布任务', to: '/pipelines', icon: 'pipeline', permission: 'release.tasks' },
       { label: '日志管理', to: '/pipeline-logs', icon: 'log', permission: 'release.logs' },
-      { label: '认证管理', to: '/pipeline-auth', icon: 'key', permission: 'release.auth' },
     ] },
     { name: 'AI助手', icon: 'ai', permission: 'assistant', items: [
       { label: 'AI助手', to: '/assistant', icon: 'ai', permission: 'assistant' },
@@ -74,9 +74,9 @@ const breadcrumbs = computed(() => {
   const p = route.path
   if (!t || p === '/home' || p === '/login') return [] as {label:string; to?:string}[]
   const group =
-    p.startsWith('/users') || p.startsWith('/roles') || p.startsWith('/permissions') ? '系统管理' :
+    p.startsWith('/users') || p.startsWith('/roles') || p.startsWith('/permissions') || p.startsWith('/system/') || p === '/pipeline-auth' ? '系统管理' :
     p.startsWith('/resources') || p.startsWith('/tickets') || p.startsWith('/cloud-accounts') ? '资源管理' :
-    p.startsWith('/pipelines') || p.startsWith('/pipeline-logs') || p.startsWith('/pipeline-auth') ? '发版管理' :
+    p.startsWith('/pipelines') || p.startsWith('/pipeline-logs') ? '发版管理' :
     p.startsWith('/assistant') ? 'AI助手' : ''
   const items: {label:string; to?:string}[] = []
   if (group) items.push({label: group})
