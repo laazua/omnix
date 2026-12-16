@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"omnix/internal/domain"
 	"omnix/internal/store"
+	"strings"
 )
 
 func userHas(u *domain.User, code string) bool {
@@ -135,15 +136,15 @@ func (a *App) apiPermissionUpdate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	if in.Code != "" && in.Code != existing.Code {
-		writeAPIError(w, http.StatusBadRequest, "权限 code 创建后不可修改")
-		return
+	code := strings.TrimSpace(in.Code)
+	if code == "" {
+		code = existing.Code
 	}
 	var parent sql.NullInt64
 	if in.ParentID != nil {
 		parent = sql.NullInt64{Int64: *in.ParentID, Valid: true}
 	}
-	if err := store.UpdatePermission(id, in.Name, in.Type, parent, in.Sort); err != nil {
+	if err := store.UpdatePermission(id, code, in.Name, in.Type, parent, in.Sort); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}

@@ -94,7 +94,7 @@ func defaultPermissions() []permSeed {
 		{Code: "release", Name: "发版管理", Type: "group", Sort: 40},
 		{Code: "release.tasks", Name: "发布任务", Type: "page", Parent: "release", Sort: 41},
 		{Code: "release.logs", Name: "日志管理", Type: "page", Parent: "release", Sort: 42},
-		{Code: "release.auth", Name: "认证管理", Type: "page", Parent: "release", Sort: 43},
+		{Code: "system.credentials", Name: "认证管理", Type: "page", Parent: "system", Sort: 24},
 		{Code: "assistant", Name: "AI助手", Type: "page", Sort: 50},
 		{Code: "assistant.connection", Name: "诊断连接", Type: "page", Sort: 51},
 		{Code: "assistant.model", Name: "模型配置", Type: "page", Sort: 52},
@@ -103,8 +103,8 @@ func defaultPermissions() []permSeed {
 }
 
 func defaultRolePerms() map[string][]string {
-	all := []string{"home", "system", "system.users", "system.roles", "system.permissions", "resource", "resource.list", "resource.tickets", "resource.cloud_accounts", "resource.manage", "resource.tickets.approve", "resource.tickets.manage", "release", "release.tasks", "release.logs", "release.auth", "assistant", "assistant.connection", "assistant.model", "assistant.run"}
-	ops := []string{"home", "resource", "resource.list", "resource.tickets", "resource.manage", "resource.tickets.manage", "release", "release.tasks", "release.logs", "release.auth", "assistant", "assistant.run"}
+	all := []string{"home", "system", "system.users", "system.roles", "system.permissions", "system.credentials", "resource", "resource.list", "resource.tickets", "resource.cloud_accounts", "resource.manage", "resource.tickets.approve", "resource.tickets.manage", "release", "release.tasks", "release.logs", "assistant", "assistant.connection", "assistant.model", "assistant.run"}
+	ops := []string{"home", "resource", "resource.list", "resource.tickets", "resource.manage", "resource.tickets.manage", "release", "release.tasks", "release.logs", "system.credentials", "assistant", "assistant.run"}
 	req := []string{"home", "resource", "resource.list", "resource.tickets"}
 	return map[string][]string{"admin": all, "ops": ops, "requester": req}
 }
@@ -125,7 +125,39 @@ func MigrateRBAC(db *sql.DB) error {
 	return backfillUserRoles(db)
 }
 
+func migratePermissionCodes(db *sql.DB) error {
+	var oldID, newID int64
+	errOld := db.QueryRow("SELECT id FROM permission WHERE code = $1", "release.auth").Scan(&oldID)
+	if errors.Is(errOld, sql.ErrNoRows) {
+		return nil
+	}
+	if errOld != nil {
+		return errOld
+	}
+	errNew := db.QueryRow("SELECT id FROM permission WHERE code = $1", "system.credentials").Scan(&newID)
+	if errors.Is(errNew, sql.ErrNoRows) {
+		_, err := db.Exec(`UPDATE permission SET code=$1, name=$2, sort=$3, updated_at=$4 WHERE id=$5`, "system.credentials", "认证管理", 24, domain.Now(), oldID)
+		return err
+	}
+	if errNew != nil {
+		return errNew
+	}
+	if _, err := db.Exec(`INSERT INTO role_permission (role_id, permission_id)
+		SELECT role_id, $1 FROM role_permission WHERE permission_id=$2
+		ON CONFLICT DO NOTHING`, newID, oldID); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`DELETE FROM role_permission WHERE permission_id=$1`, oldID); err != nil {
+		return err
+	}
+	_, err := db.Exec(`DELETE FROM permission WHERE id=$1`, oldID)
+	return err
+}
+
 func seedRBAC(db *sql.DB) error {
+	if err := migratePermissionCodes(db); err != nil {
+		return err
+	}
 	now := domain.Now()
 	// permissions
 	idByCode := map[string]int64{}

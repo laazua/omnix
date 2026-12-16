@@ -355,16 +355,24 @@ func CreatePermission(code, name, typ string, parentID sql.NullInt64, sort int) 
 	return idOut, err
 }
 
-func UpdatePermission(id int64, name, typ string, parentID sql.NullInt64, sort int) error {
-	if err := domain.ValidatePermission("code", name, typ); err != nil {
+func UpdatePermission(id int64, code, name, typ string, parentID sql.NullInt64, sort int) error {
+	if err := domain.ValidatePermission(code, name, typ); err != nil {
 		return err
 	}
 	db, err := Open()
 	if err != nil {
 		return err
 	}
-	res, err := db.Exec(`UPDATE permission SET name=$1, type=$2, parent_id=$3, sort=$4, updated_at=$5 WHERE id=$6`,
-		strings.TrimSpace(name), typ, parentID, sort, domain.Now(), id)
+	code = strings.TrimSpace(code)
+	var exists int
+	if err := db.QueryRow(`SELECT COUNT(1) FROM permission WHERE code=$1 AND id<>$2`, code, id).Scan(&exists); err != nil {
+		return err
+	}
+	if exists > 0 {
+		return fmt.Errorf("权限 code 已存在: %s", code)
+	}
+	res, err := db.Exec(`UPDATE permission SET code=$1, name=$2, type=$3, parent_id=$4, sort=$5, updated_at=$6 WHERE id=$7`,
+		code, strings.TrimSpace(name), typ, parentID, sort, domain.Now(), id)
 	if err != nil {
 		return err
 	}

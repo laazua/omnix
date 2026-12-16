@@ -97,14 +97,21 @@ func TestRBACRoleAndPermissionCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := UpdatePermission(pid, "测试读2", "page", sql.NullInt64{}, 98); err != nil {
+	if err := UpdatePermission(pid, "test.read", "测试读2", "page", sql.NullInt64{}, 98); err != nil {
 		t.Fatal(err)
 	}
 	p, _ := GetPermission(pid)
 	if p.Name != "测试读2" || p.Code != "test.read" {
 		t.Fatalf("permission: %+v", p)
 	}
-	if _, err := CreatePermission("test.read", "dup", "page", sql.NullInt64{}, 0); err == nil {
+	if err := UpdatePermission(pid, "test.read2", "测试读2", "page", sql.NullInt64{}, 98); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = GetPermission(pid)
+	if p.Code != "test.read2" {
+		t.Fatalf("permission code not updated: %+v", p)
+	}
+	if _, err := CreatePermission("test.read2", "dup", "page", sql.NullInt64{}, 0); err == nil {
 		t.Fatal("expected duplicate permission error")
 	}
 
@@ -179,5 +186,43 @@ func TestRBACUserRolesAndPermissionUnion(t *testing.T) {
 	}
 	if u, _ := GetUser("multi"); u != nil {
 		t.Fatal("user not deleted")
+	}
+}
+
+func TestMigrateRBAC_RenamesReleaseAuth(t *testing.T) {
+	db := setupStoreTestDB(t)
+	if _, err := db.Exec(`UPDATE permission SET code='release.auth', name='认证管理', sort=43 WHERE code='system.credentials'`); err != nil {
+		t.Fatal(err)
+	}
+	var oldID int64
+	if err := db.QueryRow(`SELECT id FROM permission WHERE code='release.auth'`).Scan(&oldID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO role_permission (role_id, permission_id)
+		SELECT r.id, $1 FROM role r WHERE r.code='admin' ON CONFLICT DO NOTHING`, oldID); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateRBAC(db); err != nil {
+		t.Fatal(err)
+	}
+	var code string
+	if err := db.QueryRow(`SELECT code FROM permission WHERE id=$1`, oldID).Scan(&code); err != nil {
+		t.Fatal(err)
+	}
+	if code != "system.credentials" {
+		t.Fatalf("code=%s", code)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(1) FROM permission WHERE code='release.auth'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("old code still exists")
+	}
+	if err := db.QueryRow(`SELECT COUNT(1) FROM role_permission WHERE role_id=(SELECT id FROM role WHERE code='admin') AND permission_id=$1`, oldID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("binding lost")
 	}
 }
