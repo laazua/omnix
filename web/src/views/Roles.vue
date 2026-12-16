@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
@@ -23,9 +23,16 @@ const permsOpen = ref(false)
 
 const editing = ref<Role | null>(null)
 const showDrawer = ref(false)
+const q = ref('')
 const page = ref(1)
 const pageSize = ref(10)
-const pagedRoles = computed(() => roles.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
+const filteredRoles = computed(() => {
+  const kw = q.value.trim().toLowerCase()
+  if (!kw) return roles.value
+  return roles.value.filter((r:any) => [r.name, r.code, r.description].filter(Boolean).join(' ').toLowerCase().includes(kw))
+})
+const pagedRoles = computed(() => filteredRoles.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
+watch(q, () => { page.value = 1 })
 
 const rootPermissions = computed(() => permissions.value.filter((p) => !p.parent_id))
 const childrenOf = (id: number) => permissions.value.filter((p) => p.parent_id === id)
@@ -141,6 +148,9 @@ onMounted(load)
   <div v-if="error && !showDrawer" class="flash error">{{ error }}</div>
 
   <section class="card">
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
+      <input v-model="q" class="search" style="min-width:220px" placeholder="搜索名称/编码/描述" />
+    </div>
     <table>
       <thead>
         <tr><th>名称</th><th>编码</th><th>描述</th><th>权限数</th><th>操作</th></tr>
@@ -156,9 +166,10 @@ onMounted(load)
             <button class="btn ghost" @click="remove(r)">删除</button>
           </td>
         </tr>
+        <tr v-if="!filteredRoles.length"><td colspan="5" class="muted" style="padding:16px;text-align:center">{{ q.trim() ? '无匹配角色' : '暂无角色' }}</td></tr>
       </tbody>
     </table>
-    <Pager :total="roles.length" v-model:page="page" v-model:pageSize="pageSize" />
+    <Pager :total="filteredRoles.length" v-model:page="page" v-model:pageSize="pageSize" />
   </section>
 
   <Drawer :open="showDrawer" :title="editing ? '编辑角色' : '新建角色'" @close="reset">

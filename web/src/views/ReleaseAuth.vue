@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -12,10 +12,17 @@ const error = ref('')
 const flash = ref('')
 const editing = ref<any>(null)
 const showDrawer = ref(false)
+const q = ref('')
 const page = ref(1)
 const pageSize = ref(10)
 const form = ref<any>({ name:'', type:'ssh', auth_type:'password', username:'', port:22, secret:'' })
-const pagedItems = computed(() => items.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
+const filteredItems = computed(() => {
+  const kw = q.value.trim().toLowerCase()
+  if (!kw) return items.value
+  return items.value.filter((c:any) => [c.name, c.type, c.auth_type, c.username].filter(Boolean).join(' ').toLowerCase().includes(kw))
+})
+const pagedItems = computed(() => filteredItems.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
+watch(q, () => { page.value = 1 })
 
 async function load(){
   error.value=''
@@ -66,6 +73,9 @@ onMounted(load)
 
   <section class="card">
     <h2>凭证列表</h2>
+    <div style="display:flex;gap:8px;align-items:center;margin:8px 0 12px;flex-wrap:wrap">
+      <input v-model="q" class="search" style="min-width:220px" placeholder="搜索名称/类型/认证方式/用户名" />
+    </div>
     <table>
       <thead><tr><th>名称</th><th>类型</th><th>认证方式</th><th>用户/端口</th><th>密钥</th><th>时间</th><th>操作</th></tr></thead>
       <tbody>
@@ -81,10 +91,10 @@ onMounted(load)
             <button class="btn ghost" @click="remove(c)">删除</button>
           </td>
         </tr>
-        <tr v-if="!items.length"><td colspan="7"><EmptyState title="暂无凭证" desc="创建一个凭证供发布任务引用。" /></td></tr>
+        <tr v-if="!filteredItems.length"><td colspan="7"><EmptyState :title="q.trim() ? '无匹配凭证' : '暂无凭证'" :desc="q.trim() ? '换个关键词试试。' : '创建一个凭证供发布任务引用。'" /></td></tr>
       </tbody>
     </table>
-    <Pager :total="items.length" v-model:page="page" v-model:pageSize="pageSize" />
+    <Pager :total="filteredItems.length" v-model:page="page" v-model:pageSize="pageSize" />
   </section>
 
   <Drawer :open="showDrawer" :title="editing ? '编辑凭证' : '新增凭证'" @close="reset">
