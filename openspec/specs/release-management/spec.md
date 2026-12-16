@@ -8,11 +8,11 @@
 
 ### Requirement: 发布凭证管理
 
-系统 SHALL 支持管理发布凭证，用于连接云主机或 Kubernetes 集群。凭证敏感字段 MUST 加密存储，接口 MUST NOT 返回明文密钥。
+系统 SHALL 支持管理发布所需凭证，包括 SSH 用户名/密码、SSH 私钥、Kubernetes kubeconfig/token。凭证明文 MUST 加密存储，前端与列表接口 MUST NOT 返回明文。
 
-#### Scenario: 创建主机 SSH 凭证
+#### Scenario: 创建 SSH 凭证
 
-- **WHEN** 管理员创建类型为 `ssh` 的凭证并提交名称、用户名、私钥/密码
+- **WHEN** 管理员创建类型为 `ssh` 的凭证并提交名称、用户名、密码或私钥
 - **THEN** 系统保存凭证，敏感字段加密存储，列表仅显示脱敏信息
 
 #### Scenario: 创建 Kubernetes 凭证
@@ -22,12 +22,12 @@
 
 #### Scenario: 无权限访问
 
-- **WHEN** 不具备 `release.auth` 权限的用户访问凭证接口
+- **WHEN** 不具备 `system.credentials` 权限的用户访问凭证接口
 - **THEN** 系统拒绝并返回权限不足
 
 ### Requirement: Ansible 主机发布任务
 
-系统 SHALL 支持创建并执行 Ansible 主机发布任务。任务 MUST 关联一个或多个目标云主机与一个 SSH 凭证（同一任务共用同一凭据），并记录执行状态与日志。Playbook MUST 来自受限目录 `OMNIX_PLAYBOOK_DIR`（默认 `./playbooks`）内的 `.yml`/`.yaml` 文件：用户可从目录已有文件中选择，也可通过页面编辑器以自定义文件名保存到该目录后再选择。选择已有文件时界面 MUST 支持按名称搜索过滤。新建 playbook 时界面 MUST 支持从已有 playbook 导入内容作为模板，且 MUST NOT 自动复用原文件名。系统 MUST 拒绝路径穿越或目录外文件。创建、更新或执行引用凭证的任务时，系统 MUST 校验调用者具备该凭证的使用授权（`release.auth`），不得仅凭 `release.tasks` 使用任意已存凭证。
+系统 SHALL 支持创建并执行 Ansible 主机发布任务。任务 MUST 关联一个或多个目标云主机与一个 SSH 凭证（同一任务共用同一凭据），并记录执行状态与日志。Playbook MUST 来自受限目录 `OMNIX_PLAYBOOK_DIR`（默认 `./playbooks`）内的 `.yml`/`.yaml` 文件：用户可从目录已有文件中选择，也可通过页面编辑器以自定义文件名保存到该目录后再选择。选择已有文件时界面 MUST 支持按名称搜索过滤。新建 playbook 时界面 MUST 支持从已有 playbook 导入内容作为模板，且 MUST NOT 自动复用原文件名。系统 MUST 拒绝路径穿越或目录外文件。创建、更新或执行引用凭证的任务时，系统 MUST 校验调用者具备该凭证的使用授权（`system.credentials`），不得仅凭 `release.tasks` 使用任意已存凭证。
 
 #### Scenario: 创建单主机 Ansible 发布任务
 
@@ -76,7 +76,7 @@
 
 #### Scenario: 无凭据授权的任务执行被拒绝
 
-- **WHEN** 仅具备 `release.tasks` 但不具备 `release.auth` 的用户尝试创建、更新或执行引用已存凭证的 Ansible 发布任务
+- **WHEN** 仅具备 `release.tasks` 但不具备 `system.credentials` 的用户尝试创建、更新或执行引用已存凭证的 Ansible 发布任务
 - **THEN** 系统拒绝请求并返回权限不足，且不泄露凭证明文、不执行任务
 
 #### Scenario: 兼容旧单主机任务
@@ -96,7 +96,7 @@
 
 ### Requirement: Kubernetes 发布任务
 
-系统 SHALL 支持创建并执行 Kubernetes 发布任务。任务 MUST 关联 Kubernetes 凭证，并记录执行状态与日志。创建、更新或执行引用凭证的任务时，系统 MUST 校验调用者具备该凭证的使用授权（`release.auth`），不得仅凭 `release.tasks` 使用任意已存凭证。
+系统 SHALL 支持创建并执行 Kubernetes 发布任务。任务 MUST 关联 Kubernetes 凭证，并记录执行状态与日志。创建、更新或执行引用凭证的任务时，系统 MUST 校验调用者具备该凭证的使用授权（`system.credentials`），不得仅凭 `release.tasks` 使用任意已存凭证。
 
 #### Scenario: 创建 Kubernetes 发布任务
 
@@ -110,7 +110,7 @@
 
 #### Scenario: 无凭据授权的任务执行被拒绝
 
-- **WHEN** 仅具备 `release.tasks` 但不具备 `release.auth` 的用户尝试创建、更新或执行引用已存凭证的 Kubernetes 发布任务
+- **WHEN** 仅具备 `release.tasks` 但不具备 `system.credentials` 的用户尝试创建、更新或执行引用已存凭证的 Kubernetes 发布任务
 - **THEN** 系统拒绝请求并返回权限不足，且不泄露凭证明文、不执行任务
 
 ### Requirement: 发布日志查看
