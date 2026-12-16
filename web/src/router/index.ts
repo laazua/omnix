@@ -33,7 +33,8 @@ const routes = [
   { path: '/permissions', component: Permissions, meta: { title: '权限管理', permission: 'system.permissions' } },
   { path: '/pipelines', component: () => import('../views/ReleaseTasks.vue'), meta: { title: '发布任务', permission: 'release.tasks' } },
   { path: '/pipeline-logs', component: () => import('../views/ReleaseLogs.vue'), meta: { title: '日志管理', permission: 'release.logs' } },
-  { path: '/pipeline-auth', component: () => import('../views/ReleaseAuth.vue'), meta: { title: '认证管理', permission: 'release.auth' } },
+  { path: '/system/credentials', component: () => import('../views/ReleaseAuth.vue'), meta: { title: '认证管理', permission: 'release.auth' } },
+  { path: '/pipeline-auth', redirect: '/system/credentials' },
   { path: '/assistant', component: () => import('../views/Assistant.vue'), meta: { title: 'AI助手', permission: 'assistant' } },
 ]
 
