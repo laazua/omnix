@@ -2,7 +2,7 @@ BIN ?= omnix
 GO ?= go
 NPM ?= npm
 
-.PHONY: all build dev web backend fmt vet test race bench fuzz e2e cloud-sandbox clean help
+.PHONY: all build dev web backend ca-agent fmt vet test race bench fuzz e2e cloud-sandbox ca-sandbox clean help
 .NOTPARALLEL:
 
 all: build
@@ -14,6 +14,9 @@ web:
 
 backend:
 	$(GO) build -o $(BIN) ./cmd/omnix
+
+ca-agent:
+	$(GO) build -o ca-agent ./cmd/ca-agent
 
 dev:
 	@cd web && (test -d node_modules || $(NPM) ci)
@@ -50,8 +53,11 @@ e2e: web
 cloud-sandbox:
 	@$(GO) run ./cmd/cloud-sandbox; code=$$?; [ $$code -eq 0 ] || [ $$code -eq 130 ] || [ $$code -eq 143 ] && exit 0; exit $$code
 
+ca-sandbox:
+	@bash scripts/ca-sandbox.sh
+
 clean:
-	rm -f $(BIN)
+	rm -f $(BIN) ca-agent
 	rm -rf web/dist
 
 help:
@@ -59,6 +65,7 @@ help:
 	@echo "dev      启动开发环境：后端 :8000 + 前端 :5173"
 	@echo "web      仅构建前端"
 	@echo "backend  仅构建后端"
+	@echo "ca-agent 构建内网 CA 签发代理"
 	@echo "fmt      检查 Go 格式"
 	@echo "vet      go vet"
 	@echo "test     go test ./..."
@@ -67,4 +74,5 @@ help:
 	@echo "fuzz     go fuzz smoke ./internal/app"
 	@echo "e2e      Playwright 端到端测试（需已安装 Chromium）"
 	@echo "cloud-sandbox  启动独立模拟云平台（阿里云/腾讯云/AWS）"
-	@echo "clean    删除 $(BIN) 与 web/dist"
+	@echo "ca-sandbox     本地联调：mTLS+CA agent 签发沙箱"
+	@echo "clean    删除 $(BIN)/ca-agent 与 web/dist"

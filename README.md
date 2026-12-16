@@ -48,6 +48,17 @@ OMNIX_ADDR=127.0.0.1:8787 \
 
 说明：模拟云平台数据存放在独立 `cloud-sandbox.db`；Omnix 数据仍在自己的 `omnix.db`，两者隔离。
 
+## CA 签发代理（SSH CA / mTLS）
+
+内网 `ca-agent` 出站拉取签发请求，Omnix 不持有 CA 私钥；支持 X.509 mTLS（Root/Intermediate 离线签发）+ token 双因素、单实例内存固定窗口限流、最小通配策略（fail-closed）。
+
+```bash
+make ca-agent      # 构建
+make ca-sandbox    # 本地 HTTPS+mTLS 联调沙箱
+```
+
+详见 [docs/ca-agent.md](docs/ca-agent.md)。
+
 ## 配置与安全
 
 - `OMNIX_SECRET` 为必填项，必须设置为非默认的强随机值（如 `openssl rand -hex 32`）；缺失或默认值时服务拒绝启动。
