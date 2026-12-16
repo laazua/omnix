@@ -395,7 +395,8 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (str
 	for _, t := range targets {
 		names = append(names, fmt.Sprintf("%s(%s)", t.Name, t.Host))
 	}
-	sink.Write([]byte("targets: " + strings.Join(names, ", ") + "\n"))
+	header := "targets: " + strings.Join(names, ", ") + "\n"
+	sink.Write([]byte(header))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
@@ -403,7 +404,8 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (str
 	if pythonPath != "" {
 		env = append(env, "PYTHONPATH="+pythonPath)
 	}
-	return runCmd(ctx, ansibleBin, []string{"-i", invPath, playbook, "--extra-vars", extraVars}, env, sink)
+	out, err := runCmd(ctx, ansibleBin, []string{"-i", invPath, playbook, "--extra-vars", extraVars}, env, sink)
+	return header + out, err
 }
 
 func runKubernetes(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (string, error) {
