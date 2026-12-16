@@ -1,6 +1,13 @@
 package releaseexec
 
-import "testing"
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"omnix/internal/domain"
+	"omnix/internal/store"
+)
 
 func TestSplitKeyAndCert_OpenSSHLine(t *testing.T) {
 	key := "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----"
@@ -37,5 +44,52 @@ func TestSafeNameAllowsCommonPlaybookPaths(t *testing.T) {
 		if v != "" && safeName.MatchString(v) {
 			t.Fatalf("should reject %q", v)
 		}
+	}
+}
+
+func TestReleaseTaskResourceIDsPrefersResourceIDs(t *testing.T) {
+	task := domain.ReleaseTask{ResourceID: 9, ResourceIDs: []int64{1, 2, 2, 0}}
+	got := releaseTaskResourceIDs(task, map[string]any{"resource_id": float64(3)})
+	if len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestReleaseTaskResourceIDsFallbackLegacy(t *testing.T) {
+	task := domain.ReleaseTask{ResourceID: 9}
+	got := releaseTaskResourceIDs(task, nil)
+	if len(got) != 1 || got[0] != 9 {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestBuildAnsibleInventoryMultiHost(t *testing.T) {
+	inv := buildAnsibleInventory([]ansibleTarget{{Host: "1.1.1.1"}, {Host: "2.2.2.2"}}, "root", 22, "ansible_password=secret")
+	if !strings.Contains(inv, "[targets]\n") {
+		t.Fatalf("missing header: %q", inv)
+	}
+	if !strings.Contains(inv, "1.1.1.1 ansible_user=root ansible_port=22 ansible_password=secret") {
+		t.Fatalf("missing host1: %q", inv)
+	}
+	if !strings.Contains(inv, "2.2.2.2 ansible_user=root ansible_port=22 ansible_password=secret") {
+		t.Fatalf("missing host2: %q", inv)
+	}
+}
+
+func TestLoadAnsibleTargetsMissingIP(t *testing.T) {
+	store.DBPath = filepath.Join(t.TempDir(), "test.db")
+	if err := store.InitDB(); err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := store.CreateResource(map[string]string{"name": "host-a", "type": "云主机", "status": "在用", "owner": "ops", "department": "it", "env": "prod"}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = loadAnsibleTargets(domain.ReleaseTask{ResourceIDs: []int64{id}}, nil)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "没有可用 IP") || !strings.Contains(err.Error(), "host-a") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }

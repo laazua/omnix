@@ -234,6 +234,84 @@ func runCmd(ctx context.Context, name string, args []string, env []string, sink 
 	return out, err
 }
 
+type ansibleTarget struct {
+	ResourceID int64
+	Name       string
+	Host       string
+}
+
+func normalizeReleaseIDs(ids []int64) []int64 {
+	seen := make(map[int64]struct{}, len(ids))
+	out := make([]int64, 0, len(ids))
+	for _, v := range ids {
+		if v <= 0 {
+			continue
+		}
+		if _, ok := seen[v]; ok {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	return out
+}
+
+func releaseTaskResourceIDs(task domain.ReleaseTask, cfg map[string]any) []int64 {
+	ids := normalizeReleaseIDs(task.ResourceIDs)
+	if len(ids) > 0 {
+		return ids
+	}
+	if task.ResourceID > 0 {
+		return []int64{task.ResourceID}
+	}
+	if v, ok := cfg["resource_id"].(float64); ok && int64(v) > 0 {
+		return []int64{int64(v)}
+	}
+	if arr, ok := cfg["resource_ids"].([]any); ok {
+		raw := make([]int64, 0, len(arr))
+		for _, x := range arr {
+			n, ok := x.(float64)
+			if ok {
+				raw = append(raw, int64(n))
+			}
+		}
+		return normalizeReleaseIDs(raw)
+	}
+	return nil
+}
+
+func buildAnsibleInventory(targets []ansibleTarget, username string, port int, authLine string) string {
+	var b strings.Builder
+	b.WriteString("[targets]\n")
+	for _, t := range targets {
+		fmt.Fprintf(&b, "%s ansible_user=%s ansible_port=%d %s ansible_ssh_common_args='-o StrictHostKeyChecking=no'\n", t.Host, username, port, authLine)
+	}
+	return b.String()
+}
+
+func loadAnsibleTargets(task domain.ReleaseTask, cfg map[string]any) ([]ansibleTarget, error) {
+	ids := releaseTaskResourceIDs(task, cfg)
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("缺少目标主机")
+	}
+	targets := make([]ansibleTarget, 0, len(ids))
+	for _, id := range ids {
+		res, err := store.GetResource(id)
+		if err != nil || res == nil {
+			return nil, fmt.Errorf("目标主机不存在: %d", id)
+		}
+		host := strings.TrimSpace(res.IP)
+		if host == "" {
+			host = strings.TrimSpace(res.PrivateIP)
+		}
+		if host == "" {
+			return nil, fmt.Errorf("目标主机没有可用 IP: %s(%d)", strings.TrimSpace(res.Name), id)
+		}
+		targets = append(targets, ansibleTarget{ResourceID: id, Name: strings.TrimSpace(res.Name), Host: host})
+	}
+	return targets, nil
+}
+
 func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (string, error) {
 	cred, err := store.GetReleaseCredential(task.CredentialID)
 	if err != nil || cred == nil {
@@ -246,22 +324,9 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (str
 	if err != nil {
 		return "", fmt.Errorf("读取凭证失败: %v", err)
 	}
-	resID := task.ResourceID
-	if resID <= 0 {
-		if v, ok := cfg["resource_id"].(float64); ok {
-			resID = int64(v)
-		}
-	}
-	res, err := store.GetResource(resID)
-	if err != nil || res == nil {
-		return "", fmt.Errorf("目标主机不存在")
-	}
-	host := strings.TrimSpace(res.IP)
-	if host == "" {
-		host = strings.TrimSpace(res.PrivateIP)
-	}
-	if host == "" {
-		return "", fmt.Errorf("目标主机没有可用 IP")
+	targets, err := loadAnsibleTargets(task, cfg)
+	if err != nil {
+		return "", err
 	}
 	playbook := str(cfg, "playbook")
 	if playbook == "" || !safeName.MatchString(playbook) {
@@ -320,11 +385,18 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (str
 	default:
 		return "", fmt.Errorf("不支持的 SSH 认证方式")
 	}
-	inventory := fmt.Sprintf("[targets]\n%s ansible_user=%s ansible_port=%d %s ansible_ssh_common_args='-o StrictHostKeyChecking=no'\n", host, cred.Username, cred.Port, authLine)
+	inventory := buildAnsibleInventory(targets, cred.Username, cred.Port, authLine)
 	invPath := filepath.Join(dir, "inventory.ini")
 	if err := os.WriteFile(invPath, []byte(inventory), 0600); err != nil {
 		return "", err
 	}
+
+	names := make([]string, 0, len(targets))
+	for _, t := range targets {
+		names = append(names, fmt.Sprintf("%s(%s)", t.Name, t.Host))
+	}
+	header := "targets: " + strings.Join(names, ", ") + "\n"
+	sink.Write([]byte(header))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
@@ -332,7 +404,8 @@ func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (str
 	if pythonPath != "" {
 		env = append(env, "PYTHONPATH="+pythonPath)
 	}
-	return runCmd(ctx, ansibleBin, []string{"-i", invPath, playbook, "--extra-vars", extraVars}, env, sink)
+	out, err := runCmd(ctx, ansibleBin, []string{"-i", invPath, playbook, "--extra-vars", extraVars}, env, sink)
+	return header + out, err
 }
 
 func runKubernetes(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (string, error) {

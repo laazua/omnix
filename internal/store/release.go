@@ -32,6 +32,7 @@ func MigrateRelease(db *sql.DB) error {
   status TEXT NOT NULL,
   credential_id BIGINT NOT NULL DEFAULT 0,
   resource_id BIGINT NOT NULL DEFAULT 0,
+  resource_ids TEXT NOT NULL DEFAULT '[]',
   config_json TEXT NOT NULL DEFAULT '{}',
   log_text TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL DEFAULT '',
@@ -62,6 +63,7 @@ func MigrateRelease(db *sql.DB) error {
 			}
 		}
 		_, _ = db.Exec(`ALTER TABLE release_credential ADD COLUMN IF NOT EXISTS auth_type TEXT NOT NULL DEFAULT ''`)
+		_, _ = db.Exec(`ALTER TABLE release_task ADD COLUMN IF NOT EXISTS resource_ids TEXT NOT NULL DEFAULT '[]'`)
 		return nil
 	}
 	stmts := []string{
@@ -84,6 +86,7 @@ func MigrateRelease(db *sql.DB) error {
   status TEXT NOT NULL,
   credential_id INTEGER NOT NULL DEFAULT 0,
   resource_id INTEGER NOT NULL DEFAULT 0,
+  resource_ids TEXT NOT NULL DEFAULT '[]',
   config_json TEXT NOT NULL DEFAULT '{}',
   log_text TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL DEFAULT '',
@@ -114,6 +117,7 @@ func MigrateRelease(db *sql.DB) error {
 		}
 	}
 	_, _ = db.Exec(`ALTER TABLE release_credential ADD COLUMN auth_type TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE release_task ADD COLUMN resource_ids TEXT NOT NULL DEFAULT '[]'`)
 	return nil
 }
 
@@ -302,9 +306,60 @@ func DeleteReleaseCredential(id int64) error {
 	return err
 }
 
-func CreateReleaseTask(name, typ string, credentialID, resourceID int64, config map[string]any, createdBy string) (int64, error) {
+func normalizeReleaseResourceIDs(ids []int64, legacy int64) []int64 {
+	seen := make(map[int64]struct{}, len(ids)+1)
+	out := make([]int64, 0, len(ids)+1)
+	add := func(v int64) {
+		if v <= 0 {
+			return
+		}
+		if _, ok := seen[v]; ok {
+			return
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	for _, v := range ids {
+		add(v)
+	}
+	if len(out) == 0 && legacy > 0 {
+		add(legacy)
+	}
+	return out
+}
+
+func marshalReleaseResourceIDs(ids []int64) string {
+	if len(ids) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(ids)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func parseReleaseResourceIDs(raw string, legacy int64) []int64 {
+	raw = strings.TrimSpace(raw)
+	var ids []int64
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &ids)
+	}
+	return normalizeReleaseResourceIDs(ids, legacy)
+}
+
+func firstReleaseResourceID(ids []int64) int64 {
+	if len(ids) == 0 {
+		return 0
+	}
+	return ids[0]
+}
+
+func CreateReleaseTask(name, typ string, credentialID, resourceID int64, resourceIDs []int64, config map[string]any, createdBy string) (int64, error) {
 	name = strings.TrimSpace(name)
 	typ = strings.TrimSpace(typ)
+	ids := normalizeReleaseResourceIDs(resourceIDs, resourceID)
+	resourceID = firstReleaseResourceID(ids)
 	if name == "" {
 		return 0, &domain.ValidationError{Messages: []string{"缺少必填字段: name"}}
 	}
@@ -314,14 +369,17 @@ func CreateReleaseTask(name, typ string, credentialID, resourceID int64, config 
 	if credentialID <= 0 {
 		return 0, &domain.ValidationError{Messages: []string{"缺少必填字段: credential_id"}}
 	}
+	if typ == "ansible_host" && len(ids) == 0 {
+		return 0, &domain.ValidationError{Messages: []string{"缺少必填字段: resource_ids"}}
+	}
 	b, _ := json.Marshal(config)
 	db, err := Open()
 	if err != nil {
 		return 0, err
 	}
 	now := domain.Now()
-	res, err := db.Exec(`INSERT INTO release_task(name,type,status,credential_id,resource_id,config_json,log_text,created_by,started_at,finished_at,created_at,updated_at)
-VALUES($1,$2,$3,$4,$5,$6,$7, $8,$9,$10,$11,$12)`, name, typ, "pending", credentialID, resourceID, string(b), "", createdBy, "", "", now, now)
+	res, err := db.Exec(`INSERT INTO release_task(name,type,status,credential_id,resource_id,resource_ids,config_json,log_text,created_by,started_at,finished_at,created_at,updated_at)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, name, typ, "pending", credentialID, resourceID, marshalReleaseResourceIDs(ids), string(b), "", createdBy, "", "", now, now)
 	if err != nil {
 		return 0, err
 	}
@@ -333,7 +391,7 @@ func ListReleaseTasks() ([]domain.ReleaseTask, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT id,name,type,status,credential_id,resource_id,config_json,created_by,started_at,finished_at,created_at,updated_at FROM release_task ORDER BY id DESC LIMIT 200`)
+	rows, err := db.Query(`SELECT id,name,type,status,credential_id,resource_id,resource_ids,config_json,created_by,started_at,finished_at,created_at,updated_at FROM release_task ORDER BY id DESC LIMIT 200`)
 	if err != nil {
 		return nil, err
 	}
@@ -341,9 +399,12 @@ func ListReleaseTasks() ([]domain.ReleaseTask, error) {
 	var out []domain.ReleaseTask
 	for rows.Next() {
 		var t domain.ReleaseTask
-		if err := rows.Scan(&t.ID, &t.Name, &t.Type, &t.Status, &t.CredentialID, &t.ResourceID, &t.Config, &t.CreatedBy, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		var rawIDs string
+		if err := rows.Scan(&t.ID, &t.Name, &t.Type, &t.Status, &t.CredentialID, &t.ResourceID, &rawIDs, &t.Config, &t.CreatedBy, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt); err != nil {
 			return nil, err
 		}
+		t.ResourceIDs = parseReleaseResourceIDs(rawIDs, t.ResourceID)
+		t.ResourceID = firstReleaseResourceID(t.ResourceIDs)
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -355,14 +416,17 @@ func GetReleaseTask(id int64) (*domain.ReleaseTask, error) {
 		return nil, err
 	}
 	var t domain.ReleaseTask
-	err = db.QueryRow(`SELECT id,name,type,status,credential_id,resource_id,config_json,log_text,created_by,started_at,finished_at,created_at,updated_at FROM release_task WHERE id=$1`, id).
-		Scan(&t.ID, &t.Name, &t.Type, &t.Status, &t.CredentialID, &t.ResourceID, &t.Config, &t.LogText, &t.CreatedBy, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt)
+	var rawIDs string
+	err = db.QueryRow(`SELECT id,name,type,status,credential_id,resource_id,resource_ids,config_json,log_text,created_by,started_at,finished_at,created_at,updated_at FROM release_task WHERE id=$1`, id).
+		Scan(&t.ID, &t.Name, &t.Type, &t.Status, &t.CredentialID, &t.ResourceID, &rawIDs, &t.Config, &t.LogText, &t.CreatedBy, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	t.ResourceIDs = parseReleaseResourceIDs(rawIDs, t.ResourceID)
+	t.ResourceID = firstReleaseResourceID(t.ResourceIDs)
 	return &t, nil
 }
 
@@ -517,9 +581,11 @@ func ListReleaseTaskRuns(taskID int64, limit int) ([]domain.ReleaseTaskRun, erro
 	return out, rows.Err()
 }
 
-func UpdateReleaseTask(id int64, name, typ string, credentialID, resourceID int64, config map[string]any) error {
+func UpdateReleaseTask(id int64, name, typ string, credentialID, resourceID int64, resourceIDs []int64, config map[string]any) error {
 	name = strings.TrimSpace(name)
 	typ = strings.TrimSpace(typ)
+	ids := normalizeReleaseResourceIDs(resourceIDs, resourceID)
+	resourceID = firstReleaseResourceID(ids)
 	if name == "" {
 		return &domain.ValidationError{Messages: []string{"缺少必填字段: name"}}
 	}
@@ -529,13 +595,16 @@ func UpdateReleaseTask(id int64, name, typ string, credentialID, resourceID int6
 	if credentialID <= 0 {
 		return &domain.ValidationError{Messages: []string{"缺少必填字段: credential_id"}}
 	}
+	if typ == "ansible_host" && len(ids) == 0 {
+		return &domain.ValidationError{Messages: []string{"缺少必填字段: resource_ids"}}
+	}
 	b, _ := json.Marshal(config)
 	db, err := Open()
 	if err != nil {
 		return err
 	}
-	res, err := db.Exec(`UPDATE release_task SET name=$1, type=$2, credential_id=$3, resource_id=$4, config_json=$5, updated_at=$6 WHERE id=$7 AND status <> 'running'`,
-		name, typ, credentialID, resourceID, string(b), domain.Now(), id)
+	res, err := db.Exec(`UPDATE release_task SET name=$1, type=$2, credential_id=$3, resource_id=$4, resource_ids=$5, config_json=$6, updated_at=$7 WHERE id=$8 AND status <> 'running'`,
+		name, typ, credentialID, resourceID, marshalReleaseResourceIDs(ids), string(b), domain.Now(), id)
 	if err != nil {
 		return err
 	}
