@@ -89,6 +89,49 @@ func SplitKeyAndCert(secret string) (string, string) {
 	return s, ""
 }
 
+// AuthMethods builds SSH auth methods from an auth type and secret.
+// Supported auth types: password, private_key, ssh_cert, ssh_ca_agent.
+func AuthMethods(authType, secret string) ([]ssh.AuthMethod, error) {
+	switch strings.TrimSpace(authType) {
+	case "password":
+		if secret == "" {
+			return nil, fmt.Errorf("SSH 密码为空")
+		}
+		return []ssh.AuthMethod{ssh.Password(secret)}, nil
+	case "private_key":
+		signer, err := ssh.ParsePrivateKey([]byte(secret))
+		if err != nil {
+			return nil, fmt.Errorf("SSH 私钥解析失败: %v", err)
+		}
+		return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+	case "ssh_cert", "ssh_ca_agent":
+		keyContent, certContent := SplitKeyAndCert(secret)
+		signer, err := ParseCertSigner(keyContent, certContent)
+		if err != nil {
+			return nil, err
+		}
+		return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+	case "":
+		if strings.Contains(secret, "PRIVATE KEY") {
+			keyContent, certContent := SplitKeyAndCert(secret)
+			if certContent != "" {
+				if signer, err := ParseCertSigner(keyContent, certContent); err == nil {
+					return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+				}
+			}
+			if signer, err := ssh.ParsePrivateKey([]byte(keyContent)); err == nil {
+				return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+			}
+		}
+		if secret != "" {
+			return []ssh.AuthMethod{ssh.Password(secret)}, nil
+		}
+		return nil, fmt.Errorf("SSH 凭据为空")
+	default:
+		return nil, fmt.Errorf("不支持的 SSH 认证方式")
+	}
+}
+
 // ParseCertSigner builds an SSH certificate signer from a private key and OpenSSH certificate.
 func ParseCertSigner(keyContent, certContent string) (ssh.Signer, error) {
 	keyContent = strings.TrimSpace(keyContent)

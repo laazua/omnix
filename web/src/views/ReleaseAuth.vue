@@ -5,6 +5,7 @@ import PageHeader from '../components/PageHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
 import Drawer from '../components/Drawer.vue'
 import Pager from '../components/Pager.vue'
+import ResourcePicker from '../components/ResourcePicker.vue'
 import { confirmDialog, pushToast } from '../store/ui'
 
 const items = ref<any[]>([])
@@ -17,6 +18,64 @@ const page = ref(1)
 const pageSize = ref(10)
 const emptyMeta = () => ({ ca_mode:'user', principals_text:'', ttl_seconds:600, ca_profile:'' })
 const form = ref<any>({ name:'', type:'ssh', auth_type:'password', username:'', port:22, secret:'', meta: emptyMeta() })
+
+const showTrust = ref(false)
+const trustPub = ref<any>(null)
+const trustErr = ref('')
+const trustMsg = ref('')
+const trustLoading = ref(false)
+const trustResources = ref<any[]>([])
+const trustForm = ref<any>({ username: 'root', password: '', port: 22, resource_ids: [] as number[] })
+const trustResults = ref<any[]>([])
+const trustLast = ref<Record<number, any>>({})
+const trustStatusMap = computed(() => {
+  const m: Record<number, {text:string;tone?:string}> = {}
+  for (const [id, r] of Object.entries(trustLast.value || {})) {
+    const rr: any = r
+    if (rr?.status === 'success') m[Number(id)] = { text: '已配置', tone: 'ok' }
+    else if (rr?.status === 'failed') m[Number(id)] = { text: '上次失败', tone: 'bad' }
+  }
+  return m
+})
+async function loadTrustPub(){
+  trustErr.value=''
+  try { trustPub.value = await api.releaseSSHCAPubKey() } catch(e:any){ trustErr.value = e.message || '读取 CA 公钥失败' }
+}
+async function openTrust(){
+  trustMsg.value=''; trustErr.value=''; trustResults.value=[]
+  trustForm.value = { username: 'root', password: '', port: 22, resource_ids: [] }
+  showTrust.value = true
+  await Promise.all([loadTrustPub(), loadTrustResources()])
+}
+async function loadTrustResources(){
+  try {
+    const d = await api.resources()
+    const all = d.items || d || []
+    trustResources.value = all.filter((r:any)=> (r.ip || r.private_ip))
+  } catch { trustResources.value = [] }
+}
+async function runTrust(){
+  trustErr.value=''; trustMsg.value=''; trustResults.value=[]
+  if(!String(trustForm.value.username||'').trim()){ trustErr.value='请输入用户名'; return }
+  if(!String(trustForm.value.password||'')){ trustErr.value='请输入密码'; return }
+  if(!trustForm.value.resource_ids?.length){ trustErr.value='请选择至少一个主机资源'; return }
+  trustLoading.value = true
+  try {
+    const d = await api.releaseSSHCATrust({ username: String(trustForm.value.username).trim(), password: String(trustForm.value.password), port: Number(trustForm.value.port||22), resource_ids: trustForm.value.resource_ids.map((x:any)=>Number(x)) })
+    trustResults.value = d.results || []
+    const map = { ...trustLast.value }
+    for (const r of trustResults.value) map[Number(r.resource_id)] = r
+    trustLast.value = map
+    const ok = trustResults.value.filter((r:any)=>r.status==='success').length
+    trustMsg.value = `完成：成功 ${ok}/${trustResults.value.length}`
+  } catch(e:any){ trustErr.value = e.message || '配置失败' }
+  finally { trustLoading.value = false }
+}
+async function copyPubKey(){
+  const t = trustPub.value?.public_key || ''
+  if(!t) return
+  try { await navigator.clipboard.writeText(t); pushToast('已复制公钥') } catch { pushToast('复制失败，请手动复制') }
+}
 
 const signItems = ref<any[]>([])
 const signStatus = ref('')
@@ -111,6 +170,7 @@ onMounted(() => { load(); loadSignRequests() })
 <template>
   <PageHeader title="认证管理">
     <template #actions>
+      <button class="btn ghost" @click="openTrust">配置节点信任 CA 公钥</button>
       <button class="btn" @click="startCreate">新增凭证</button>
     </template>
   </PageHeader>
@@ -225,5 +285,55 @@ onMounted(() => { load(); loadSignRequests() })
         <button type="button" class="btn ghost" @click="reset">取消</button>
       </div>
     </form>
+  </Drawer>
+
+  <Drawer :open="showTrust" title="配置节点信任 CA 公钥" @close="showTrust=false">
+    <div v-if="trustErr" class="flash error" style="margin-bottom:12px">{{trustErr}}</div>
+    <div v-if="trustMsg" class="flash" style="margin-bottom:12px">{{trustMsg}}</div>
+    <div class="form-grid drawer-form">
+      <div class="wide">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <strong>本地 SSH CA 公钥</strong>
+          <button type="button" class="btn ghost" @click="copyPubKey" :disabled="!trustPub?.public_key">复制公钥</button>
+        </div>
+        <p class="muted" style="margin:6px 0">路径：{{trustPub?.path || '-'}}；指纹：<code>{{trustPub?.fingerprint || '-'}}</code></p>
+        <textarea rows="4" readonly :value="trustPub?.public_key || ''" placeholder="未读取到公钥"></textarea>
+      </div>
+      <label>用户名<input v-model="trustForm.username" placeholder="root"></label>
+      <label>端口<input v-model.number="trustForm.port" type="number" min="1" max="65535"></label>
+      <label class="wide">密码<input v-model="trustForm.password" type="password" placeholder="用于本次登录配置的密码"></label>
+      <p class="muted wide" style="margin:0">该操作用于首次信任配置，使用临时输入的用户名/密码登录目标主机，不读取凭证列表。</p>
+      <p v-if="String(trustForm.username||'').trim() && String(trustForm.username||'').trim() !== 'root'" class="wide" style="margin:0;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;">
+        当前为普通用户：必须确认该用户在目标主机上具备 sudo 权限（需可写 /etc/ssh 并重载 sshd）。当前执行不自动添加 sudo，建议使用 root 或已配置免密 sudo 的用户。
+      </p>
+      <ResourcePicker
+        v-model="trustForm.resource_ids"
+        :resources="trustResources"
+        :status-map="trustStatusMap"
+        label="目标主机"
+        button-text="选择主机"
+        modal-title="选择目标主机"
+        class="wide"
+      />
+      <div class="wide" v-if="trustResults.length">
+        <strong>执行结果</strong>
+        <table style="margin-top:8px">
+          <thead><tr><th>资源</th><th>主机</th><th>状态</th><th>信息</th></tr></thead>
+          <tbody>
+            <tr v-for="r in trustResults" :key="String(r.resource_id)+r.host">
+              <td>{{r.name || r.resource_id}}</td>
+              <td>{{r.host || '-'}}</td>
+              <td>{{r.status}}</td>
+              <td style="white-space:normal">{{r.message}}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted wide" style="margin:0">将公钥写入 <code>/etc/ssh/omnix_ssh_ca.pub</code> 并配置 <code>TrustedUserCAKeys</code>，执行 <code>sshd -t</code> 后 reload。按输入账号权限执行，不自动 sudo。</p>
+      <div class="form-actions">
+        <button type="button" @click="runTrust" :disabled="trustLoading">{{trustLoading ? '执行中...' : '开始配置'}}</button>
+        <button type="button" class="btn ghost" @click="showTrust=false">关闭</button>
+      </div>
+    </div>
   </Drawer>
 </template>

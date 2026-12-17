@@ -7,11 +7,13 @@ const props = withDefaults(defineProps<{
   label?: string
   modalTitle?: string
   buttonText?: string
+  statusMap?: Record<number, { text: string; tone?: string }>
 }>(), {
   modelValue: () => [],
   label: '目标主机',
   modalTitle: '选择目标主机',
   buttonText: '选择主机',
+  statusMap: () => ({}),
 })
 const emit = defineEmits<{ (e: 'update:modelValue', v: number[]): void }>()
 
@@ -104,7 +106,7 @@ function remove(id: number) { selected.value = selected.value.filter((n) => Numb
       <div v-if="hostQuery.trim()" class="host-suggest">
         <button v-for="r in hostSuggestions" :key="r.id" type="button" class="host-suggest-item" @click="toggleHostById(Number(r.id)); hostQuery = ''">
           <span class="suggest-check" :class="{ on: r._selected }">{{ r._selected ? '✓' : '+' }}</span>
-          <span class="host-name">{{ r.name }}</span>
+          <span class="host-name">{{ r.name }} <span v-if="statusMap[Number(r.id)]" :style="{color: statusMap[Number(r.id)].tone==='ok' ? '#16a34a' : '#dc2626', fontSize:'12px', marginLeft:'6px'}">{{ statusMap[Number(r.id)].text }}</span></span>
           <span class="host-ip muted">{{ r.ip || r.private_ip || r.public_ip || '-' }}</span>
           <span class="host-tag">{{ resourceTags(r)[0] || '未分组' }}</span>
         </button>
@@ -141,7 +143,7 @@ function remove(id: number) { selected.value = selected.value.filter((n) => Numb
         <div class="host-group-items picker-list">
           <label v-for="r in visibleItems" :key="r.id" class="host-opt">
             <input type="checkbox" :value="Number(r.id)" v-model="selected">
-            <span class="host-name">{{ r.name }}</span>
+            <span class="host-name">{{ r.name }} <span v-if="statusMap[Number(r.id)]" :style="{color: statusMap[Number(r.id)].tone==='ok' ? '#16a34a' : '#dc2626', fontSize:'12px', marginLeft:'6px'}">{{ statusMap[Number(r.id)].text }}</span></span>
             <span class="host-ip muted">{{ r.ip || r.private_ip || r.public_ip || '-' }}</span>
             <span class="host-meta muted">
               <span v-if="activeTag === '全部'" class="host-tag">{{ resourceTags(r)[0] || '未分组' }}</span>

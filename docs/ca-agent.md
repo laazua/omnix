@@ -175,3 +175,26 @@ make ca-sandbox
 ```
 
 脚本会本地构建、签发证书/密钥、启动 HTTPS+mTLS 的 omnix 与 ca-agent，插入一条签发请求并等待 `signed`。
+
+## 7. 常见启动问题
+
+### `http: TLS handshake error ... client sent an HTTP request to an HTTPS server`
+
+Omnix 配置了 `OMNIX_TLS_CERT_FILE/KEY` 时服务端是 HTTPS。排查：
+
+- `ca-agent` 的 `OMNIX_BASE_URL` 必须是 `https://...`（不要用 `http://`）。
+- 浏览器访问登录页也要用 `https://<host>:<port>`；本地自签证书需手动信任。
+- 若本地不启用 TLS：同时移除 Omnix 的 `OMNIX_TLS_CERT_FILE/KEY`，并把 `OMNIX_BASE_URL` 改回 `http://...`。
+
+### `tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs`
+
+服务端证书缺少 IP/DNS SAN。重新签发 server 证书并重启 Omnix：
+
+```bash
+./ca-agent issue-server \
+  -ca-cert ./pki/root.crt -ca-key ./pki/root.key \
+  -cert ./pki/server.crt -key ./pki/server.key \
+  -cn localhost -dns localhost -ips 127.0.0.1 -days 365
+```
+
+`-ca-cert/-ca-key` 要与签发该证书时使用的 CA 一致；`ca-agent` 的 `OMNIX_MTLS_CA_FILE` 需信任该 CA 链。
