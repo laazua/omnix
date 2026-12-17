@@ -2,15 +2,17 @@
 
 ## Why
 
-AI 运维诊断连接当前要求手工粘贴 SSH/K8s 密钥并独立加密存储，与“认证管理”中的发布凭证重复维护。应允许诊断连接直接引用认证管理凭证，减少重复录入与密钥漂移，同时保持旧连接兼容。
+AI 运维诊断连接当前要求手工粘贴 SSH/K8s 密钥并独立加密存储，与“认证管理”中的发布凭证重复维护；SSH 主机的地址、账号也靠手填，资源台账已有的主机信息无法复用。应允许诊断连接直接引用认证管理凭证与资源台账中的主机资源，减少重复录入与漂移，同时保持旧连接兼容。
 
 ## What Changes
 
 - 诊断连接支持绑定 `credential_id`（引用认证管理凭证）；新建/编辑绑定凭证时不再保存诊断连接自己的密钥副本。
+- 诊断连接支持关联 `resource_ids`（资源台账）；SSH 连接以资源集合作为可诊断主机，发起诊断时选择本次目标主机（仅 1 个时自动选中），主机 IP 从资源推导，端口/用户名从凭证取。
 - 诊断执行时：绑定凭证则读取凭证中的密钥/账号信息；未绑定则兼容读取旧连接已存密钥（存量连接可继续运行）。
 - SSH 诊断仅允许引用 `password`/`private_key` 类型 SSH 凭证；K8s 诊断仅允许引用 `kubernetes` 凭证；`ssh_cert`/`ssh_ca_agent` 暂不支持并明确报错。
 - 为具备诊断连接权限的用户提供凭证选项只读接口（仅元数据，不含 secret），用于下拉选择；后端校验凭证存在与类型匹配。
-- 前端 AI 运维诊断连接表单改为选择认证管理凭证（不再要求粘贴密钥）。
+- 关联资源在诊断时作为上下文（资源名/IP）进入采集报告说明；资源已回收/缺 IP/不属于该连接时明确报错。
+- 前端 AI 运维诊断连接表单改为选择认证管理凭证与主机资源（不再要求粘贴密钥、不再必填主机地址）；发起诊断时选择目标主机；兼容旧连接展示与操作。
 
 ## Capabilities
 
@@ -19,10 +21,11 @@ AI 运维诊断连接当前要求手工粘贴 SSH/K8s 密钥并独立加密存�
 
 ### Modified Capabilities
 - `release-management`: 暴露供诊断引用的凭证选项元数据（不含密钥）。
-- `web-frontend`: AI 运维诊断连接表单改为选择认证管理凭证，并兼容旧连接展示。
+- `ai-ops-diagnosis`: 诊断连接引用主机资源并推导目标地址，旧连接兼容。
+- `web-frontend`: AI 运维诊断连接表单改为选择认证管理凭证与主机资源，发起诊断选择目标主机。
 
 ## Impact
 
-- 后端：`internal/store/diagnosis.go`（credential_id/兼容读取）、`internal/httpapi/diagnosis.go`（校验与执行取凭证）、`internal/httpapi/release.go`（凭证选项接口）、测试。
+- 后端：`internal/store/diagnosis.go`（credential_id/资源解析）、`internal/httpapi/diagnosis.go`（校验、目标主机推导、执行）、`internal/diagnosis/collector.go`（资源上下文）、测试。
 - 前端：`web/src/views/Assistant.vue`、`web/src/api/client.ts`。
-- 安全：凭证密钥不通过选项接口返回；不支持的凭证类型明确拒绝。
+- 安全：凭证密钥不通过选项接口返回；不支持的凭证类型明确拒绝；资源选项复用 `/api/resources`（`resource.list` 权限），无权限时退回手填主机。
