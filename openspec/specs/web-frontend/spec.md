@@ -177,6 +177,11 @@
 - **WHEN** 具备 `system.credentials` 权限的用户在认证管理页面选择 SSH CA 签发代理方式
 - **THEN** 页面展示模式/主体/TTL 等元数据配置项，不要求输入 CA 私钥或证书内容
 
+#### Scenario: 配置节点信任 SSH CA 公钥
+
+- **WHEN** 具备 `system.credentials` 权限的用户在认证管理页面打开节点信任配置入口
+- **THEN** 页面展示本地 SSH CA 公钥预览信息，并允许选择 SSH 主机资源与 SSH 凭证后发起配置，逐台显示执行结果
+
 #### Scenario: 日志管理页面
 
 - **WHEN** 具备 `release.logs` 权限的用户进入日志管理页面
@@ -191,7 +196,6 @@
 
 - **WHEN** 用户访问旧路径 `/pipeline-auth`
 - **THEN** 系统跳转到 `/system/credentials`
-
 
 ### Requirement: AI 运维诊断页面
 系统 SHALL 提供 AI 运维诊断前端页面，用于管理诊断连接、发起诊断并查看诊断记录；页面 MUST 按权限展示可用入口与操作。
