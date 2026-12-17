@@ -4,9 +4,11 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"omnix/internal/diagnosis"
+	"omnix/internal/sshauth"
 	"omnix/internal/store"
 )
 
@@ -28,20 +30,21 @@ func (a *App) apiDiagnosisConnectionCreate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var in struct {
-		Name        string  `json:"name"`
-		Type        string  `json:"type"`
-		Host        string  `json:"host"`
-		Port        int     `json:"port"`
-		Username    string  `json:"username"`
-		KubeContext string  `json:"kube_context"`
-		Secret      string  `json:"secret"`
-		ResourceIDs []int64 `json:"resource_ids"`
+		Name         string  `json:"name"`
+		Type         string  `json:"type"`
+		Host         string  `json:"host"`
+		Port         int     `json:"port"`
+		Username     string  `json:"username"`
+		KubeContext  string  `json:"kube_context"`
+		Secret       string  `json:"secret"`
+		CredentialID int64   `json:"credential_id"`
+		ResourceIDs  []int64 `json:"resource_ids"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	id, err := store.CreateDiagnosisConnection(in.Name, in.Type, in.Host, in.Port, in.Username, in.KubeContext, in.Secret, in.ResourceIDs)
+	id, err := store.CreateDiagnosisConnection(in.Name, in.Type, in.Host, in.Port, in.Username, in.KubeContext, in.Secret, in.CredentialID, in.ResourceIDs)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
@@ -73,20 +76,21 @@ func (a *App) apiDiagnosisConnectionUpdate(w http.ResponseWriter, r *http.Reques
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	var in struct {
-		Name        string  `json:"name"`
-		Type        string  `json:"type"`
-		Host        string  `json:"host"`
-		Port        int     `json:"port"`
-		Username    string  `json:"username"`
-		KubeContext string  `json:"kube_context"`
-		Secret      string  `json:"secret"`
-		ResourceIDs []int64 `json:"resource_ids"`
+		Name         string  `json:"name"`
+		Type         string  `json:"type"`
+		Host         string  `json:"host"`
+		Port         int     `json:"port"`
+		Username     string  `json:"username"`
+		KubeContext  string  `json:"kube_context"`
+		Secret       string  `json:"secret"`
+		CredentialID int64   `json:"credential_id"`
+		ResourceIDs  []int64 `json:"resource_ids"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	if err := store.UpdateDiagnosisConnection(id, in.Name, in.Type, in.Host, in.Port, in.Username, in.KubeContext, in.Secret, in.ResourceIDs); err != nil {
+	if err := store.UpdateDiagnosisConnection(id, in.Name, in.Type, in.Host, in.Port, in.Username, in.KubeContext, in.Secret, in.CredentialID, in.ResourceIDs); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -193,9 +197,9 @@ func (a *App) apiDiagnosisRunCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "连接不存在")
 		return
 	}
-	secret, err := store.GetDiagnosisConnectionSecret(in.ConnectionID)
+	auth, err := store.ResolveDiagnosisConnectionAuth(conn, in.ResourceID)
 	if err != nil {
-		a.internalAPIError(w, err)
+		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	baseURL, model, apiKey, err := store.GetDiagnosisModelConfigSecret()
@@ -203,25 +207,58 @@ func (a *App) apiDiagnosisRunCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	runID, err := store.CreateDiagnosisRun(in.ConnectionID, in.ResourceID, u.Username, in.Symptom)
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	if conn.Type == "ssh" && auth.AuthType == "ssh_ca_agent" {
+		keyPEM, pubKey, err := sshauth.GenerateEphemeralKey()
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "生成临时密钥失败: "+err.Error())
+			return
+		}
+		cert, err := sshauth.RequestCertificate(ctx, sshauth.SignRequest{
+			CredentialID: auth.CredentialID,
+			MetaJSON:     auth.CredentialMeta,
+			RequestedBy:  u.Username,
+		}, pubKey)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "SSH CA 签发失败: "+err.Error())
+			return
+		}
+		auth.Secret = strings.TrimSpace(keyPEM) + "\n" + strings.TrimSpace(cert)
+	}
+	resourceID := in.ResourceID
+	if auth.Resource != nil {
+		rid := auth.Resource.ID
+		resourceID = &rid
+	}
+	runID, err := store.CreateDiagnosisRun(in.ConnectionID, resourceID, u.Username, in.Symptom)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
-	defer cancel()
 	var items []diagnosis.EvidenceItem
 	switch conn.Type {
 	case "ssh":
-		items = diagnosis.CollectSSH(ctx, diagnosis.SSHConfig{Host: conn.Host, Port: conn.Port, Username: conn.Username, Secret: secret})
+		items = diagnosis.CollectSSH(ctx, diagnosis.SSHConfig{Host: auth.Host, Port: auth.Port, Username: auth.Username, AuthType: auth.AuthType, Secret: auth.Secret})
 	case "k8s":
-		items = diagnosis.CollectK8s(ctx, diagnosis.K8sConfig{Kubeconfig: secret, Context: conn.KubeContext})
+		items = diagnosis.CollectK8s(ctx, diagnosis.K8sConfig{Kubeconfig: auth.Secret, Context: auth.KubeContext})
 	default:
 		items = []diagnosis.EvidenceItem{{Name: "config", Cmd: "", Error: "不支持的连接类型"}}
 	}
 	evidence := store.MarshalEvidence(items)
-	report, err := diagnosis.CallOpenAICompatible(ctx, baseURL, apiKey, model, diagnosis.BuildPrompt(in.Symptom, items))
+	resourceContext := ""
+	if auth.Resource != nil {
+		resourceContext = auth.Resource.Name
+		ip := strings.TrimSpace(auth.Resource.IP)
+		if ip == "" {
+			ip = strings.TrimSpace(auth.Resource.PrivateIP)
+		}
+		if ip != "" {
+			resourceContext += " (" + ip + ")"
+		}
+	}
+	report, err := diagnosis.CallOpenAICompatible(ctx, baseURL, apiKey, model, diagnosis.BuildPrompt(in.Symptom, items, resourceContext))
 	status := "success"
 	errMsg := ""
 	if err != nil {
@@ -235,4 +272,33 @@ func (a *App) apiDiagnosisRunCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+type diagnosisCredentialOption struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	AuthType string `json:"auth_type"`
+	Username string `json:"username,omitempty"`
+	Port     int    `json:"port,omitempty"`
+}
+
+func (a *App) apiDiagnosisCredentialOptions(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "assistant", "assistant.connection") == nil {
+		return
+	}
+	filterType := r.URL.Query().Get("type")
+	items, err := store.ListReleaseCredentials()
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	out := make([]diagnosisCredentialOption, 0, len(items))
+	for _, it := range items {
+		if filterType != "" && it.Type != filterType {
+			continue
+		}
+		out = append(out, diagnosisCredentialOption{ID: it.ID, Name: it.Name, Type: it.Type, AuthType: it.AuthType, Username: it.Username, Port: it.Port})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }

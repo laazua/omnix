@@ -4,12 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"omnix/internal/domain"
+	"omnix/internal/sshauth"
 	"omnix/internal/store"
 	"os"
 	"os/exec"
@@ -123,74 +122,7 @@ func inventoryEscape(v string) string {
 }
 
 func splitKeyAndCert(secret string) (string, string) {
-	s := strings.TrimSpace(secret)
-	key := s
-	cert := ""
-	// PEM 格式证书块
-	if strings.Contains(s, "-----BEGIN") && strings.Contains(s, "CERTIFICATE-----") {
-		var keyParts, certParts []string
-		rest := s
-		for {
-			start := strings.Index(rest, "-----BEGIN ")
-			if start < 0 {
-				left := strings.TrimSpace(rest)
-				if left != "" {
-					keyParts = append(keyParts, left)
-				}
-				break
-			}
-			if start > 0 {
-				left := strings.TrimSpace(rest[:start])
-				if left != "" {
-					keyParts = append(keyParts, left)
-				}
-			}
-			endMarkerIdx := strings.Index(rest[start:], "-----END ")
-			if endMarkerIdx < 0 {
-				keyParts = append(keyParts, strings.TrimSpace(rest[start:]))
-				break
-			}
-			endMarkerIdx = start + endMarkerIdx
-			afterEndPrefix := rest[endMarkerIdx+len("-----END "):]
-			closeIdx := strings.Index(afterEndPrefix, "-----")
-			if closeIdx < 0 {
-				keyParts = append(keyParts, strings.TrimSpace(rest[start:]))
-				break
-			}
-			blockEnd := endMarkerIdx + len("-----END ") + closeIdx + len("-----")
-			block := strings.TrimSpace(rest[start:blockEnd])
-			rest = rest[blockEnd:]
-			if strings.Contains(block, "CERTIFICATE-----") {
-				certParts = append(certParts, block)
-			} else {
-				keyParts = append(keyParts, block)
-			}
-		}
-		if len(keyParts) > 0 {
-			key = strings.Join(keyParts, "\n")
-		}
-		if len(certParts) > 0 {
-			cert = strings.Join(certParts, "\n")
-		}
-		return strings.TrimSpace(key), strings.TrimSpace(cert)
-	}
-	// OpenSSH 单行证书格式（ssh-xxx-cert-v01@openssh.com AAAA...）
-	var keyLines, certLines []string
-	for _, line := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
-		t := strings.TrimSpace(line)
-		if t == "" {
-			continue
-		}
-		if strings.Contains(t, "-cert-v01@openssh.com ") || strings.HasPrefix(t, "@cert-authority ") {
-			certLines = append(certLines, t)
-		} else {
-			keyLines = append(keyLines, line)
-		}
-	}
-	if len(certLines) > 0 && len(keyLines) > 0 {
-		return strings.TrimSpace(strings.Join(keyLines, "\n")), strings.TrimSpace(strings.Join(certLines, "\n"))
-	}
-	return s, ""
+	return sshauth.SplitKeyAndCert(secret)
 }
 
 func runCmd(ctx context.Context, name string, args []string, env []string, sink *logSink) (string, error) {
@@ -379,100 +311,15 @@ func resolveAnsiblePlaybook(cfg map[string]any, dir string) (string, error) {
 	}
 }
 
-func randomHex(n int) string {
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(b)
-}
-
-func caSignTimeout() time.Duration {
-	sec := 30
-	if v := strings.TrimSpace(os.Getenv("OMNIX_CA_SIGN_TIMEOUT_SECONDS")); v != "" {
-		var n int
-		_, err := fmt.Sscanf(v, "%d", &n)
-		if err == nil && n > 0 && n <= 600 {
-			sec = n
-		}
-	}
-	return time.Duration(sec) * time.Second
-}
-
-func parseSSHCAMeta(metaJSON string) (store.SSHCAMeta, error) {
-	var m store.SSHCAMeta
-	if err := json.Unmarshal([]byte(metaJSON), &m); err != nil {
-		return m, fmt.Errorf("凭证CA元数据无效")
-	}
-	if m.CAMode != "user" && m.CAMode != "host" {
-		return m, fmt.Errorf("凭证CA模式无效")
-	}
-	if len(m.Principals) == 0 {
-		return m, fmt.Errorf("凭证CA principals 为空")
-	}
-	if m.TTLSeconds <= 0 {
-		m.TTLSeconds = 600
-	}
-	return m, nil
-}
-
 func requestSSHCertificate(task domain.ReleaseTask, cred *domain.ReleaseCredential, sink *logSink, pubKey string) (string, error) {
-	meta, err := parseSSHCAMeta(cred.Meta)
-	if err != nil {
-		return "", err
-	}
-	reqID := fmt.Sprintf("sr-%d-%d-%s", task.ID, time.Now().Unix(), randomHex(4))
-	expiresAt := time.Now().UTC().Add(caSignTimeout() + 10*time.Second).Format(time.RFC3339)
-	err = store.CreateReleaseSignRequest(store.ReleaseSignRequest{
-		RequestID:    reqID,
+	return sshauth.RequestCertificate(context.Background(), sshauth.SignRequest{
 		TaskID:       task.ID,
 		TaskRunID:    sink.runID,
 		CredentialID: cred.ID,
-		Mode:         meta.CAMode,
-		PublicKey:    strings.TrimSpace(pubKey),
-		Principals:   meta.Principals,
-		TTLSeconds:   meta.TTLSeconds,
-		Status:       "pending",
+		MetaJSON:     cred.Meta,
 		RequestedBy:  task.CreatedBy,
-		ExpiresAt:    expiresAt,
-	})
-	if err != nil {
-		return "", fmt.Errorf("创建签发请求失败: %v", err)
-	}
-	sink.Write([]byte(fmt.Sprintf("ca-sign: request_id=%s mode=%s ttl=%ds principals=%v\n", reqID, meta.CAMode, meta.TTLSeconds, meta.Principals)))
-	deadline := time.Now().Add(caSignTimeout())
-	for time.Now().Before(deadline) {
-		r, err := store.GetReleaseSignRequest(reqID)
-		if err != nil {
-			return "", fmt.Errorf("查询签发请求失败: %v", err)
-		}
-		if r == nil {
-			return "", fmt.Errorf("签发请求不存在")
-		}
-		switch r.Status {
-		case "signed":
-			cert := strings.TrimSpace(r.CertPEM)
-			if cert == "" {
-				return "", fmt.Errorf("签发结果缺少证书")
-			}
-			// basic validation: must look like an ssh cert line
-			if !strings.Contains(cert, "-cert-v01@openssh.com") && !strings.Contains(cert, "CERTIFICATE") {
-				return "", fmt.Errorf("签发证书格式无效")
-			}
-			return cert, nil
-		case "denied", "error":
-			msg := strings.TrimSpace(r.ErrorText)
-			if msg == "" {
-				msg = r.Status
-			}
-			return "", fmt.Errorf("签发失败: %s", msg)
-		case "expired":
-			return "", fmt.Errorf("签发请求已过期")
-		}
-		time.Sleep(1 * time.Second)
-	}
-	_ = store.ExpireReleaseSignRequest(reqID)
-	return "", fmt.Errorf("签发超时")
+		Logf:         func(line string) { sink.Write([]byte(line)) },
+	}, pubKey)
 }
 
 type ansibleAuthPreparer func(task domain.ReleaseTask, cred *domain.ReleaseCredential, secret, dir string, sink *logSink) (string, error)
