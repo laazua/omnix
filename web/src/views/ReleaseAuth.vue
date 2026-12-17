@@ -190,7 +190,7 @@ onMounted(() => { load(); loadSignRequests() })
       <label>名称<input v-model="form.name" required></label>
       <label>类型
         <select v-model="form.type">
-          <option value="ssh">SSH（Ansible 主机）</option>
+          <option value="ssh">SSH（ssh ca）</option>
           <option value="kubernetes">Kubernetes（kubeconfig）</option>
         </select>
       </label>
