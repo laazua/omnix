@@ -8,9 +8,20 @@ import (
 )
 
 func TestBuildPrompt(t *testing.T) {
-	msgs := BuildPrompt("pod crash", []EvidenceItem{{Name: "pods", Cmd: "kubectl get pods", Output: "CrashLoopBackOff"}})
+	msgs := BuildPrompt("pod crash", []EvidenceItem{{Name: "pods", Cmd: "kubectl get pods", Output: "CrashLoopBackOff"}}, "")
 	if len(msgs) != 2 || !strings.Contains(msgs[1].Content, "pod crash") {
 		t.Fatalf("msgs=%v", msgs)
+	}
+}
+
+func TestBuildPromptWithResourceContext(t *testing.T) {
+	msgs := BuildPrompt("pod crash", nil, "node-1 (10.0.0.1)")
+	if !strings.Contains(msgs[1].Content, "目标资源：node-1 (10.0.0.1)") {
+		t.Fatalf("msgs=%v", msgs)
+	}
+	msgs = BuildPrompt("pod crash", nil, "")
+	if strings.Contains(msgs[1].Content, "目标资源：") {
+		t.Fatalf("unexpected resource context: %v", msgs)
 	}
 }
 

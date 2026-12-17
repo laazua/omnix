@@ -22,19 +22,72 @@ const err = ref('')
 const msg = ref('')
 const loading = ref(false)
 
-const form = ref<any>({ name: '', type: 'ssh', host: '', port: 22, username: '', kube_context: '', secret: '', credential_id: '' })
-const credentialOptions = ref<any[]>([])
-const credFilter = computed(() => form.value.type === 'k8s' ? 'kubernetes' : 'ssh')
-
+const emptyForm = () => ({ name: '', type: 'ssh', host: '', port: 22, username: '', kube_context: '', secret: '', credential_id: '', resource_ids: [] as number[] })
+const form = ref<any>(emptyForm())
+const allCredentials = ref<any[]>([])
+const credOptions = computed(() => allCredentials.value.filter((o: any) => form.value.type === 'k8s' ? o.type === 'kubernetes' : (o.type === 'ssh' && (o.auth_type === 'password' || o.auth_type === 'private_key'))))
+function credName(id: number) {
+  const c = allCredentials.value.find((o: any) => Number(o.id) === Number(id))
+  return c ? c.name : `凭证 #${id}`
+}
 async function loadCredentialOptions() {
   if (!canConn()) return
   try {
-    const d = await api.diagnosisCredentialOptions(credFilter.value)
-    credentialOptions.value = d.items || []
+    const [ssh, k8s] = await Promise.all([api.diagnosisCredentialOptions('ssh'), api.diagnosisCredentialOptions('kubernetes')])
+    allCredentials.value = [...(ssh.items || []), ...(k8s.items || [])]
   } catch (e: any) { err.value = e.message }
 }
-const diag = ref<any>({ connection_id: '', symptom: '' })
+
+const resources = ref<any[]>([])
+const resourceAccess = ref(true)
+const resQuery = ref('')
+const pickedResources = computed(() => (form.value.resource_ids || []).map((id: any) => {
+  const r = resources.value.find((x: any) => Number(x.id) === Number(id))
+  return r || { id, name: `资源 #${id}`, ip: '', private_ip: '' }
+}))
+const filteredResources = computed(() => {
+  const q = resQuery.value.trim().toLowerCase()
+  if (!q) return resources.value
+  return resources.value.filter((r: any) => [r.name, r.ip, r.private_ip, r.tags].filter(Boolean).join(' ').toLowerCase().includes(q))
+})
+function toggleResource(id: number) {
+  const ids = new Set<number>((form.value.resource_ids || []).map(Number))
+  const n = Number(id)
+  if (ids.has(n)) ids.delete(n); else ids.add(n)
+  form.value.resource_ids = Array.from(ids)
+}
+function resourceLabel(id: number) {
+  const r = resources.value.find((x: any) => Number(x.id) === Number(id))
+  if (!r) return `资源 #${id}`
+  const ip = r.ip || r.private_ip || ''
+  return ip ? `${r.name}(${ip})` : r.name
+}
+function connTarget(c: any) {
+  const ids = c.resource_ids || []
+  if (ids.length) {
+    const names = ids.slice(0, 2).map((id: number) => resourceLabel(Number(id)))
+    return names.join('、') + (ids.length > 2 ? ` 等 ${ids.length} 台` : '')
+  }
+  return c.type === 'ssh' ? `${c.host}:${c.port} (${c.username})` : (c.kube_context || 'default')
+}
+async function loadResources() {
+  if (!canConn()) return
+  try {
+    const d = await api.resources('')
+    resources.value = d.items || []
+    resourceAccess.value = true
+  } catch { resourceAccess.value = false; resources.value = [] }
+}
+
+const diag = ref<any>({ connection_id: '', resource_id: '', symptom: '' })
 const report = ref<any>(null)
+const diagConn = computed(() => connections.value.find((c: any) => Number(c.id) === Number(diag.value.connection_id)))
+const diagTargets = computed(() => (diagConn.value?.resource_ids || []).map((id: number) => ({ id: Number(id), label: resourceLabel(Number(id)) })))
+function onConnChange() {
+  const t = diagTargets.value
+  diag.value.resource_id = t.length === 1 ? t[0].id : ''
+}
+const canSubmitRun = computed(() => !!diag.value.connection_id && !!String(diag.value.symptom || '').trim() && !(diagTargets.value.length > 1 && !diag.value.resource_id) && !loading.value)
 
 function evidenceItems(r: any) {
   if (!r?.evidence) return []
@@ -50,7 +103,11 @@ async function load() {
   err.value = ''
   try {
     if (canModel()) model.value = await api.diagnosisModel()
-    if (canConn()) { const d = await api.diagnosisConnections(); connections.value = d.items || []; await loadCredentialOptions() }
+    if (canConn()) {
+      const d = await api.diagnosisConnections()
+      connections.value = d.items || []
+      await Promise.all([loadCredentialOptions(), loadResources()])
+    }
   } catch (e: any) { err.value = e.message }
 }
 
@@ -68,10 +125,16 @@ async function saveModel() {
 async function saveConn() {
   err.value = ''; msg.value = ''
   try {
-    const payload: any = { ...form.value, port: Number(form.value.port || 22), credential_id: Number(form.value.credential_id || 0) }
+    const payload: any = {
+      ...form.value,
+      port: Number(form.value.port || 22),
+      credential_id: Number(form.value.credential_id || 0),
+      resource_ids: (form.value.resource_ids || []).map(Number),
+    }
     if (!payload.credential_id) delete payload.credential_id
+    if (!payload.resource_ids.length) delete payload.resource_ids
     await api.createDiagnosisConnection(payload)
-    form.value = { name: '', type: 'ssh', host: '', port: 22, username: '', kube_context: '', secret: '', credential_id: '' }
+    form.value = emptyForm()
     msg.value = '连接已创建'
     pushToast('连接已创建', 'success')
     await load()
@@ -87,7 +150,9 @@ async function removeConn(id: number) {
 async function runDiag() {
   err.value = ''; msg.value = ''; loading.value = true; report.value = null
   try {
-    report.value = await api.createDiagnosisRun({ connection_id: Number(diag.value.connection_id), symptom: diag.value.symptom })
+    const payload: any = { connection_id: Number(diag.value.connection_id), symptom: diag.value.symptom }
+    if (diag.value.resource_id) payload.resource_id = Number(diag.value.resource_id)
+    report.value = await api.createDiagnosisRun(payload)
     msg.value = report.value?.status === 'success' ? '诊断完成' : '诊断已结束'
     if (report.value?.status !== 'success') pushToast(report.value?.error || '诊断失败', 'error')
     await load()
@@ -120,21 +185,43 @@ onMounted(load)
       <div class="form-grid">
         <label>名称<input v-model="form.name" placeholder="如：prod-k8s / node-1"></label>
         <label>类型
-          <select v-model="form.type" @change="form.credential_id=''; loadCredentialOptions()">
+          <select v-model="form.type" @change="form.credential_id=''; form.resource_ids=[]">
             <option value="ssh">SSH 主机</option>
             <option value="k8s">K8s 集群</option>
           </select>
         </label>
-        <label v-if="form.type==='ssh'">主机<input v-model="form.host" placeholder="10.0.0.1"></label>
-        <label v-if="form.type==='ssh'">端口<input v-model="form.port" type="number" min="1" max="65535"></label>
-        <label v-if="form.type==='ssh'">用户名<input v-model="form.username" placeholder="root"></label>
         <label v-if="form.type==='k8s'">Kube Context<input v-model="form.kube_context" placeholder="可选，留空使用默认 context"></label>
         <label class="wide">认证凭证
           <select v-model="form.credential_id">
             <option value="">不绑定（使用下方手工密钥）</option>
-            <option v-for="o in credentialOptions" :key="o.id" :value="o.id">{{ o.name }}（{{ o.auth_type || o.type }}{{ o.username ? ' / ' + o.username : '' }}）</option>
+            <option v-for="o in credOptions" :key="o.id" :value="o.id">{{ o.name }}（{{ o.auth_type || o.type }}{{ o.username ? ' / ' + o.username : '' }}）</option>
           </select>
         </label>
+        <div v-if="resourceAccess" class="wide">
+          <div class="field-label">关联资源（{{ form.type === 'ssh' ? 'SSH 诊断目标主机，选中后无需手填主机' : '仅作诊断上下文' }}）</div>
+          <div class="res-picked">
+            <span v-for="r in pickedResources" :key="r.id" class="res-chip">
+              {{ r.name }}
+              <button type="button" class="chip-remove" :aria-label="`移除 ${r.name}`" @click="toggleResource(r.id)">×</button>
+            </span>
+            <span v-if="!pickedResources.length" class="muted">未选择</span>
+          </div>
+          <input v-model="resQuery" class="res-search" placeholder="搜索资源名 / IP / 标签">
+          <div class="res-list">
+            <label v-for="r in filteredResources" :key="r.id" class="res-opt">
+              <input type="checkbox" :checked="(form.resource_ids||[]).map(Number).includes(Number(r.id))" @change="toggleResource(Number(r.id))">
+              <span>{{ r.name }}</span>
+              <span class="muted">{{ r.ip || r.private_ip || '-' }}</span>
+              <span class="muted res-tag">{{ r.tags }}</span>
+            </label>
+            <div v-if="!filteredResources.length" class="muted">无匹配资源</div>
+          </div>
+        </div>
+        <template v-if="form.type==='ssh' && !(form.resource_ids||[]).length">
+          <label>主机<input v-model="form.host" placeholder="10.0.0.1"></label>
+          <label>端口<input v-model="form.port" type="number" min="1" max="65535"></label>
+          <label>用户名<input v-model="form.username" placeholder="root"></label>
+        </template>
         <label v-if="!form.credential_id" class="wide">{{ form.type==='k8s' ? 'Kubeconfig（粘贴内容，仅旧连接兼容）' : 'SSH 密码/私钥（仅旧连接兼容）' }}<textarea v-model="form.secret" rows="4" :placeholder="form.type==='k8s' ? '粘贴 kubeconfig 内容' : '输入密码或私钥（PEM）'"></textarea></label>
       </div>
       <div class="actions"><button @click="saveConn">新增连接</button></div>
@@ -144,8 +231,8 @@ onMounted(load)
           <tr v-for="c in pagedConnections" :key="c.id">
             <td>{{ c.name }}</td>
             <td>{{ c.type }}</td>
-            <td>{{ c.type==='ssh' ? `${c.host}:${c.port} (${c.username})` : (c.kube_context || 'default') }}</td>
-            <td><span :class="['badge', c.has_secret ? 'status-在用' : 'status-已回收']">{{ c.credential_id ? ('凭证 #' + c.credential_id) : (c.has_secret ? '旧凭据（兼容）' : '未配置') }}</span></td>
+            <td>{{ connTarget(c) }}</td>
+            <td><span :class="['badge', c.has_secret ? 'status-在用' : 'status-已回收']">{{ c.credential_id ? credName(c.credential_id) : (c.has_secret ? '旧凭据（兼容）' : '未配置') }}</span></td>
             <td><button class="danger" @click="removeConn(c.id)">删除</button></td>
           </tr>
         </tbody>
@@ -158,14 +245,20 @@ onMounted(load)
       <h2>发起诊断</h2>
       <div class="form-grid">
         <label>连接
-          <select v-model="diag.connection_id">
+          <select v-model="diag.connection_id" @change="onConnChange">
             <option value="">请选择连接</option>
             <option v-for="c in connections" :key="c.id" :value="c.id">{{ c.name }} ({{ c.type }})</option>
           </select>
         </label>
+        <label v-if="diagTargets.length">目标主机
+          <select v-model="diag.resource_id">
+            <option value="">请选择目标主机</option>
+            <option v-for="t in diagTargets" :key="t.id" :value="t.id">{{ t.label }}</option>
+          </select>
+        </label>
         <label class="wide">故障现象<textarea v-model="diag.symptom" rows="4" placeholder="例如：Pod 频繁重启 / 节点 CPU 飙高 / 接口超时"></textarea></label>
       </div>
-      <div class="actions"><button :disabled="loading || !diag.connection_id || !diag.symptom" @click="runDiag">{{ loading ? '诊断中...' : '开始诊断' }}</button></div>
+      <div class="actions"><button :disabled="!canSubmitRun" @click="runDiag">{{ loading ? '诊断中...' : '开始诊断' }}</button></div>
       <LoadingBlock v-if="loading" text="正在执行只读采集并生成诊断报告，请稍候..." />
 
       <div v-if="report" class="diag-result">
@@ -209,4 +302,13 @@ onMounted(load)
 .diag-evidence { border:1px solid var(--line); border-radius:8px; margin-top:8px; background:#fff; }
 .diag-evidence summary { padding:10px 12px; cursor:pointer; font-size:14px; color:var(--fg); }
 .diag-evidence-body { padding: 0 12px 12px; }
+.field-label { font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px; }
+.res-picked { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+.res-chip { display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:999px; background:#f1f5f9; color:#334155; font-size:12px; }
+.chip-remove { border:none; background:none; cursor:pointer; color:#64748b; font-size:14px; line-height:1; padding:0 2px; }
+.res-search { width:100%; margin-bottom:6px; }
+.res-list { max-height:160px; overflow:auto; border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+.res-opt { display:flex; align-items:center; gap:8px; font-size:13px; padding:3px 0; cursor:pointer; }
+.res-opt input { width:auto; }
+.res-tag { margin-left:auto; font-size:12px; max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 </style>

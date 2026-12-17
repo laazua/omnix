@@ -167,9 +167,12 @@ func truncateOutput(s string, max int) string {
 	return s[:max] + "\n...[truncated]"
 }
 
-func BuildPrompt(symptom string, items []EvidenceItem) []ChatMessage {
+func BuildPrompt(symptom string, items []EvidenceItem, resourceContext string) []ChatMessage {
 	var b strings.Builder
 	b.WriteString("你是运维诊断助手。根据故障现象和只读采集证据，给出：1) 现象归纳 2) 可能原因(按概率) 3) 证据依据 4) 分步修复建议(仅建议，不执行) 5) 风险提示。\n")
+	if strings.TrimSpace(resourceContext) != "" {
+		b.WriteString("目标资源：" + resourceContext + "\n")
+	}
 	b.WriteString("故障现象：\n")
 	b.WriteString(symptom)
 	b.WriteString("\n\n采集证据：\n")

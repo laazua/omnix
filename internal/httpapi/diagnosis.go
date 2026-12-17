@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"omnix/internal/diagnosis"
@@ -195,7 +196,7 @@ func (a *App) apiDiagnosisRunCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "连接不存在")
 		return
 	}
-	host, port, username, secret, kubeContext, err := store.ResolveDiagnosisConnectionAuth(conn)
+	auth, err := store.ResolveDiagnosisConnectionAuth(conn, in.ResourceID)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
@@ -205,7 +206,12 @@ func (a *App) apiDiagnosisRunCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	runID, err := store.CreateDiagnosisRun(in.ConnectionID, in.ResourceID, u.Username, in.Symptom)
+	resourceID := in.ResourceID
+	if auth.Resource != nil {
+		rid := auth.Resource.ID
+		resourceID = &rid
+	}
+	runID, err := store.CreateDiagnosisRun(in.ConnectionID, resourceID, u.Username, in.Symptom)
 	if err != nil {
 		a.internalAPIError(w, err)
 		return
@@ -216,14 +222,25 @@ func (a *App) apiDiagnosisRunCreate(w http.ResponseWriter, r *http.Request) {
 	var items []diagnosis.EvidenceItem
 	switch conn.Type {
 	case "ssh":
-		items = diagnosis.CollectSSH(ctx, diagnosis.SSHConfig{Host: host, Port: port, Username: username, Secret: secret})
+		items = diagnosis.CollectSSH(ctx, diagnosis.SSHConfig{Host: auth.Host, Port: auth.Port, Username: auth.Username, Secret: auth.Secret})
 	case "k8s":
-		items = diagnosis.CollectK8s(ctx, diagnosis.K8sConfig{Kubeconfig: secret, Context: kubeContext})
+		items = diagnosis.CollectK8s(ctx, diagnosis.K8sConfig{Kubeconfig: auth.Secret, Context: auth.KubeContext})
 	default:
 		items = []diagnosis.EvidenceItem{{Name: "config", Cmd: "", Error: "不支持的连接类型"}}
 	}
 	evidence := store.MarshalEvidence(items)
-	report, err := diagnosis.CallOpenAICompatible(ctx, baseURL, apiKey, model, diagnosis.BuildPrompt(in.Symptom, items))
+	resourceContext := ""
+	if auth.Resource != nil {
+		resourceContext = auth.Resource.Name
+		ip := strings.TrimSpace(auth.Resource.IP)
+		if ip == "" {
+			ip = strings.TrimSpace(auth.Resource.PrivateIP)
+		}
+		if ip != "" {
+			resourceContext += " (" + ip + ")"
+		}
+	}
+	report, err := diagnosis.CallOpenAICompatible(ctx, baseURL, apiKey, model, diagnosis.BuildPrompt(in.Symptom, items, resourceContext))
 	status := "success"
 	errMsg := ""
 	if err != nil {

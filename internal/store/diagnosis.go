@@ -187,6 +187,26 @@ func normalizeCredentialRef(connType string, credentialID int64) (int64, error) 
 	return credentialID, nil
 }
 
+func normalizeDiagnosisResourceIDs(resourceIDs []int64) ([]int64, error) {
+	var out []int64
+	seen := map[int64]bool{}
+	for _, rid := range resourceIDs {
+		if rid <= 0 || seen[rid] {
+			continue
+		}
+		seen[rid] = true
+		res, err := GetResource(rid)
+		if err != nil {
+			return nil, err
+		}
+		if res == nil {
+			return nil, fmt.Errorf("关联资源不存在: %d", rid)
+		}
+		out = append(out, rid)
+	}
+	return out, nil
+}
+
 func CreateDiagnosisConnection(name, connType, host string, port int, username, kubeContext, secret string, credentialID int64, resourceIDs []int64) (int64, error) {
 	connType, err := normalizeConnType(connType)
 	if err != nil {
@@ -200,8 +220,12 @@ func CreateDiagnosisConnection(name, connType, host string, port int, username, 
 	if err != nil {
 		return 0, err
 	}
+	resourceIDs, err = normalizeDiagnosisResourceIDs(resourceIDs)
+	if err != nil {
+		return 0, err
+	}
 	if connType == "ssh" {
-		if strings.TrimSpace(host) == "" {
+		if strings.TrimSpace(host) == "" && len(resourceIDs) == 0 {
 			return 0, fmt.Errorf("SSH 主机不能为空")
 		}
 		if credentialID <= 0 && strings.TrimSpace(username) == "" {
@@ -248,12 +272,7 @@ func setDiagnosisConnectionResources(db *sql.DB, connID int64, resourceIDs []int
 	if _, err := db.Exec(`DELETE FROM diagnosis_connection_resource WHERE connection_id=$1`, connID); err != nil {
 		return err
 	}
-	seen := map[int64]bool{}
 	for _, rid := range resourceIDs {
-		if rid <= 0 || seen[rid] {
-			continue
-		}
-		seen[rid] = true
 		if _, err := db.Exec(`INSERT INTO diagnosis_connection_resource(connection_id,resource_id) VALUES($1,$2)`, connID, rid); err != nil {
 			return err
 		}
@@ -350,8 +369,12 @@ func UpdateDiagnosisConnection(id int64, name, connType, host string, port int, 
 	if err != nil {
 		return err
 	}
+	resourceIDs, err = normalizeDiagnosisResourceIDs(resourceIDs)
+	if err != nil {
+		return err
+	}
 	if connType == "ssh" {
-		if strings.TrimSpace(host) == "" {
+		if strings.TrimSpace(host) == "" && len(resourceIDs) == 0 {
 			return fmt.Errorf("SSH 主机不能为空")
 		}
 		if credentialID <= 0 && strings.TrimSpace(username) == "" {
@@ -377,7 +400,7 @@ func UpdateDiagnosisConnection(id int64, name, connType, host string, port int, 
 		if e != nil {
 			return e
 		}
-		_, err = db.Exec(`UPDATE diagnosis_connection SET name=$1,type=$2,host=$3,port=$4,username=$5,kube_context=$6,secret_cipher=$7,secret_nonce=$8,updated_at=$9 WHERE id=$10`,
+		_, err = db.Exec(`UPDATE diagnosis_connection SET name=$1,type=$2,host=$3,port=$4,username=$5,kube_context=$6,secret_cipher=$7,secret_nonce=$8,credential_id=0,updated_at=$9 WHERE id=$10`,
 			name, connType, strings.TrimSpace(host), port, strings.TrimSpace(username), strings.TrimSpace(kubeContext), cipher, nonce, ts, id)
 	} else {
 		_, err = db.Exec(`UPDATE diagnosis_connection SET name=$1,type=$2,host=$3,port=$4,username=$5,kube_context=$6,credential_id=$7,updated_at=$8 WHERE id=$9`,
@@ -424,45 +447,121 @@ func GetDiagnosisConnectionSecret(id int64) (string, error) {
 	return DecryptSecret(cipher, nonce)
 }
 
-func ResolveDiagnosisConnectionAuth(conn *DiagnosisConnection) (host string, port int, username string, secret string, kubeContext string, err error) {
-	if conn == nil {
-		return "", 0, "", "", "", fmt.Errorf("连接不存在")
+type DiagnosisResolvedAuth struct {
+	Host        string
+	Port        int
+	Username    string
+	Secret      string
+	KubeContext string
+	Resource    *domain.Resource
+}
+
+func selectDiagnosisTargetResource(conn *DiagnosisConnection, resourceID *int64) (int64, error) {
+	if resourceID != nil && *resourceID > 0 {
+		for _, id := range conn.ResourceIDs {
+			if id == *resourceID {
+				return *resourceID, nil
+			}
+		}
+		return 0, fmt.Errorf("目标资源不属于该连接")
 	}
-	host, port, username, kubeContext = conn.Host, conn.Port, conn.Username, conn.KubeContext
+	if len(conn.ResourceIDs) == 1 {
+		return conn.ResourceIDs[0], nil
+	}
+	return 0, fmt.Errorf("请选择目标主机")
+}
+
+func ResolveDiagnosisConnectionAuth(conn *DiagnosisConnection, resourceID *int64) (*DiagnosisResolvedAuth, error) {
+	if conn == nil {
+		return nil, fmt.Errorf("连接不存在")
+	}
+	out := &DiagnosisResolvedAuth{Host: conn.Host, Port: conn.Port, Username: conn.Username, KubeContext: conn.KubeContext}
 	if conn.CredentialID > 0 {
 		cred, cerr := GetReleaseCredential(conn.CredentialID)
 		if cerr != nil {
-			return "", 0, "", "", "", cerr
+			return nil, cerr
 		}
 		if cred == nil {
-			return "", 0, "", "", "", fmt.Errorf("凭证不存在")
+			return nil, fmt.Errorf("凭证不存在")
 		}
 		sec, serr := GetReleaseCredentialSecret(conn.CredentialID)
 		if serr != nil {
-			return "", 0, "", "", "", serr
+			return nil, serr
 		}
-		secret = sec
+		out.Secret = sec
 		switch conn.Type {
 		case "ssh":
 			if cred.Type != "ssh" || (cred.AuthType != "password" && cred.AuthType != "private_key") {
-				return "", 0, "", "", "", fmt.Errorf("SSH 诊断仅支持 password/private_key 类型 SSH 凭证")
+				return nil, fmt.Errorf("SSH 诊断仅支持 password/private_key 类型 SSH 凭证")
 			}
-			username = cred.Username
+			out.Username = cred.Username
 			if cred.Port > 0 {
-				port = cred.Port
+				out.Port = cred.Port
 			}
 		case "k8s":
 			if cred.Type != "kubernetes" {
-				return "", 0, "", "", "", fmt.Errorf("K8s 诊断仅支持 kubernetes 凭证")
+				return nil, fmt.Errorf("K8s 诊断仅支持 kubernetes 凭证")
 			}
 		}
-		return host, port, username, secret, kubeContext, nil
+	} else {
+		sec, serr := GetDiagnosisConnectionSecret(conn.ID)
+		if serr != nil {
+			return nil, serr
+		}
+		out.Secret = sec
 	}
-	sec, serr := GetDiagnosisConnectionSecret(conn.ID)
-	if serr != nil {
-		return "", 0, "", "", "", serr
+
+	switch conn.Type {
+	case "ssh":
+		if len(conn.ResourceIDs) > 0 {
+			rid, err := selectDiagnosisTargetResource(conn, resourceID)
+			if err != nil {
+				return nil, err
+			}
+			res, err := GetResource(rid)
+			if err != nil {
+				return nil, err
+			}
+			if res == nil {
+				return nil, fmt.Errorf("关联资源不存在: %d", rid)
+			}
+			if strings.TrimSpace(res.ReleasedAt) != "" {
+				return nil, fmt.Errorf("资源已回收: %s", res.Name)
+			}
+			host := strings.TrimSpace(res.IP)
+			if host == "" {
+				host = strings.TrimSpace(res.PrivateIP)
+			}
+			if host == "" {
+				return nil, fmt.Errorf("资源缺少可用 IP: %s", res.Name)
+			}
+			out.Host = host
+			out.Resource = res
+			if out.Port <= 0 {
+				out.Port = 22
+			}
+			if strings.TrimSpace(out.Username) == "" {
+				return nil, fmt.Errorf("SSH 用户名不能为空")
+			}
+		}
+	case "k8s":
+		// resource is context only; best-effort lookup, never blocks execution
+		if resourceID != nil && *resourceID > 0 {
+			for _, id := range conn.ResourceIDs {
+				if id == *resourceID {
+					if res, err := GetResource(id); err == nil && res != nil {
+						out.Resource = res
+					}
+					break
+				}
+			}
+		} else if len(conn.ResourceIDs) == 1 {
+			if res, err := GetResource(conn.ResourceIDs[0]); err == nil && res != nil {
+				out.Resource = res
+			}
+		}
 	}
-	return host, port, username, sec, kubeContext, nil
+	return out, nil
 }
 
 func GetDiagnosisModelConfig() (*DiagnosisModelConfig, error) {
