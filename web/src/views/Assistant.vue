@@ -6,6 +6,7 @@ import PageHeader from '../components/PageHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
 import Pager from '../components/Pager.vue'
 import LoadingBlock from '../components/LoadingBlock.vue'
+import ResourcePicker from '../components/ResourcePicker.vue'
 import { confirmDialog, pushToast } from '../store/ui'
 
 const canModel = () => auth.user?.permissions?.includes('assistant.model') || auth.user?.permissions?.includes('assistant')
@@ -40,22 +41,6 @@ async function loadCredentialOptions() {
 
 const resources = ref<any[]>([])
 const resourceAccess = ref(true)
-const resQuery = ref('')
-const pickedResources = computed(() => (form.value.resource_ids || []).map((id: any) => {
-  const r = resources.value.find((x: any) => Number(x.id) === Number(id))
-  return r || { id, name: `资源 #${id}`, ip: '', private_ip: '' }
-}))
-const filteredResources = computed(() => {
-  const q = resQuery.value.trim().toLowerCase()
-  if (!q) return resources.value
-  return resources.value.filter((r: any) => [r.name, r.ip, r.private_ip, r.tags].filter(Boolean).join(' ').toLowerCase().includes(q))
-})
-function toggleResource(id: number) {
-  const ids = new Set<number>((form.value.resource_ids || []).map(Number))
-  const n = Number(id)
-  if (ids.has(n)) ids.delete(n); else ids.add(n)
-  form.value.resource_ids = Array.from(ids)
-}
 function resourceLabel(id: number) {
   const r = resources.value.find((x: any) => Number(x.id) === Number(id))
   if (!r) return `资源 #${id}`
@@ -197,26 +182,15 @@ onMounted(load)
             <option v-for="o in credOptions" :key="o.id" :value="o.id">{{ o.name }}（{{ o.auth_type || o.type }}{{ o.username ? ' / ' + o.username : '' }}）</option>
           </select>
         </label>
-        <div v-if="resourceAccess" class="wide">
-          <div class="field-label">关联资源（{{ form.type === 'ssh' ? 'SSH 诊断目标主机，选中后无需手填主机' : '仅作诊断上下文' }}）</div>
-          <div class="res-picked">
-            <span v-for="r in pickedResources" :key="r.id" class="res-chip">
-              {{ r.name }}
-              <button type="button" class="chip-remove" :aria-label="`移除 ${r.name}`" @click="toggleResource(r.id)">×</button>
-            </span>
-            <span v-if="!pickedResources.length" class="muted">未选择</span>
-          </div>
-          <input v-model="resQuery" class="res-search" placeholder="搜索资源名 / IP / 标签">
-          <div class="res-list">
-            <label v-for="r in filteredResources" :key="r.id" class="res-opt">
-              <input type="checkbox" :checked="(form.resource_ids||[]).map(Number).includes(Number(r.id))" @change="toggleResource(Number(r.id))">
-              <span>{{ r.name }}</span>
-              <span class="muted">{{ r.ip || r.private_ip || '-' }}</span>
-              <span class="muted res-tag">{{ r.tags }}</span>
-            </label>
-            <div v-if="!filteredResources.length" class="muted">无匹配资源</div>
-          </div>
-        </div>
+        <ResourcePicker
+          v-if="resourceAccess"
+          v-model="form.resource_ids"
+          :resources="resources"
+          :label="form.type === 'ssh' ? '目标主机' : '关联资源（仅上下文）'"
+          :button-text="form.type === 'ssh' ? '选择主机' : '选择资源'"
+          :modal-title="form.type === 'ssh' ? '选择目标主机' : '选择关联资源'"
+          class="wide"
+        />
         <template v-if="form.type==='ssh' && !(form.resource_ids||[]).length">
           <label>主机<input v-model="form.host" placeholder="10.0.0.1"></label>
           <label>端口<input v-model="form.port" type="number" min="1" max="65535"></label>
@@ -302,13 +276,4 @@ onMounted(load)
 .diag-evidence { border:1px solid var(--line); border-radius:8px; margin-top:8px; background:#fff; }
 .diag-evidence summary { padding:10px 12px; cursor:pointer; font-size:14px; color:var(--fg); }
 .diag-evidence-body { padding: 0 12px 12px; }
-.field-label { font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px; }
-.res-picked { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
-.res-chip { display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:999px; background:#f1f5f9; color:#334155; font-size:12px; }
-.chip-remove { border:none; background:none; cursor:pointer; color:#64748b; font-size:14px; line-height:1; padding:0 2px; }
-.res-search { width:100%; margin-bottom:6px; }
-.res-list { max-height:160px; overflow:auto; border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
-.res-opt { display:flex; align-items:center; gap:8px; font-size:13px; padding:3px 0; cursor:pointer; }
-.res-opt input { width:auto; }
-.res-tag { margin-left:auto; font-size:12px; max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 </style>
