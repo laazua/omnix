@@ -303,6 +303,9 @@ onMounted(() => { load(); loadSignRequests() })
       <label>端口<input v-model.number="trustForm.port" type="number" min="1" max="65535"></label>
       <label class="wide">密码<input v-model="trustForm.password" type="password" placeholder="用于本次登录配置的密码"></label>
       <p class="muted wide" style="margin:0">该操作用于首次信任配置，使用临时输入的用户名/密码登录目标主机，不读取凭证列表。</p>
+      <p v-if="String(trustForm.username||'').trim() && String(trustForm.username||'').trim() !== 'root'" class="wide" style="margin:0;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;">
+        当前为普通用户：必须确认该用户在目标主机上具备 sudo 权限（需可写 /etc/ssh 并重载 sshd）。当前执行不自动添加 sudo，建议使用 root 或已配置免密 sudo 的用户。
+      </p>
       <ResourcePicker
         v-model="trustForm.resource_ids"
         :resources="trustResources"
