@@ -31,21 +31,26 @@ func (a *App) apiReleaseSSHCAPubKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiReleaseSSHCATrust(w http.ResponseWriter, r *http.Request) {
-	u := apiRequirePermission(w, r, "system.credentials")
-	if u == nil {
+	if apiRequirePermission(w, r, "system.credentials") == nil {
 		return
 	}
 	var in struct {
-		CredentialID int64   `json:"credential_id"`
-		ResourceIDs  []int64 `json:"resource_ids"`
+		Username    string  `json:"username"`
+		Password    string  `json:"password"`
+		Port        int     `json:"port"`
+		ResourceIDs []int64 `json:"resource_ids"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	if in.CredentialID <= 0 || len(in.ResourceIDs) == 0 {
-		writeAPIError(w, http.StatusBadRequest, "credential_id 与 resource_ids 必填")
+	in.Username = strings.TrimSpace(in.Username)
+	if in.Username == "" || in.Password == "" || len(in.ResourceIDs) == 0 {
+		writeAPIError(w, http.StatusBadRequest, "username、password 与 resource_ids 必填")
 		return
+	}
+	if in.Port <= 0 {
+		in.Port = 22
 	}
 	// dedupe resource ids
 	seen := map[int64]struct{}{}
@@ -69,57 +74,11 @@ func (a *App) apiReleaseSSHCATrust(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	cred, err := store.GetReleaseCredential(in.CredentialID)
-	if err != nil {
-		a.internalAPIError(w, err)
-		return
-	}
-	if cred == nil || strings.TrimSpace(cred.Type) != "ssh" {
-		writeAPIError(w, http.StatusBadRequest, "SSH 凭证不存在")
-		return
-	}
-	secret, err := store.GetReleaseCredentialSecret(in.CredentialID)
-	if err != nil {
-		writeStoreErr(w, err)
-		return
-	}
-	authType := strings.TrimSpace(cred.AuthType)
-	if authType == "" {
-		if strings.Contains(secret, "PRIVATE KEY") {
-			authType = "private_key"
-		} else {
-			authType = "password"
-		}
-	}
-	if authType == "ssh_ca_agent" {
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
-		keyPEM, pubKey, err := sshauth.GenerateEphemeralKey()
-		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, "生成临时密钥失败: "+err.Error())
-			return
-		}
-		cert, err := sshauth.RequestCertificate(ctx, sshauth.SignRequest{
-			CredentialID: cred.ID,
-			MetaJSON:     cred.Meta,
-			RequestedBy:  u.Username,
-		}, pubKey)
-		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, "SSH CA 签发失败: "+err.Error())
-			return
-		}
-		secret = strings.TrimSpace(keyPEM) + "\n" + strings.TrimSpace(cert)
-	}
-	authMethods, err := sshauth.AuthMethods(authType, secret)
+	authMethods, err := sshauth.AuthMethods("password", in.Password)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	port := cred.Port
-	if port <= 0 {
-		port = 22
-	}
-	username := strings.TrimSpace(cred.Username)
 	results := make([]sshCATrustTargetResult, 0, len(ids))
 	for _, rid := range ids {
 		res, err := store.GetResource(rid)
@@ -139,12 +98,8 @@ func (a *App) apiReleaseSSHCATrust(w http.ResponseWriter, r *http.Request) {
 			results = append(results, sshCATrustTargetResult{ResourceID: rid, Name: res.Name, Status: "failed", Message: "资源缺少可用 IP"})
 			continue
 		}
-		if username == "" {
-			results = append(results, sshCATrustTargetResult{ResourceID: rid, Name: res.Name, Host: host, Status: "failed", Message: "SSH 用户名为空"})
-			continue
-		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		out := sshauth.InstallTrustedCA(ctx, host, port, username, authMethods, pub.PublicKey)
+		out := sshauth.InstallTrustedCA(ctx, host, in.Port, in.Username, authMethods, pub.PublicKey)
 		cancel()
 		results = append(results, sshCATrustTargetResult{ResourceID: rid, Name: res.Name, Host: host, Status: out.Status, Message: out.Message})
 	}

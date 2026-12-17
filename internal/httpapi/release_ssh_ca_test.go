@@ -73,22 +73,13 @@ func TestReleaseSSHCATrustAPIPermissionAndValidation(t *testing.T) {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
 
-	// bad credential
-	resp, body = env.postJSON("/api/release/ssh-ca-trust", map[string]any{"credential_id": 99999, "resource_ids": []int64{1}})
+	// missing password
+	resp, body = env.postJSON("/api/release/ssh-ca-trust", map[string]any{"username": "root", "resource_ids": []int64{1}})
 	if resp.StatusCode != 400 {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
 
-	// create ssh credential and a resource without IP -> per-host failure
-	resp, body = env.postJSON("/api/release/credentials", map[string]any{"name": "ssh", "type": "ssh", "auth_type": "password", "username": "root", "port": 22, "secret": "pw"})
-	if resp.StatusCode != 201 {
-		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
-	}
-	var cred struct {
-		ID int64 `json:"id"`
-	}
-	_ = json.Unmarshal([]byte(body), &cred)
-
+	// resource without IP -> per-host failure; missing resource also reported
 	resp, body = env.postJSON("/api/resources", resourcePayload("h1", map[string]any{"status": "在用"}))
 	if resp.StatusCode != 200 && resp.StatusCode != 201 {
 		t.Fatalf("create resource status=%d body=%s", resp.StatusCode, body)
@@ -111,43 +102,14 @@ func TestReleaseSSHCATrustAPIPermissionAndValidation(t *testing.T) {
 		}
 	}
 
-	resp, body = env.postJSON("/api/release/ssh-ca-trust", map[string]any{"credential_id": cred.ID, "resource_ids": []int64{res.ID, 999999}})
+	resp, body = env.postJSON("/api/release/ssh-ca-trust", map[string]any{"username": "root", "password": "pw", "port": 22, "resource_ids": []int64{res.ID, 999999}})
 	if resp.StatusCode != 200 {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
 	if !strings.Contains(body, "资源缺少可用 IP") || !strings.Contains(body, "资源不存在") {
 		t.Fatalf("body=%s", body)
 	}
-	if strings.Contains(body, "PRIVATE KEY") || strings.Contains(body, "secret") {
-		// "secret" may appear? no, our response doesn't include it; but be safe: only check PRIVATE KEY
-		if strings.Contains(body, "PRIVATE KEY") {
-			t.Fatalf("leaked private key: %s", body)
-		}
-	}
-}
-
-func TestReleaseSSHCATrustAPISSHCAAgentSignFailure(t *testing.T) {
-	resetLoginLimiter()
-	t.Setenv("OMNIX_ENCRYPTION_KEY", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
-	writeTestCAPubKey(t)
-	env := newTestEnv(t)
-	env.mustLogin("admin", "adminpw")
-
-	resp, body := env.postJSON("/api/release/credentials", map[string]any{"name": "ca", "type": "ssh", "auth_type": "ssh_ca_agent", "username": "root", "port": 22, "meta_json": `{"ca_mode":"user","principals":["deploy"],"ttl_seconds":600}`})
-	if resp.StatusCode != 201 {
-		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
-	}
-	var cred struct {
-		ID int64 `json:"id"`
-	}
-	_ = json.Unmarshal([]byte(body), &cred)
-
-	resp, body = env.postJSON("/api/release/ssh-ca-trust", map[string]any{"credential_id": cred.ID, "resource_ids": []int64{1}})
-	// should fail before target exec because sign request cannot be completed (no agent)
-	if resp.StatusCode != 400 {
-		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
-	}
-	if !strings.Contains(body, "SSH CA 签发失败") {
-		t.Fatalf("body=%s", body)
+	if strings.Contains(body, "PRIVATE KEY") {
+		t.Fatalf("leaked private key: %s", body)
 	}
 }

@@ -24,15 +24,14 @@ const trustErr = ref('')
 const trustMsg = ref('')
 const trustLoading = ref(false)
 const trustResources = ref<any[]>([])
-const trustCreds = computed(() => items.value.filter((c:any)=>c.type==='ssh'))
-const trustForm = ref<any>({ credential_id: 0, resource_ids: [] as number[] })
+const trustForm = ref<any>({ username: 'root', password: '', port: 22, resource_ids: [] as number[] })
 const trustResults = ref<any[]>([])
 async function loadTrustPub(){
   trustErr.value=''
   try { trustPub.value = await api.releaseSSHCAPubKey() } catch(e:any){ trustErr.value = e.message || '读取 CA 公钥失败' }
 }
 async function openTrust(){
-  trustMsg.value=''; trustErr.value=''; trustResults.value=[]; trustForm.value = { credential_id: trustCreds.value[0]?.id || 0, resource_ids: [] }
+  trustMsg.value=''; trustErr.value=''; trustResults.value=[]; trustForm.value = { username: 'root', password: '', port: 22, resource_ids: [] }
   showTrust.value = true
   await Promise.all([loadTrustPub(), loadTrustResources()])
 }
@@ -50,11 +49,12 @@ function toggleTrustRes(id:number, checked:boolean){
 }
 async function runTrust(){
   trustErr.value=''; trustMsg.value=''; trustResults.value=[]
-  if(!trustForm.value.credential_id){ trustErr.value='请选择 SSH 凭证'; return }
+  if(!String(trustForm.value.username||'').trim()){ trustErr.value='请输入用户名'; return }
+  if(!String(trustForm.value.password||'')){ trustErr.value='请输入密码'; return }
   if(!trustForm.value.resource_ids?.length){ trustErr.value='请选择至少一个主机资源'; return }
   trustLoading.value = true
   try {
-    const d = await api.releaseSSHCATrust({ credential_id: Number(trustForm.value.credential_id), resource_ids: trustForm.value.resource_ids.map((x:any)=>Number(x)) })
+    const d = await api.releaseSSHCATrust({ username: String(trustForm.value.username).trim(), password: String(trustForm.value.password), port: Number(trustForm.value.port||22), resource_ids: trustForm.value.resource_ids.map((x:any)=>Number(x)) })
     trustResults.value = d.results || []
     const ok = trustResults.value.filter((r:any)=>r.status==='success').length
     trustMsg.value = `完成：成功 ${ok}/${trustResults.value.length}`
@@ -289,12 +289,10 @@ onMounted(() => { load(); loadSignRequests() })
         <p class="muted" style="margin:6px 0">路径：{{trustPub?.path || '-'}}；指纹：<code>{{trustPub?.fingerprint || '-'}}</code></p>
         <textarea rows="4" readonly :value="trustPub?.public_key || ''" placeholder="未读取到公钥"></textarea>
       </div>
-      <label class="wide">用于登录节点的 SSH 凭证
-        <select v-model="trustForm.credential_id">
-          <option :value="0">请选择</option>
-          <option v-for="c in trustCreds" :key="c.id" :value="c.id">{{c.name}}（{{authTypeText(c)}} / {{c.username || '-'}}:{{c.port || 22}}）</option>
-        </select>
-      </label>
+      <label>用户名<input v-model="trustForm.username" placeholder="root"></label>
+      <label>端口<input v-model.number="trustForm.port" type="number" min="1" max="65535"></label>
+      <label class="wide">密码<input v-model="trustForm.password" type="password" placeholder="用于本次登录配置的密码"></label>
+      <p class="muted wide" style="margin:0">该操作用于首次信任配置，使用临时输入的用户名/密码登录目标主机，不读取凭证列表。</p>
       <div class="wide">
         <strong>目标主机资源（可多选）</strong>
         <div style="max-height:260px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;padding:8px;margin-top:6px">
@@ -319,7 +317,7 @@ onMounted(() => { load(); loadSignRequests() })
           </tbody>
         </table>
       </div>
-      <p class="muted wide" style="margin:0">将公钥写入 <code>/etc/ssh/omnix_ssh_ca.pub</code> 并配置 <code>TrustedUserCAKeys</code>，执行 <code>sshd -t</code> 后 reload。按所选凭证权限执行，不自动 sudo。</p>
+      <p class="muted wide" style="margin:0">将公钥写入 <code>/etc/ssh/omnix_ssh_ca.pub</code> 并配置 <code>TrustedUserCAKeys</code>，执行 <code>sshd -t</code> 后 reload。按输入账号权限执行，不自动 sudo。</p>
       <div class="form-actions">
         <button type="button" @click="runTrust" :disabled="trustLoading">{{trustLoading ? '执行中...' : '开始配置'}}</button>
         <button type="button" class="btn ghost" @click="showTrust=false">关闭</button>
