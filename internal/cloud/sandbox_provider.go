@@ -14,10 +14,13 @@ type SandboxProvider struct {
 
 func (p SandboxProvider) Provider() string { return p.name }
 
-func (p SandboxProvider) ListInstances(_ context.Context, account domain.CloudAccount, region string) ([]CloudInstance, error) {
+func (p SandboxProvider) ListInstances(ctx context.Context, account domain.CloudAccount, region string) ([]CloudInstance, error) {
 	region = strings.TrimSpace(region)
 	if region == "" {
 		return nil, fmt.Errorf("region 不能为空")
+	}
+	if strings.TrimSpace(account.Endpoint) != "" {
+		return listInstancesFromEndpoint(ctx, account, p.name, region)
 	}
 	prefix := p.name
 	switch p.name {
