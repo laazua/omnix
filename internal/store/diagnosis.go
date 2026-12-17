@@ -163,6 +163,25 @@ func normalizeConnType(v string) (string, error) {
 	return v, nil
 }
 
+func validateDiagnosisCredential(connType string, cred *domain.ReleaseCredential) error {
+	switch connType {
+	case "ssh":
+		if cred.Type != "ssh" || (cred.AuthType != "" && cred.AuthType != "password" && cred.AuthType != "private_key" && cred.AuthType != "ssh_cert" && cred.AuthType != "ssh_ca_agent") {
+			return fmt.Errorf("SSH 诊断仅支持 SSH 凭证（password/private_key/ssh_cert/ssh_ca_agent）")
+		}
+		if cred.AuthType == "ssh_ca_agent" {
+			if _, _, msgs := normalizeSSHCAMeta(cred.Meta); len(msgs) > 0 {
+				return fmt.Errorf("凭证CA元数据无效: %s", strings.Join(msgs, "; "))
+			}
+		}
+	case "k8s":
+		if cred.Type != "kubernetes" {
+			return fmt.Errorf("K8s 诊断仅支持 kubernetes 凭证")
+		}
+	}
+	return nil
+}
+
 func normalizeCredentialRef(connType string, credentialID int64) (int64, error) {
 	if credentialID <= 0 {
 		return 0, nil
@@ -174,15 +193,8 @@ func normalizeCredentialRef(connType string, credentialID int64) (int64, error) 
 	if cred == nil {
 		return 0, fmt.Errorf("凭证不存在")
 	}
-	switch connType {
-	case "ssh":
-		if cred.Type != "ssh" || (cred.AuthType != "password" && cred.AuthType != "private_key") {
-			return 0, fmt.Errorf("SSH 诊断仅支持 password/private_key 类型 SSH 凭证")
-		}
-	case "k8s":
-		if cred.Type != "kubernetes" {
-			return 0, fmt.Errorf("K8s 诊断仅支持 kubernetes 凭证")
-		}
+	if err := validateDiagnosisCredential(connType, cred); err != nil {
+		return 0, err
 	}
 	return credentialID, nil
 }
@@ -448,12 +460,15 @@ func GetDiagnosisConnectionSecret(id int64) (string, error) {
 }
 
 type DiagnosisResolvedAuth struct {
-	Host        string
-	Port        int
-	Username    string
-	Secret      string
-	KubeContext string
-	Resource    *domain.Resource
+	Host           string
+	Port           int
+	Username       string
+	AuthType       string
+	Secret         string
+	KubeContext    string
+	Resource       *domain.Resource
+	CredentialID   int64
+	CredentialMeta string
 }
 
 func selectDiagnosisTargetResource(conn *DiagnosisConnection, resourceID *int64) (int64, error) {
@@ -489,18 +504,17 @@ func ResolveDiagnosisConnectionAuth(conn *DiagnosisConnection, resourceID *int64
 			return nil, serr
 		}
 		out.Secret = sec
+		out.AuthType = cred.AuthType
+		out.CredentialID = cred.ID
+		out.CredentialMeta = cred.Meta
+		if err := validateDiagnosisCredential(conn.Type, cred); err != nil {
+			return nil, err
+		}
 		switch conn.Type {
 		case "ssh":
-			if cred.Type != "ssh" || (cred.AuthType != "password" && cred.AuthType != "private_key") {
-				return nil, fmt.Errorf("SSH 诊断仅支持 password/private_key 类型 SSH 凭证")
-			}
 			out.Username = cred.Username
 			if cred.Port > 0 {
 				out.Port = cred.Port
-			}
-		case "k8s":
-			if cred.Type != "kubernetes" {
-				return nil, fmt.Errorf("K8s 诊断仅支持 kubernetes 凭证")
 			}
 		}
 	} else {

@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/base64"
+	"strings"
 	"testing"
 )
 
@@ -108,14 +109,35 @@ func TestDiagnosisConnectionWithCredential(t *testing.T) {
 		t.Fatalf("resolved %+v", auth)
 	}
 
-	// unsupported type
-	badID, err := CreateReleaseCredential("ca", "ssh", "ssh_ca_agent", "root", 22, "", `{"ca_mode":"user","principals":["deploy"],"ttl_seconds":600}`)
+	// ssh_ca_agent is supported; CA meta is carried into resolved auth
+	caID, err := CreateReleaseCredential("ca", "ssh", "ssh_ca_agent", "root", 22, "", `{"ca_mode":"user","principals":["deploy"],"ttl_seconds":600}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = CreateDiagnosisConnection("bad", "ssh", "10.0.0.2", 22, "", "", "", badID, nil)
-	if err == nil {
-		t.Fatal("expected error")
+	caConnID, err := CreateDiagnosisConnection("ca", "ssh", "10.0.0.2", 22, "", "", "", caID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caConn, _ := GetDiagnosisConnection(caConnID)
+	caAuth, err := ResolveDiagnosisConnectionAuth(caConn, nil)
+	if err != nil || caAuth.AuthType != "ssh_ca_agent" || caAuth.CredentialID != caID || !strings.Contains(caAuth.CredentialMeta, `"ca_mode":"user"`) {
+		t.Fatalf("caAuth=%+v err=%v", caAuth, err)
+	}
+	// ssh_cert is supported at binding level
+	certID, err := CreateReleaseCredential("cert", "ssh", "ssh_cert", "root", 22, "key+cert", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateDiagnosisConnection("cert", "ssh", "10.0.0.3", 22, "", "", "", certID, nil); err != nil {
+		t.Fatal(err)
+	}
+	// type mismatch is rejected
+	k8sID, err := CreateReleaseCredential("k8s", "kubernetes", "", "", 0, "apiVersion: v1", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateDiagnosisConnection("bad", "ssh", "10.0.0.4", 22, "", "", "", k8sID, nil); err == nil {
+		t.Fatal("expected type mismatch error")
 	}
 }
 

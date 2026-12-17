@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"omnix/internal/sshauth"
 )
 
 type EvidenceItem struct {
@@ -23,7 +25,8 @@ type SSHConfig struct {
 	Host     string
 	Port     int
 	Username string
-	Secret   string // password or private key
+	AuthType string // password|private_key|ssh_cert|ssh_ca_agent；空值兼容旧连接自动识别
+	Secret   string // password, private key, or private key + certificate
 }
 
 type K8sConfig struct {
@@ -51,15 +54,9 @@ func CollectSSH(ctx context.Context, cfg SSHConfig) []EvidenceItem {
 	if cfg.Port <= 0 {
 		cfg.Port = 22
 	}
-	auths := []ssh.AuthMethod{}
-	if strings.Contains(cfg.Secret, "PRIVATE KEY") {
-		signer, err := ssh.ParsePrivateKey([]byte(cfg.Secret))
-		if err == nil {
-			auths = append(auths, ssh.PublicKeys(signer))
-		}
-	}
-	if len(auths) == 0 && cfg.Secret != "" {
-		auths = append(auths, ssh.Password(cfg.Secret))
+	auths, err := sshAuthMethods(cfg.AuthType, cfg.Secret)
+	if err != nil {
+		return []EvidenceItem{{Name: "connect", Cmd: "ssh auth", Error: err.Error()}}
 	}
 	conf := &ssh.ClientConfig{
 		User:            cfg.Username,
@@ -77,6 +74,48 @@ func CollectSSH(ctx context.Context, cfg SSHConfig) []EvidenceItem {
 		out = append(out, runSSHCommand(ctx, client, c.name, c.cmd))
 	}
 	return out
+}
+
+func sshAuthMethods(authType, secret string) ([]ssh.AuthMethod, error) {
+	switch strings.TrimSpace(authType) {
+	case "password":
+		if secret == "" {
+			return nil, fmt.Errorf("SSH 密码为空")
+		}
+		return []ssh.AuthMethod{ssh.Password(secret)}, nil
+	case "private_key":
+		signer, err := ssh.ParsePrivateKey([]byte(secret))
+		if err != nil {
+			return nil, fmt.Errorf("SSH 私钥解析失败: %v", err)
+		}
+		return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+	case "ssh_cert", "ssh_ca_agent":
+		keyContent, certContent := sshauth.SplitKeyAndCert(secret)
+		signer, err := sshauth.ParseCertSigner(keyContent, certContent)
+		if err != nil {
+			return nil, err
+		}
+		return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+	case "":
+		// 旧连接仅存 secret：保持按内容自动识别私钥/密码的兼容行为
+		if strings.Contains(secret, "PRIVATE KEY") {
+			keyContent, certContent := sshauth.SplitKeyAndCert(secret)
+			if certContent != "" {
+				if signer, err := sshauth.ParseCertSigner(keyContent, certContent); err == nil {
+					return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+				}
+			}
+			if signer, err := ssh.ParsePrivateKey([]byte(keyContent)); err == nil {
+				return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+			}
+		}
+		if secret != "" {
+			return []ssh.AuthMethod{ssh.Password(secret)}, nil
+		}
+		return nil, fmt.Errorf("SSH 凭据为空")
+	default:
+		return nil, fmt.Errorf("不支持的 SSH 认证方式")
+	}
 }
 
 func runSSHCommand(ctx context.Context, client *ssh.Client, name, cmd string) EvidenceItem {

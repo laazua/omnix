@@ -23,10 +23,10 @@ const err = ref('')
 const msg = ref('')
 const loading = ref(false)
 
-const emptyForm = () => ({ name: '', type: 'ssh', host: '', port: 22, username: '', kube_context: '', secret: '', credential_id: '', resource_ids: [] as number[] })
+const emptyForm = () => ({ name: '', type: 'ssh', host: '', port: 22, username: '', kube_context: '', credential_id: '', resource_ids: [] as number[] })
 const form = ref<any>(emptyForm())
 const allCredentials = ref<any[]>([])
-const credOptions = computed(() => allCredentials.value.filter((o: any) => form.value.type === 'k8s' ? o.type === 'kubernetes' : (o.type === 'ssh' && (o.auth_type === 'password' || o.auth_type === 'private_key'))))
+const credOptions = computed(() => allCredentials.value.filter((o: any) => form.value.type === 'k8s' ? o.type === 'kubernetes' : o.type === 'ssh'))
 function credName(id: number) {
   const c = allCredentials.value.find((o: any) => Number(o.id) === Number(id))
   return c ? c.name : `凭证 #${id}`
@@ -109,14 +109,18 @@ async function saveModel() {
 
 async function saveConn() {
   err.value = ''; msg.value = ''
+  if (!form.value.credential_id) {
+    err.value = '请选择认证凭证'
+    pushToast(err.value, 'error')
+    return
+  }
   try {
     const payload: any = {
       ...form.value,
       port: Number(form.value.port || 22),
-      credential_id: Number(form.value.credential_id || 0),
+      credential_id: Number(form.value.credential_id),
       resource_ids: (form.value.resource_ids || []).map(Number),
     }
-    if (!payload.credential_id) delete payload.credential_id
     if (!payload.resource_ids.length) delete payload.resource_ids
     await api.createDiagnosisConnection(payload)
     form.value = emptyForm()
@@ -177,11 +181,12 @@ onMounted(load)
         </label>
         <label v-if="form.type==='k8s'">Kube Context<input v-model="form.kube_context" placeholder="可选，留空使用默认 context"></label>
         <label class="wide">认证凭证
-          <select v-model="form.credential_id">
-            <option value="">不绑定（使用下方手工密钥）</option>
+          <select v-model="form.credential_id" required>
+            <option value="" disabled>请选择认证管理中的凭证</option>
             <option v-for="o in credOptions" :key="o.id" :value="o.id">{{ o.name }}（{{ o.auth_type || o.type }}{{ o.username ? ' / ' + o.username : '' }}）</option>
           </select>
         </label>
+        <p v-if="!credOptions.length" class="muted wide" style="margin:0">暂无可用凭证，请先到“认证管理”创建。</p>
         <ResourcePicker
           v-if="resourceAccess"
           v-model="form.resource_ids"
@@ -196,7 +201,6 @@ onMounted(load)
           <label>端口<input v-model="form.port" type="number" min="1" max="65535"></label>
           <label>用户名<input v-model="form.username" placeholder="root"></label>
         </template>
-        <label v-if="!form.credential_id" class="wide">{{ form.type==='k8s' ? 'Kubeconfig（粘贴内容，仅旧连接兼容）' : 'SSH 密码/私钥（仅旧连接兼容）' }}<textarea v-model="form.secret" rows="4" :placeholder="form.type==='k8s' ? '粘贴 kubeconfig 内容' : '输入密码或私钥（PEM）'"></textarea></label>
       </div>
       <div class="actions"><button @click="saveConn">新增连接</button></div>
       <table v-if="connections.length" style="margin-top:12px">

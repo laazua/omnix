@@ -50,3 +50,27 @@
 
 - **WHEN** 诊断使用了目标资源
 - **THEN** 传给模型的诊断输入包含资源名称与地址作为上下文，不包含任何凭证密钥
+
+### Requirement: SSH 诊断支持认证管理全部 SSH 凭证
+
+系统 SHALL 支持 SSH 诊断引用认证管理中所有 SSH 认证方式的凭证：`password`、`private_key`、`ssh_cert`、`ssh_ca_agent`。凭证类型不匹配（如 K8s 凭证用于 SSH 连接）时 MUST 明确报错。
+
+#### Scenario: 使用 ssh_cert 凭证执行诊断
+
+- **WHEN** SSH 连接绑定 `ssh_cert` 凭证并发起诊断
+- **THEN** 系统从凭证 secret 拆分私钥与证书，构造 SSH 证书签名器连接目标主机，用户名与端口取自凭证
+
+#### Scenario: 使用 ssh_ca_agent 凭证签发并执行诊断
+
+- **WHEN** SSH 连接绑定 `ssh_ca_agent` 凭证并发起诊断
+- **THEN** 系统生成临时密钥、按凭证 `meta_json` 创建签发请求并等待内网 CA agent 回传证书，校验格式后使用临时密钥与证书执行只读采集
+
+#### Scenario: ssh_ca_agent 签发失败不降级
+
+- **WHEN** `ssh_ca_agent` 签发被拒绝、返回无效证书或超时/请求取消
+- **THEN** 系统明确返回失败原因，不降级为其他认证方式，且不创建诊断记录
+
+#### Scenario: 存量旧连接继续兼容
+
+- **WHEN** 存量连接未绑定凭证（`credential_id=0`）且保存了旧密码或私钥 secret
+- **THEN** 系统按旧认证材料自动识别并继续执行诊断

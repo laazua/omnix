@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"omnix/internal/diagnosis"
+	"omnix/internal/sshauth"
 	"omnix/internal/store"
 )
 
@@ -206,6 +207,25 @@ func (a *App) apiDiagnosisRunCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	if conn.Type == "ssh" && auth.AuthType == "ssh_ca_agent" {
+		keyPEM, pubKey, err := sshauth.GenerateEphemeralKey()
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "生成临时密钥失败: "+err.Error())
+			return
+		}
+		cert, err := sshauth.RequestCertificate(ctx, sshauth.SignRequest{
+			CredentialID: auth.CredentialID,
+			MetaJSON:     auth.CredentialMeta,
+			RequestedBy:  u.Username,
+		}, pubKey)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "SSH CA 签发失败: "+err.Error())
+			return
+		}
+		auth.Secret = strings.TrimSpace(keyPEM) + "\n" + strings.TrimSpace(cert)
+	}
 	resourceID := in.ResourceID
 	if auth.Resource != nil {
 		rid := auth.Resource.ID
@@ -217,12 +237,10 @@ func (a *App) apiDiagnosisRunCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
-	defer cancel()
 	var items []diagnosis.EvidenceItem
 	switch conn.Type {
 	case "ssh":
-		items = diagnosis.CollectSSH(ctx, diagnosis.SSHConfig{Host: auth.Host, Port: auth.Port, Username: auth.Username, Secret: auth.Secret})
+		items = diagnosis.CollectSSH(ctx, diagnosis.SSHConfig{Host: auth.Host, Port: auth.Port, Username: auth.Username, AuthType: auth.AuthType, Secret: auth.Secret})
 	case "k8s":
 		items = diagnosis.CollectK8s(ctx, diagnosis.K8sConfig{Kubeconfig: auth.Secret, Context: auth.KubeContext})
 	default:
@@ -279,17 +297,6 @@ func (a *App) apiDiagnosisCredentialOptions(w http.ResponseWriter, r *http.Reque
 	for _, it := range items {
 		if filterType != "" && it.Type != filterType {
 			continue
-		}
-		// only expose types diagnosis can use
-		switch filterType {
-		case "ssh":
-			if it.AuthType != "password" && it.AuthType != "private_key" {
-				continue
-			}
-		case "kubernetes":
-			// ok
-		default:
-			// allow listing all but still metadata only
 		}
 		out = append(out, diagnosisCredentialOption{ID: it.ID, Name: it.Name, Type: it.Type, AuthType: it.AuthType, Username: it.Username, Port: it.Port})
 	}
