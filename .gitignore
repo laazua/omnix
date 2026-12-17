@@ -1,6 +1,9 @@
 *.db
+
 /omnix
 /ca-agent
+/omdevtool
+
 __pycache__/
 .pytest_cache/
 .venv/
