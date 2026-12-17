@@ -82,6 +82,7 @@ export const api = {
   releaseSettings: () => req('/api/release/settings'),
   updateReleaseSettings: (d: any) => req('/api/release/settings', { method: 'PUT', body: JSON.stringify(d) }),
   diagnosisConnections: () => req('/api/diagnosis/connections'),
+  diagnosisCredentialOptions: (type: string) => req(`/api/diagnosis/credential-options?type=${encodeURIComponent(type)}`),
   createDiagnosisConnection: (d: any) => req('/api/diagnosis/connections', { method: 'POST', body: JSON.stringify(d) }),
   updateDiagnosisConnection: (id: any, d: any) => req(`/api/diagnosis/connections/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
   deleteDiagnosisConnection: (id: any) => req(`/api/diagnosis/connections/${id}`, { method: 'DELETE' }),

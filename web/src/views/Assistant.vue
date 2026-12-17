@@ -22,7 +22,17 @@ const err = ref('')
 const msg = ref('')
 const loading = ref(false)
 
-const form = ref<any>({ name: '', type: 'ssh', host: '', port: 22, username: '', kube_context: '', secret: '' })
+const form = ref<any>({ name: '', type: 'ssh', host: '', port: 22, username: '', kube_context: '', secret: '', credential_id: '' })
+const credentialOptions = ref<any[]>([])
+const credFilter = computed(() => form.value.type === 'k8s' ? 'kubernetes' : 'ssh')
+
+async function loadCredentialOptions() {
+  if (!canConn()) return
+  try {
+    const d = await api.diagnosisCredentialOptions(credFilter.value)
+    credentialOptions.value = d.items || []
+  } catch (e: any) { err.value = e.message }
+}
 const diag = ref<any>({ connection_id: '', symptom: '' })
 const report = ref<any>(null)
 
@@ -40,7 +50,7 @@ async function load() {
   err.value = ''
   try {
     if (canModel()) model.value = await api.diagnosisModel()
-    if (canConn()) { const d = await api.diagnosisConnections(); connections.value = d.items || [] }
+    if (canConn()) { const d = await api.diagnosisConnections(); connections.value = d.items || []; await loadCredentialOptions() }
   } catch (e: any) { err.value = e.message }
 }
 
@@ -58,8 +68,10 @@ async function saveModel() {
 async function saveConn() {
   err.value = ''; msg.value = ''
   try {
-    await api.createDiagnosisConnection({ ...form.value, port: Number(form.value.port || 22) })
-    form.value = { name: '', type: 'ssh', host: '', port: 22, username: '', kube_context: '', secret: '' }
+    const payload: any = { ...form.value, port: Number(form.value.port || 22), credential_id: Number(form.value.credential_id || 0) }
+    if (!payload.credential_id) delete payload.credential_id
+    await api.createDiagnosisConnection(payload)
+    form.value = { name: '', type: 'ssh', host: '', port: 22, username: '', kube_context: '', secret: '', credential_id: '' }
     msg.value = '连接已创建'
     pushToast('连接已创建', 'success')
     await load()
@@ -108,7 +120,7 @@ onMounted(load)
       <div class="form-grid">
         <label>名称<input v-model="form.name" placeholder="如：prod-k8s / node-1"></label>
         <label>类型
-          <select v-model="form.type">
+          <select v-model="form.type" @change="form.credential_id=''; loadCredentialOptions()">
             <option value="ssh">SSH 主机</option>
             <option value="k8s">K8s 集群</option>
           </select>
@@ -117,7 +129,13 @@ onMounted(load)
         <label v-if="form.type==='ssh'">端口<input v-model="form.port" type="number" min="1" max="65535"></label>
         <label v-if="form.type==='ssh'">用户名<input v-model="form.username" placeholder="root"></label>
         <label v-if="form.type==='k8s'">Kube Context<input v-model="form.kube_context" placeholder="可选，留空使用默认 context"></label>
-        <label class="wide">{{ form.type==='k8s' ? 'Kubeconfig（粘贴内容）' : 'SSH 密码/私钥' }}<textarea v-model="form.secret" rows="4" :placeholder="form.type==='k8s' ? '粘贴 kubeconfig 内容' : '输入密码或私钥（PEM）'"></textarea></label>
+        <label class="wide">认证凭证
+          <select v-model="form.credential_id">
+            <option value="">不绑定（使用下方手工密钥）</option>
+            <option v-for="o in credentialOptions" :key="o.id" :value="o.id">{{ o.name }}（{{ o.auth_type || o.type }}{{ o.username ? ' / ' + o.username : '' }}）</option>
+          </select>
+        </label>
+        <label v-if="!form.credential_id" class="wide">{{ form.type==='k8s' ? 'Kubeconfig（粘贴内容，仅旧连接兼容）' : 'SSH 密码/私钥（仅旧连接兼容）' }}<textarea v-model="form.secret" rows="4" :placeholder="form.type==='k8s' ? '粘贴 kubeconfig 内容' : '输入密码或私钥（PEM）'"></textarea></label>
       </div>
       <div class="actions"><button @click="saveConn">新增连接</button></div>
       <table v-if="connections.length" style="margin-top:12px">
@@ -127,7 +145,7 @@ onMounted(load)
             <td>{{ c.name }}</td>
             <td>{{ c.type }}</td>
             <td>{{ c.type==='ssh' ? `${c.host}:${c.port} (${c.username})` : (c.kube_context || 'default') }}</td>
-            <td><span :class="['badge', c.has_secret ? 'status-在用' : 'status-已回收']">{{ c.has_secret ? '已配置' : '未配置' }}</span></td>
+            <td><span :class="['badge', c.has_secret ? 'status-在用' : 'status-已回收']">{{ c.credential_id ? ('凭证 #' + c.credential_id) : (c.has_secret ? '旧凭据（兼容）' : '未配置') }}</span></td>
             <td><button class="danger" @click="removeConn(c.id)">删除</button></td>
           </tr>
         </tbody>

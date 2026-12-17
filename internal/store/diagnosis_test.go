@@ -13,7 +13,7 @@ func setupDiag(t *testing.T) {
 
 func TestDiagnosisConnectionCRUD(t *testing.T) {
 	setupDiag(t)
-	id, err := CreateDiagnosisConnection("h1", "ssh", "1.2.3.4", 22, "root", "", "secret-key", nil)
+	id, err := CreateDiagnosisConnection("h1", "ssh", "1.2.3.4", 22, "root", "", "secret-key", 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestDiagnosisConnectionCRUD(t *testing.T) {
 	if err != nil || sec != "secret-key" {
 		t.Fatalf("sec=%q err=%v", sec, err)
 	}
-	if err := UpdateDiagnosisConnection(id, "h1b", "ssh", "1.2.3.4", 22, "root", "", "", nil); err != nil {
+	if err := UpdateDiagnosisConnection(id, "h1b", "ssh", "1.2.3.4", 22, "root", "", "", 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	c, err := GetDiagnosisConnection(id)
@@ -61,7 +61,7 @@ func TestDiagnosisModelConfig(t *testing.T) {
 
 func TestDiagnosisRunLifecycle(t *testing.T) {
 	setupDiag(t)
-	id, err := CreateDiagnosisConnection("k1", "k8s", "", 0, "", "ctx", "kubeconfig", nil)
+	id, err := CreateDiagnosisConnection("k1", "k8s", "", 0, "", "ctx", "kubeconfig", 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,5 +79,42 @@ func TestDiagnosisRunLifecycle(t *testing.T) {
 	list, err := ListDiagnosisRuns(10)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("list=%v err=%v", list, err)
+	}
+}
+
+func TestDiagnosisConnectionWithCredential(t *testing.T) {
+	setupDiag(t)
+	// create release credential
+	credID, err := CreateReleaseCredential("ssh-cred", "ssh", "password", "root", 22, "pw123", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := CreateDiagnosisConnection("h1", "ssh", "10.0.0.1", 0, "", "", "", credID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := GetDiagnosisConnection(id)
+	if err != nil || c == nil {
+		t.Fatalf("c=%+v err=%v", c, err)
+	}
+	if c.CredentialID != credID || !c.HasSecret {
+		t.Fatalf("c=%+v", c)
+	}
+	host, port, user, secret, _, err := ResolveDiagnosisConnectionAuth(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host != "10.0.0.1" || port != 22 || user != "root" || secret != "pw123" {
+		t.Fatalf("resolved host=%s port=%d user=%s secret=%q", host, port, user, secret)
+	}
+
+	// unsupported type
+	badID, err := CreateReleaseCredential("ca", "ssh", "ssh_ca_agent", "root", 22, "", `{"ca_mode":"user","principals":["deploy"],"ttl_seconds":600}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = CreateDiagnosisConnection("bad", "ssh", "10.0.0.2", 22, "", "", "", badID, nil)
+	if err == nil {
+		t.Fatal("expected error")
 	}
 }
