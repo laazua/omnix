@@ -18,6 +18,55 @@ const pageSize = ref(10)
 const emptyMeta = () => ({ ca_mode:'user', principals_text:'', ttl_seconds:600, ca_profile:'' })
 const form = ref<any>({ name:'', type:'ssh', auth_type:'password', username:'', port:22, secret:'', meta: emptyMeta() })
 
+const showTrust = ref(false)
+const trustPub = ref<any>(null)
+const trustErr = ref('')
+const trustMsg = ref('')
+const trustLoading = ref(false)
+const trustResources = ref<any[]>([])
+const trustCreds = computed(() => items.value.filter((c:any)=>c.type==='ssh'))
+const trustForm = ref<any>({ credential_id: 0, resource_ids: [] as number[] })
+const trustResults = ref<any[]>([])
+async function loadTrustPub(){
+  trustErr.value=''
+  try { trustPub.value = await api.releaseSSHCAPubKey() } catch(e:any){ trustErr.value = e.message || '读取 CA 公钥失败' }
+}
+async function openTrust(){
+  trustMsg.value=''; trustErr.value=''; trustResults.value=[]; trustForm.value = { credential_id: trustCreds.value[0]?.id || 0, resource_ids: [] }
+  showTrust.value = true
+  await Promise.all([loadTrustPub(), loadTrustResources()])
+}
+async function loadTrustResources(){
+  try {
+    const d = await api.resources()
+    const all = d.items || d || []
+    trustResources.value = all.filter((r:any)=> (r.ip || r.private_ip))
+  } catch { trustResources.value = [] }
+}
+function toggleTrustRes(id:number, checked:boolean){
+  const s = new Set<number>(trustForm.value.resource_ids || [])
+  if (checked) s.add(id); else s.delete(id)
+  trustForm.value.resource_ids = Array.from(s)
+}
+async function runTrust(){
+  trustErr.value=''; trustMsg.value=''; trustResults.value=[]
+  if(!trustForm.value.credential_id){ trustErr.value='请选择 SSH 凭证'; return }
+  if(!trustForm.value.resource_ids?.length){ trustErr.value='请选择至少一个主机资源'; return }
+  trustLoading.value = true
+  try {
+    const d = await api.releaseSSHCATrust({ credential_id: Number(trustForm.value.credential_id), resource_ids: trustForm.value.resource_ids.map((x:any)=>Number(x)) })
+    trustResults.value = d.results || []
+    const ok = trustResults.value.filter((r:any)=>r.status==='success').length
+    trustMsg.value = `完成：成功 ${ok}/${trustResults.value.length}`
+  } catch(e:any){ trustErr.value = e.message || '配置失败' }
+  finally { trustLoading.value = false }
+}
+async function copyPubKey(){
+  const t = trustPub.value?.public_key || ''
+  if(!t) return
+  try { await navigator.clipboard.writeText(t); pushToast('已复制公钥') } catch { pushToast('复制失败，请手动复制') }
+}
+
 const signItems = ref<any[]>([])
 const signStatus = ref('')
 const signError = ref('')
@@ -111,6 +160,7 @@ onMounted(() => { load(); loadSignRequests() })
 <template>
   <PageHeader title="认证管理">
     <template #actions>
+      <button class="btn ghost" @click="openTrust">配置节点信任 CA 公钥</button>
       <button class="btn" @click="startCreate">新增凭证</button>
     </template>
   </PageHeader>
@@ -225,5 +275,55 @@ onMounted(() => { load(); loadSignRequests() })
         <button type="button" class="btn ghost" @click="reset">取消</button>
       </div>
     </form>
+  </Drawer>
+
+  <Drawer :open="showTrust" title="配置节点信任 CA 公钥" @close="showTrust=false">
+    <div v-if="trustErr" class="flash error" style="margin-bottom:12px">{{trustErr}}</div>
+    <div v-if="trustMsg" class="flash" style="margin-bottom:12px">{{trustMsg}}</div>
+    <div class="form-grid drawer-form">
+      <div class="wide">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <strong>本地 SSH CA 公钥</strong>
+          <button type="button" class="btn ghost" @click="copyPubKey" :disabled="!trustPub?.public_key">复制公钥</button>
+        </div>
+        <p class="muted" style="margin:6px 0">路径：{{trustPub?.path || '-'}}；指纹：<code>{{trustPub?.fingerprint || '-'}}</code></p>
+        <textarea rows="4" readonly :value="trustPub?.public_key || ''" placeholder="未读取到公钥"></textarea>
+      </div>
+      <label class="wide">用于登录节点的 SSH 凭证
+        <select v-model="trustForm.credential_id">
+          <option :value="0">请选择</option>
+          <option v-for="c in trustCreds" :key="c.id" :value="c.id">{{c.name}}（{{authTypeText(c)}} / {{c.username || '-'}}:{{c.port || 22}}）</option>
+        </select>
+      </label>
+      <div class="wide">
+        <strong>目标主机资源（可多选）</strong>
+        <div style="max-height:260px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;padding:8px;margin-top:6px">
+          <label v-for="r in trustResources" :key="r.id" style="display:flex;gap:8px;align-items:flex-start;padding:4px 0">
+            <input type="checkbox" :checked="trustForm.resource_ids.includes(r.id)" @change="toggleTrustRes(r.id, ($event.target as HTMLInputElement).checked)" />
+            <span>{{r.name}} <span class="muted">({{r.ip || r.private_ip}})</span></span>
+          </label>
+          <div v-if="!trustResources.length" class="muted">暂无可用的主机资源（需有 IP）。</div>
+        </div>
+      </div>
+      <div class="wide" v-if="trustResults.length">
+        <strong>执行结果</strong>
+        <table style="margin-top:8px">
+          <thead><tr><th>资源</th><th>主机</th><th>状态</th><th>信息</th></tr></thead>
+          <tbody>
+            <tr v-for="r in trustResults" :key="String(r.resource_id)+r.host">
+              <td>{{r.name || r.resource_id}}</td>
+              <td>{{r.host || '-'}}</td>
+              <td>{{r.status}}</td>
+              <td style="white-space:normal">{{r.message}}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted wide" style="margin:0">将公钥写入 <code>/etc/ssh/omnix_ssh_ca.pub</code> 并配置 <code>TrustedUserCAKeys</code>，执行 <code>sshd -t</code> 后 reload。按所选凭证权限执行，不自动 sudo。</p>
+      <div class="form-actions">
+        <button type="button" @click="runTrust" :disabled="trustLoading">{{trustLoading ? '执行中...' : '开始配置'}}</button>
+        <button type="button" class="btn ghost" @click="showTrust=false">关闭</button>
+      </div>
+    </div>
   </Drawer>
 </template>

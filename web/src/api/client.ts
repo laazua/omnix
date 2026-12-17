@@ -68,6 +68,8 @@ export const api = {
   deleteCloudAccount: (id: any) => req(`/api/cloud-accounts/${id}`, { method: 'DELETE' }),
   releaseCredentials: () => req('/api/release/credentials'),
   releaseSignRequests: (q='') => req('/api/release/sign-requests' + q),
+  releaseSSHCAPubKey: () => req('/api/release/ssh-ca-pubkey'),
+  releaseSSHCATrust: (d: any) => req('/api/release/ssh-ca-trust', { method: 'POST', body: JSON.stringify(d) }),
   createReleaseCredential: (d: any) => req('/api/release/credentials', { method: 'POST', body: JSON.stringify(d) }),
   updateReleaseCredential: (id: any, d: any) => req(`/api/release/credentials/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
   deleteReleaseCredential: (id: any) => req(`/api/release/credentials/${id}`, { method: 'DELETE' }),
