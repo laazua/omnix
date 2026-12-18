@@ -39,12 +39,13 @@ const legacyInline = computed(() => form.value.type==='ansible_host' && !!(form.
 const filteredPlaybooks = computed(() => {
   const q = pbQuery.value.trim().toLowerCase()
   const items = playbooks.value || []
-  if (!q) return items
+  const selected = String(form.value.playbook || '').trim().toLowerCase()
+  if (!q || q === selected) return items
   return items.filter((p:any) => String(p.name||'').toLowerCase().includes(q))
 })
 function selectPlaybook(name:string){ form.value.playbook = name; pbQuery.value = name; pbOpen.value = false }
-function onPbFocus(){ pbOpen.value = true; if (pbQuery.value === form.value.playbook) pbQuery.value = '' }
-function onPbBlur(){ window.setTimeout(()=>{ pbOpen.value=false; if(!pbQuery.value) pbQuery.value=form.value.playbook||'' }, 150) }
+function onPbFocus(e:FocusEvent){ pbOpen.value = true; (e.target as HTMLInputElement | null)?.select() }
+function onPbBlur(){ window.setTimeout(()=>{ pbOpen.value=false; pbQuery.value=form.value.playbook||'' }, 150) }
 let timer: any = null
 
 const hasRunning = computed(() => tasks.value.some((t:any)=>t.status==='running') || detail.value?.status==='running')
