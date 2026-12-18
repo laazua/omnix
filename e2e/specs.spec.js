@@ -362,4 +362,57 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await expect(page.getByRole('button', { name: '打开控制台' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '触发部署' })).toHaveCount(0);
   });
+
+  test('编辑发布任务时回显已选 Playbook 并支持切换', async ({ page }) => {
+    await login(page, 'admin', 'adminpw123');
+    const resourceID = await createResource(page, {
+      name: 'release-host-e2e', type: '云主机', status: '空闲', owner: '张三',
+      department: '基础设施', ip: '10.0.0.31',
+    });
+    const me = await (await page.request.get('/api/me')).json();
+    const headers = { 'X-CSRF-Token': me.csrf };
+    const content = '---\n- hosts: all\n  gather_facts: false\n  tasks: []\n';
+    for (const name of ['e2e-release-a.yaml', 'e2e-release-b.yaml']) {
+      const resp = await page.request.put(`/api/release/playbooks/${name}`, { headers, data: { content } });
+      expect(resp.ok()).toBeTruthy();
+    }
+    const credResp = await page.request.post('/api/release/credentials', {
+      headers,
+      data: { name: 'e2e-release-cred', type: 'ssh', auth_type: 'password', username: 'root', port: 22, secret: 'pw' },
+    });
+    expect(credResp.ok()).toBeTruthy();
+    const cred = await credResp.json();
+    const taskResp = await page.request.post('/api/release/tasks', {
+      headers,
+      data: {
+        name: 'e2e-release-task', type: 'ansible_host', credential_id: cred.id,
+        resource_ids: [resourceID],
+        config: { playbook: 'e2e-release-a.yaml', ansible_bin: 'ansible-playbook', extra_vars: '{}' },
+      },
+    });
+    expect(taskResp.ok()).toBeTruthy();
+    const task = await taskResp.json();
+
+    await page.goto('/pipelines');
+    await page.getByRole('link', { name: 'e2e-release-task' }).click();
+    const input = page.locator('.pb-select-input');
+    await expect(input).toHaveValue('e2e-release-a.yaml');
+    await input.focus();
+    await expect(input).toHaveValue('e2e-release-a.yaml');
+    await expect(page.locator('.pb-suggest-item', { hasText: 'e2e-release-b.yaml' })).toBeVisible();
+
+    await input.fill('无匹配');
+    await page.locator('.drawer-title').click();
+    await expect(input).toHaveValue('e2e-release-a.yaml');
+
+    await input.focus();
+    await input.fill('e2e');
+    await page.locator('.pb-suggest-item', { hasText: 'e2e-release-b.yaml' }).click();
+    await expect(input).toHaveValue('e2e-release-b.yaml');
+    await page.getByRole('button', { name: '保存修改' }).click();
+    await expect(page.locator('.flash')).toContainText(`任务已更新 #${task.id}`);
+
+    await page.getByRole('link', { name: 'e2e-release-task' }).click();
+    await expect(page.locator('.pb-select-input')).toHaveValue('e2e-release-b.yaml');
+  });
 });
