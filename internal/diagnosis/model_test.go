@@ -35,3 +35,14 @@ func TestCallOpenAICompatibleError(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestTestOpenAICompatible(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+	if err := TestOpenAICompatible(context.Background(), srv.URL, "k", "m"); err != nil {
+		t.Fatalf("err=%v", err)
+	}
+}

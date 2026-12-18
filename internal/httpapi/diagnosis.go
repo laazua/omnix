@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -139,6 +140,116 @@ func (a *App) apiDiagnosisModelPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (a *App) apiDiagnosisModelTest(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "assistant", "assistant.model") == nil {
+		return
+	}
+	var in struct {
+		BaseURL string `json:"base_url"`
+		Model   string `json:"model"`
+		APIKey  string `json:"api_key"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	baseURL := strings.TrimSpace(in.BaseURL)
+	model := strings.TrimSpace(in.Model)
+	apiKey := strings.TrimSpace(in.APIKey)
+	if baseURL == "" || model == "" || apiKey == "" {
+		storedBase, storedModel, storedKey, err := store.GetDiagnosisModelConfigSecret()
+		if err == nil {
+			if baseURL == "" {
+				baseURL = strings.TrimSpace(storedBase)
+			}
+			if model == "" {
+				model = strings.TrimSpace(storedModel)
+			}
+			if apiKey == "" {
+				apiKey = strings.TrimSpace(storedKey)
+			}
+		}
+	}
+	if baseURL == "" || model == "" {
+		writeAPIError(w, http.StatusBadRequest, "模型配置不完整")
+		return
+	}
+	if apiKey == "" {
+		writeAPIError(w, http.StatusBadRequest, "模型 API Key 未配置")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := diagnosis.TestOpenAICompatible(ctx, baseURL, apiKey, model); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "模型配置测试成功"})
+}
+
+func (a *App) apiDiagnosisConnectionTest(w http.ResponseWriter, r *http.Request) {
+	u := apiRequirePermission(w, r, "assistant", "assistant.connection")
+	if u == nil {
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	conn, err := store.GetDiagnosisConnection(id)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if conn == nil {
+		writeAPIError(w, http.StatusNotFound, "连接不存在")
+		return
+	}
+	// 可选指定目标资源（与诊断执行一致）
+	var in struct {
+		ResourceID *int64 `json:"resource_id"`
+	}
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := readJSON(w, r, &in); err != nil {
+			// 允许空 body
+		}
+	}
+	auth, err := store.ResolveDiagnosisConnectionAuth(conn, in.ResourceID)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	if conn.Type == "ssh" && auth.AuthType == "ssh_ca_agent" {
+		keyPEM, pubKey, err := sshauth.GenerateEphemeralKey()
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "生成临时密钥失败: "+err.Error())
+			return
+		}
+		cert, err := sshauth.RequestCertificate(ctx, sshauth.SignRequest{
+			CredentialID: auth.CredentialID,
+			MetaJSON:     auth.CredentialMeta,
+			RequestedBy:  u.Username,
+		}, pubKey)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "SSH CA 签发失败: "+err.Error())
+			return
+		}
+		auth.Secret = strings.TrimSpace(keyPEM) + "\n" + strings.TrimSpace(cert)
+	}
+	switch conn.Type {
+	case "ssh":
+		err = diagnosis.ProbeSSH(ctx, diagnosis.SSHConfig{Host: auth.Host, Port: auth.Port, Username: auth.Username, AuthType: auth.AuthType, Secret: auth.Secret})
+	case "k8s":
+		err = diagnosis.ProbeK8s(ctx, diagnosis.K8sConfig{Kubeconfig: auth.Secret, Context: auth.KubeContext})
+	default:
+		err = fmt.Errorf("不支持的连接类型")
+	}
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "连接测试成功"})
 }
 
 func (a *App) apiDiagnosisRuns(w http.ResponseWriter, r *http.Request) {

@@ -15,6 +15,9 @@ const canRun = () => auth.user?.permissions?.includes('assistant.run') || auth.u
 
 const model = ref<any>({ base_url: '', model: '', has_api_key: false })
 const modelKey = ref('')
+const modelTesting = ref(false)
+const modelTestMsg = ref('')
+const modelTestErr = ref('')
 const connections = ref<any[]>([])
 const page = ref(1)
 const pageSize = ref(10)
@@ -66,6 +69,9 @@ async function loadResources() {
 
 const diag = ref<any>({ connection_id: '', resource_id: '', symptom: '' })
 const report = ref<any>(null)
+const connTesting = ref<Record<number, boolean>>({})
+const connTestMsg = ref<Record<number, string>>({})
+const connTestErr = ref<Record<number, string>>({})
 const diagConn = computed(() => connections.value.find((c: any) => Number(c.id) === Number(diag.value.connection_id)))
 const diagTargets = computed(() => (diagConn.value?.resource_ids || []).map((id: number) => ({ id: Number(id), label: resourceLabel(Number(id)) })))
 function onConnChange() {
@@ -107,6 +113,18 @@ async function saveModel() {
   } catch (e: any) { err.value = e.message; pushToast(e.message, 'error') }
 }
 
+async function testModel() {
+  modelTestMsg.value = ''; modelTestErr.value = ''; modelTesting.value = true
+  try {
+    const d = await api.testDiagnosisModel({ base_url: model.value.base_url, model: model.value.model, api_key: modelKey.value })
+    modelTestMsg.value = d?.message || '模型配置测试成功'
+    pushToast(modelTestMsg.value, 'success')
+  } catch (e: any) {
+    modelTestErr.value = e.message || '模型配置测试失败'
+    pushToast(modelTestErr.value, 'error')
+  } finally { modelTesting.value = false }
+}
+
 async function saveConn() {
   err.value = ''; msg.value = ''
   if (!form.value.credential_id) {
@@ -114,12 +132,29 @@ async function saveConn() {
     pushToast(err.value, 'error')
     return
   }
+  if (form.value.type === 'ssh') {
+    if (!resourceAccess.value) {
+      err.value = '当前账号无资源列表权限，无法创建/编辑 SSH 诊断连接'
+      pushToast(err.value, 'error')
+      return
+    }
+    if (!(form.value.resource_ids || []).length) {
+      err.value = '请选择至少一个目标主机资源'
+      pushToast(err.value, 'error')
+      return
+    }
+  }
   try {
     const payload: any = {
       ...form.value,
       port: Number(form.value.port || 22),
       credential_id: Number(form.value.credential_id),
       resource_ids: (form.value.resource_ids || []).map(Number),
+    }
+    if (form.value.type === 'ssh') {
+      delete payload.host
+      delete payload.port
+      delete payload.username
     }
     if (!payload.resource_ids.length) delete payload.resource_ids
     await api.createDiagnosisConnection(payload)
@@ -136,16 +171,35 @@ async function removeConn(id: number) {
   try { await api.deleteDiagnosisConnection(id); pushToast('连接已删除', 'success'); await load() } catch (e: any) { err.value = e.message; pushToast(e.message, 'error') }
 }
 
+async function testConn(id: number) {
+  connTestMsg.value = { ...connTestMsg.value, [id]: '' }
+  connTestErr.value = { ...connTestErr.value, [id]: '' }
+  connTesting.value = { ...connTesting.value, [id]: true }
+  try {
+    const d = await api.testDiagnosisConnection(id)
+    connTestMsg.value = { ...connTestMsg.value, [id]: d?.message || '连接测试成功' }
+    pushToast(connTestMsg.value[id], 'success')
+  } catch (e: any) {
+    connTestErr.value = { ...connTestErr.value, [id]: e.message || '连接测试失败' }
+    pushToast(connTestErr.value[id], 'error')
+  } finally {
+    connTesting.value = { ...connTesting.value, [id]: false }
+  }
+}
+
 async function runDiag() {
   err.value = ''; msg.value = ''; loading.value = true; report.value = null
   try {
     const payload: any = { connection_id: Number(diag.value.connection_id), symptom: diag.value.symptom }
     if (diag.value.resource_id) payload.resource_id = Number(diag.value.resource_id)
     report.value = await api.createDiagnosisRun(payload)
-    msg.value = report.value?.status === 'success' ? '诊断完成' : '诊断已结束'
+    msg.value = report.value?.status === 'success' ? '诊断完成' : (report.value?.error ? '诊断失败' : '诊断已结束')
     if (report.value?.status !== 'success') pushToast(report.value?.error || '诊断失败', 'error')
     await load()
-  } catch (e: any) { err.value = e.message; pushToast(e.message, 'error') } finally { loading.value = false }
+  } catch (e: any) {
+    err.value = e.message || '诊断执行失败'
+    pushToast(err.value, 'error')
+  } finally { loading.value = false }
 }
 
 onMounted(load)
@@ -165,7 +219,12 @@ onMounted(load)
         <label>Model<input v-model="model.model" placeholder="gpt-4o-mini"></label>
         <label>API Key<input v-model="modelKey" type="password" :placeholder="model.has_api_key ? '已配置，留空则不修改' : '输入 API Key'"></label>
       </div>
-      <div class="actions"><button @click="saveModel">保存配置</button></div>
+      <div class="actions">
+        <button @click="saveModel" :disabled="modelTesting">保存配置</button>
+        <button class="secondary" @click="testModel" :disabled="modelTesting">{{ modelTesting ? '测试中...' : '测试模型配置' }}</button>
+      </div>
+      <p v-if="modelTestMsg" class="flash ok" style="margin-top:10px">{{ modelTestMsg }}</p>
+      <p v-if="modelTestErr" class="flash error" style="margin-top:10px">{{ modelTestErr }}</p>
     </section>
 
     <section class="card" v-if="canConn()">
@@ -191,26 +250,31 @@ onMounted(load)
           v-if="resourceAccess"
           v-model="form.resource_ids"
           :resources="resources"
-          :label="form.type === 'ssh' ? '目标主机' : '关联资源（仅上下文）'"
-          :button-text="form.type === 'ssh' ? '选择主机' : '选择资源'"
-          :modal-title="form.type === 'ssh' ? '选择目标主机' : '选择关联资源'"
+          :label="form.type === 'ssh' ? '目标主机资源' : '关联资源（仅上下文）'"
+          :button-text="form.type === 'ssh' ? '选择主机资源' : '选择资源'"
+          :modal-title="form.type === 'ssh' ? '选择目标主机资源' : '选择关联资源'"
           class="wide"
         />
-        <template v-if="form.type==='ssh' && !(form.resource_ids||[]).length">
-          <label>主机<input v-model="form.host" placeholder="10.0.0.1"></label>
-          <label>端口<input v-model="form.port" type="number" min="1" max="65535"></label>
-          <label>用户名<input v-model="form.username" placeholder="root"></label>
-        </template>
+        <p v-if="form.type==='ssh' && (form.resource_ids||[]).length" class="muted wide" style="margin:0">已选择目标主机资源：诊断时将使用资源 IP 与凭证中的用户名/端口。</p>
+        <p v-else-if="form.type==='ssh' && !resourceAccess" class="flash error wide" style="margin:0">当前账号无资源列表权限，无法选择目标主机资源；SSH 诊断连接需使用“凭证 + 资源”方式创建/编辑（不支持手填主机/端口/用户名）。</p>
+        <p v-else-if="form.type==='ssh'" class="muted wide" style="margin:0">SSH 诊断连接仅支持资源驱动：请选择至少一个目标主机资源（地址使用资源 IP）。</p>
       </div>
       <div class="actions"><button @click="saveConn">新增连接</button></div>
       <table v-if="connections.length" style="margin-top:12px">
-        <thead><tr><th>名称</th><th>类型</th><th>目标</th><th>凭据</th><th></th></tr></thead>
+        <thead><tr><th>名称</th><th>类型</th><th>目标</th><th>凭据</th><th>测试</th><th></th></tr></thead>
         <tbody>
           <tr v-for="c in pagedConnections" :key="c.id">
             <td>{{ c.name }}</td>
             <td>{{ c.type }}</td>
             <td>{{ connTarget(c) }}</td>
             <td><span :class="['badge', c.has_secret ? 'status-在用' : 'status-已回收']">{{ c.credential_id ? credName(c.credential_id) : (c.has_secret ? '旧凭据（兼容）' : '未配置') }}</span></td>
+            <td style="min-width:220px">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <button class="secondary" :disabled="!!connTesting[c.id]" @click="testConn(c.id)">{{ connTesting[c.id] ? '测试中...' : '测试连接' }}</button>
+                <span v-if="connTestMsg[c.id]" class="small" style="color:#166534">{{ connTestMsg[c.id] }}</span>
+                <span v-if="connTestErr[c.id]" class="small" style="color:#b91c1c">{{ connTestErr[c.id] }}</span>
+              </div>
+            </td>
             <td><button class="danger" @click="removeConn(c.id)">删除</button></td>
           </tr>
         </tbody>
@@ -236,8 +300,9 @@ onMounted(load)
         </label>
         <label class="wide">故障现象<textarea v-model="diag.symptom" rows="4" placeholder="例如：Pod 频繁重启 / 节点 CPU 飙高 / 接口超时"></textarea></label>
       </div>
-      <div class="actions"><button :disabled="!canSubmitRun" @click="runDiag">{{ loading ? '诊断中...' : '开始诊断' }}</button></div>
-      <LoadingBlock v-if="loading" text="正在执行只读采集并生成诊断报告，请稍候..." />
+      <div class="actions"><button :disabled="!canSubmitRun" @click="runDiag">{{ loading ? '诊断执行中...' : '开始诊断' }}</button></div>
+      <LoadingBlock v-if="loading" text="正在执行只读采集并生成诊断报告，请稍候（同步执行，最长可能等待约 90 秒）..." />
+      <p v-if="loading" class="muted small" style="margin-top:-4px">执行期间请勿重复提交；若失败会保留已返回的证据与错误信息。</p>
 
       <div v-if="report" class="diag-result">
         <div class="diag-result-head">
