@@ -44,6 +44,7 @@ func TestBuildTrustScript(t *testing.T) {
 		"TrustedUserCAKeys $PUB_PATH",
 		"/etc/ssh/omnix_ssh_ca.pub",
 		"cmp -s",
+		`sshd -t -f "$TMP_CFG"`,
 		"sshd -t",
 		"systemctl reload sshd",
 		"already_configured",
@@ -59,5 +60,15 @@ func TestBuildTrustScript(t *testing.T) {
 	// sshd -t must appear before reload
 	if strings.Index(script, "sshd -t") > strings.Index(script, "systemctl reload sshd") {
 		t.Fatalf("sshd -t must run before reload")
+	}
+	// 候选 sshd_config 必须先通过 sshd -t 校验，才能写回目标配置
+	validateIdx := strings.Index(script, `sshd -t -f "$TMP_CFG"`)
+	writeIdx := strings.Index(script, `cp "$TMP_CFG" "$SSHD_CONFIG"`)
+	if validateIdx < 0 || writeIdx < 0 || validateIdx > writeIdx {
+		t.Fatalf("candidate config must be validated before overwrite:\n%s", script)
+	}
+	// 写入后 sshd -t 失败必须回滚配置与公钥，避免下次被误判为已配置
+	if !strings.Contains(script, `cp "$TMP_ORIG" "$SSHD_CONFIG"`) || !strings.Contains(script, `cp "$TMP_ORIG_PUB" "$PUB_PATH"`) {
+		t.Fatalf("sshd -t failure must roll back files:\n%s", script)
 	}
 }

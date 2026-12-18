@@ -8,6 +8,7 @@ import PageHeader from '../components/PageHeader.vue'
 import Drawer from '../components/Drawer.vue'
 import Pager from '../components/Pager.vue'
 import { confirmDialog, pushToast } from '../store/ui'
+import { auth } from '../store/auth'
 
 const tasks = ref<any[]>([])
 const credentials = ref<any[]>([])
@@ -203,6 +204,7 @@ async function startEdit(id:number){
 }
 
 async function openDetail(id:number, silent=false){
+  if (!auth.can('release.logs')) return
   try{
     const d = await api.releaseTask(id)
     detail.value = d
@@ -336,7 +338,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
           <td>{{t.updated_at}}</td>
           <td>
             <button class="btn ghost" @click="runTask(t)" :disabled="t.status==='running'">执行</button>
-            <button class="btn ghost" @click="openDetail(t.id)">日志</button>
+            <button v-if="auth.can('release.logs')" class="btn ghost" @click="openDetail(t.id)">日志</button>
           </td>
         </tr>
         <tr v-if="!filteredTasks.length"><td colspan="7" class="muted">{{ taskQuery.trim() ? '无匹配任务' : '暂无任务' }}</td></tr>
