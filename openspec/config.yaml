@@ -1,7 +1,7 @@
 schema: spec-driven
 
 context: |
-  技术栈：Go 1.24+，Vue3 + TypeScript，SQLite。
+  技术栈：Go 1.26+，Vue 3 + TypeScript + Vite，默认 SQLite（可选 PostgreSQL）。
   所有代码实现必须严格遵守 AGENTS.md 中的代码约束。
 
 operations:

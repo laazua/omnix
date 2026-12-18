@@ -2,7 +2,7 @@
 
 运维组自用的资源台账：统一录入服务器 / 云主机 / 数据库等资源，支持搜索、筛选、CSV 导入导出、操作日志，以及资源申请与回收工单。
 
-技术栈：Go + SQLite（`modernc.org/sqlite`，纯 Go，无 cgo）；前端 Vue 3 + TypeScript（Vite）。前后端构建统一由根目录 `Makefile` 驱动。
+技术栈：Go 1.26 + SQLite（`modernc.org/sqlite`，纯 Go，无 cgo），可选 PostgreSQL（`OMNIX_DB_DRIVER=postgres`）；前端 Vue 3 + TypeScript + Vite。前后端构建统一由根目录 `Makefile` 驱动。
 
 ## 打包
 
