@@ -44,6 +44,11 @@
 - **WHEN** 写入配置后 `sshd -t` 校验失败
 - **THEN** 系统不执行 sshd 重载并返回失败原因
 
+#### Scenario: sshd 校验失败时回滚本次变更
+
+- **WHEN** 本次执行已写入 CA 公钥或 `sshd_config`，但随后 `sshd -t` 校验失败
+- **THEN** 系统回滚本次写入的 `sshd_config` 与 CA 公钥变更，返回失败结果，且后续再次执行时不会因残留文件被误判为已配置而跳过校验
+
 ### Requirement: 配置接口权限与范围
 
 系统 SHALL 仅向具备 `system.credentials` 权限的用户提供 SSH CA 公钥预览与节点配置信息/执行接口。接口响应 MUST NOT 包含 CA 私钥或所选凭证密钥。
