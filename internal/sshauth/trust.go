@@ -105,30 +105,49 @@ SSHD_CONFIG='%s'
 LINE="TrustedUserCAKeys $PUB_PATH"
 TMP_PUB="$(mktemp)"
 TMP_CFG="$(mktemp)"
-cleanup() { rm -f "$TMP_PUB" "$TMP_CFG"; }
+TMP_ORIG="$(mktemp)"
+TMP_ORIG_PUB="$(mktemp)"
+cleanup() { rm -f "$TMP_PUB" "$TMP_CFG" "$TMP_ORIG" "$TMP_ORIG_PUB"; }
 trap cleanup EXIT
 echo "$PUB_B64" | base64 -d > "$TMP_PUB"
 if [ ! -s "$TMP_PUB" ]; then echo "CA公钥解码失败"; exit 1; fi
+cp "$SSHD_CONFIG" "$TMP_ORIG"
+cp "$SSHD_CONFIG" "$TMP_CFG"
+if grep -Fqx "$LINE" "$SSHD_CONFIG" 2>/dev/null; then
+  echo "config_unchanged"
+else
+  printf '\n%%s\n' "$LINE" >> "$TMP_CFG"
+fi
+sshd -t -f "$TMP_CFG"
 changed=0
+pubkey_updated=0
+config_updated=0
 if [ ! -f "$PUB_PATH" ] || ! cmp -s "$TMP_PUB" "$PUB_PATH"; then
+  if [ -f "$PUB_PATH" ]; then cp "$PUB_PATH" "$TMP_ORIG_PUB"; fi
   cp "$TMP_PUB" "$PUB_PATH"
   chmod 0644 "$PUB_PATH"
   changed=1
+  pubkey_updated=1
   echo "pubkey_written"
 else
   echo "pubkey_unchanged"
 fi
 if grep -Fqx "$LINE" "$SSHD_CONFIG" 2>/dev/null; then
-  echo "config_unchanged"
+  :
 else
-  cp "$SSHD_CONFIG" "$TMP_CFG"
-  printf '\n%%s\n' "$LINE" >> "$TMP_CFG"
   cp "$TMP_CFG" "$SSHD_CONFIG"
   changed=1
+  config_updated=1
   echo "config_updated"
 fi
 if [ "$changed" -eq 1 ]; then
-  sshd -t
+  if ! sshd -t; then
+    if [ "$config_updated" -eq 1 ]; then cp "$TMP_ORIG" "$SSHD_CONFIG"; fi
+    if [ "$pubkey_updated" -eq 1 ]; then
+      if [ -f "$TMP_ORIG_PUB" ] && [ -s "$TMP_ORIG_PUB" ]; then cp "$TMP_ORIG_PUB" "$PUB_PATH"; chmod 0644 "$PUB_PATH"; else rm -f "$PUB_PATH"; fi
+    fi
+    exit 1
+  fi
   if command -v systemctl >/dev/null 2>&1; then
     systemctl reload sshd || systemctl reload ssh || service sshd reload || service ssh reload
   else
