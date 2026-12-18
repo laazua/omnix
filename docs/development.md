@@ -34,8 +34,8 @@ make test         # go test ./...
 make fmt          # gofmt 检查
 make vet          # go vet ./...
 make race         # go test -race ./...
-make bench        # benchmark（当前 Makefile 目标包存在偏差，见 docs/testing/testing.md 第 4 节）
-make fuzz         # fuzz smoke（当前 Makefile 目标包存在偏差，见 docs/testing/testing.md 第 4 节）
+make bench        # benchmark ./internal/httpapi
+make fuzz         # fuzz smoke ./internal/httpapi、./internal/domain
 make e2e          # 构建前端并运行 Playwright E2E
 make ca-agent     # 构建 ca-agent
 make ca-sandbox   # 本地 CA mTLS/签发联调沙盒

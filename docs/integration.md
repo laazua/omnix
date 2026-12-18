@@ -108,8 +108,8 @@
 - 只读采集白名单：
   - SSH：`uname`、`uptime`、内存、`df`、`top`/`ps`、监听端口（`ss`/`netstat`）、失败服务（`systemctl --failed`）、`docker ps`、`dmesg`/系统日志尾部；
   - Kubernetes：通过临时 kubeconfig（0600，用后删除）执行 `kubectl` 只读查询 nodes/pods/events/deployments；
-- 单项采集输出截断到 8,000 字节；故障现象限制 2,000 字符；
-- 发送给模型的内容为故障现象、关联资源上下文与采集输出；凭证、API Key、kubeconfig 不进入 prompt；
+- 单项采集输出先脱敏（私钥块、认证头、密码/token/secret/API Key 赋值与参数、带凭据 URL、常见云密钥格式）再截断到 8,000 字节；故障现象限制 2,000 字符；
+- 发送给模型前对故障现象、资源上下文与采集输出再次脱敏/截断；凭证、API Key、kubeconfig 不进入 prompt；
 - 模型配置保存 `base_url`、`model` 与加密的 API Key，接口只返回 `has_api_key`；调用 OpenAI-compatible `POST {base_url}/chat/completions`，客户端超时 60 秒，响应体上限 1 MiB；
 - 模型输出仅作为诊断建议展示，系统不提供也不得自动执行修复动作。
 

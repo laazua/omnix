@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - Update Purpose after archive.
+定义 Omnix 后端按启动装配、HTTP 接入、业务用例/能力、存储与领域模型分层组织的包结构、单向依赖边界及重构保持行为不变的要求，确保职责清晰、可测试并防止循环依赖。
 
 ## Requirements
 

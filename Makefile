@@ -39,12 +39,12 @@ race:
 	$(GO) test -race ./...
 
 bench:
-	$(GO) test -run '^$$' -bench . -benchmem ./internal/app
+	$(GO) test -run '^$$' -bench . -benchmem ./internal/httpapi
 
 fuzz:
-	$(GO) test -run '^$$' -fuzz=FuzzCleanValidate -fuzztime=3s ./internal/app
-	$(GO) test -run '^$$' -fuzz=FuzzParseRegionsJSON -fuzztime=3s ./internal/app
-	$(GO) test -run '^$$' -fuzz=FuzzIsValidAmount -fuzztime=3s ./internal/app
+	$(GO) test -run '^$$' -fuzz=FuzzCleanValidate -fuzztime=3s ./internal/httpapi
+	$(GO) test -run '^$$' -fuzz=FuzzParseRegionsJSON -fuzztime=3s ./internal/httpapi
+	$(GO) test -run '^$$' -fuzz=FuzzIsValidAmount -fuzztime=3s ./internal/httpapi
 	$(GO) test -run '^$$' -fuzz=FuzzValidatePermissionCode -fuzztime=3s ./internal/domain
 
 e2e: web
@@ -70,8 +70,8 @@ help:
 	@echo "vet      go vet"
 	@echo "test     go test ./..."
 	@echo "race     go test -race ./..."
-	@echo "bench    go benchmark ./internal/app"
-	@echo "fuzz     go fuzz smoke ./internal/app"
+	@echo "bench    go benchmark ./internal/httpapi"
+	@echo "fuzz     go fuzz smoke（internal/httpapi、internal/domain）"
 	@echo "e2e      Playwright 端到端测试（需已安装 Chromium）"
 	@echo "cloud-sandbox  启动独立模拟云平台（阿里云/腾讯云/AWS）"
 	@echo "ca-sandbox     本地联调：mTLS+CA agent 签发沙箱"

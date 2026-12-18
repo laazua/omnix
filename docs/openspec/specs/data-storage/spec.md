@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change dual-db-sqlite-postgres. Update Purpose after archive.
+定义 Omnix 对默认 SQLite 与可选 PostgreSQL 的双数据库支持、兼容初始化迁移、连接池使用与配置校验要求，确保不同数据库后端下业务数据访问行为一致且配置错误可被明确拒绝。
 
 ## Requirements
 

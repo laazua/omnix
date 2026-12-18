@@ -18,7 +18,7 @@
 #### Scenario: 根目录保持简洁
 
 - **WHEN** 查看仓库根目录
-- **THEN** 根目录仅包含入口目录、internal 包、资源/配置/文档/CI/openspec 等必要目录与文件，不包含散落的业务 `.go` 源码
+- **THEN** 根目录仅包含入口目录、internal 包、资源/配置/文档/CI 等必要目录与文件（OpenSpec 工作区位于 `docs/openspec/`），不包含散落的业务 `.go` 源码
 
 ### Requirement: Makefile 作为统一构建入口
 
