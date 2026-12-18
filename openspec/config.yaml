@@ -11,4 +11,4 @@ operations:
       - Go 代码必须通过 gofmt/go vet，并满足 Google Go 编码规则；变更涉及并发时必须跑 race。
       - 具体功能实现按场景选择最合适的 GoF 设计模式，并在 design/tasks 中说明选型理由与替代方案。
       - 禁止冗余代码；优先简单高效实现，必要时用 benchmark 证明热点路径。
-      - 提交前至少运行 make fmt vet test（涉及并发/本次门禁时补 race/bench/fuzz/e2e）。
+      - 提交前至少运行 make fmt vet test（涉及并发/本次门禁时补 race/bench/fuzz）；每次提交前先运行 make e2e，通过后再提交（CI 仅运行后端 Go 门禁，不执行前端构建与 E2E）。
