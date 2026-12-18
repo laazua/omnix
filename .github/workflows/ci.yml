@@ -22,7 +22,7 @@ jobs:
           predicate-quantifier: every
           filters: |
             openspec_only:
-              - 'openspec/**'
+              - 'docs/openspec/**'
 
       - name: openspec-only 快速通过
         if: steps.changes.outputs.openspec_only == 'true' && github.event_name != 'workflow_dispatch'

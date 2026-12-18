@@ -142,7 +142,7 @@ npx playwright install chromium
 
 `.github/workflows/ci.yml` 当前门禁：
 
-- `openspec/**` 单路径变更走快速通过路径（`workflow_dispatch` 除外）；
+- `docs/openspec/**` 单路径变更走快速通过路径（`workflow_dispatch` 除外）；
 - 其余变更执行后端 Go 门禁：`make fmt`、`make vet`、`make test`、`make race`、`make fuzz`；
 - 不安装 Node/Chromium、不构建前端、不运行 Playwright E2E；
 - 工作流 action 引用固定到 commit SHA；

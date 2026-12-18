@@ -10,10 +10,10 @@ OpenSpec 是 Omnix 管理业务需求、系统行为和演进变更的主要机�
 
 ## 2. 目录约定
 
-OpenSpec 工作区位于仓库根目录 `openspec/`：
+OpenSpec 工作区统一位于 `docs/openspec/`：
 
 ```text
-openspec/
+docs/openspec/
 ├── config.yaml
 ├── specs/
 └── changes/
@@ -25,7 +25,11 @@ openspec/
 - `changes/`：正在提议、评审或实施的变更；
 - `changes/archive/`：已完成并归档的变更。
 
-不要额外创建第二套 OpenSpec 目录（例如 `docs/specs/openspec/`）。目录和文件的具体命名、必需 artifact、schema 规则，以仓库安装的 OpenSpec CLI 版本及其 schema 为准；执行 CLI 时从仓库根目录运行。
+限制：
+
+- 禁止在仓库根目录创建 `openspec/`，也禁止额外创建第二套 OpenSpec 目录（例如 `docs/specs/openspec/`）；
+- `docs/openspec.md` 只是本文档，不是 OpenSpec 工作区；
+- OpenSpec CLI 不会从仓库根目录自动发现 `docs/openspec/`，执行任何 CLI 命令前必须先进入 `docs/openspec/`（例如 `cd docs/openspec && openspec validate --all --strict`）。目录和文件的具体命名、必需 artifact、schema 规则，以仓库安装的 OpenSpec CLI 版本及其 schema 为准。
 
 ## 3. 哪些变化必须创建 Change
 
@@ -161,15 +165,16 @@ Explore → Propose → Review → Apply → Verify → Sync → Archive
 
 ## 7. CLI 使用原则
 
-OpenSpec CLI 的命令和参数可能随版本变化。执行前先检查项目实际安装版本和帮助：
+OpenSpec CLI 的命令和参数可能随版本变化。以下命令均须在 `docs/openspec/` 下执行（仓库根目录不会自动发现工作区）。执行前先检查项目实际安装版本和帮助：
 
 ```bash
+cd docs/openspec
 openspec --version
 openspec --help
 openspec list --json
 ```
 
-常用流程命令以本地 CLI 帮助为准，例如：
+常用流程命令以本地 CLI 帮助为准，例如（同样在 `docs/openspec/` 下执行）：
 
 ```bash
 openspec new change <name>
@@ -182,7 +187,7 @@ openspec archive <name> -y
 
 ## 8. 配置约束
 
-`openspec/config.yaml` 应只包含当前 OpenSpec schema 支持的配置字段（例如当前 CLI 2.3.0 支持 `schema`、`context` 与 `operations.<operation>.guidance`）。新增或修改配置前先检查本地 CLI/schema 行为并运行校验；未知字段告警或校验失败必须按当前 CLI 规则处理，不得凭记忆臆造字段。
+`docs/openspec/config.yaml` 应只包含当前 OpenSpec schema 支持的配置字段（例如当前 CLI 2.3.0 支持 `schema`、`context` 与 `operations.<operation>.guidance`）。新增或修改配置前先检查本地 CLI/schema 行为并运行校验；未知字段告警或校验失败必须按当前 CLI 规则处理，不得凭记忆臆造字段。
 
 ## 9. 完成定义
 

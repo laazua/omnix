@@ -126,7 +126,7 @@ make e2e     # 构建前端 + 隔离沙盒 Playwright
 ```
 
 - **提交前必须运行 `make e2e` 并通过**；CI 不执行前端构建与 Playwright；
-- CI 仅执行后端 Go 门禁：`make fmt`、`make vet`、`make test`、`make race`、`make fuzz`；纯 `openspec/**` 变更走快速通过路径；
+- CI 仅执行后端 Go 门禁：`make fmt`、`make vet`、`make test`、`make race`、`make fuzz`；纯 `docs/openspec/**` 变更走快速通过路径；
 - 涉及并发、权限、锁、事务或全局状态变更时必须运行 `make race`；
 - 涉及解析/输入边界时运行相关 fuzz；
 - 涉及热点路径时按第 4 节运行 benchmark 并记录对比；

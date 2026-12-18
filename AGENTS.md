@@ -16,14 +16,18 @@ AI 不得仅凭本文件摘要实施任务；必须根据任务读取对应专�
 
 ## OpenSpec 目录约定
 
-本项目 OpenSpec 工作区位于仓库根目录 `openspec/`：
+本项目 OpenSpec 工作区统一位于 `docs/openspec/`：
 
-- OpenSpec 配置：`openspec/config.yaml`
-- 规范目录：`openspec/specs/`
-- 变更目录：`openspec/changes/`
-- 归档目录：`openspec/changes/archive/`
+- OpenSpec 配置：`docs/openspec/config.yaml`
+- 规范目录：`docs/openspec/specs/`
+- 变更目录：`docs/openspec/changes/`
+- 归档目录：`docs/openspec/changes/archive/`
 
-禁止额外创建第二套 OpenSpec 目录（例如 `docs/specs/openspec/`）。执行 OpenSpec CLI 命令时，从仓库根目录运行。
+限制说明：
+
+- 禁止在仓库根目录创建 `openspec/`，也禁止在 `docs/` 下或其他位置创建第二套 OpenSpec 工作区（例如 `docs/specs/openspec/`）；
+- `docs/openspec.md` 只是使用说明文档，不是工作区，不得在其中放置 `config.yaml`、`specs/` 或 `changes/`；
+- 执行 OpenSpec CLI 命令前必须先进入 `docs/openspec/` 目录（例如 `cd docs/openspec && openspec validate --all --strict`），不得从仓库根目录依赖 CLI 自动发现工作区。
 
 ## 3. 规范索引
 
@@ -40,9 +44,9 @@ AI 不得仅凭本文件摘要实施任务；必须根据任务读取对应专�
 | `docs/standards/database.md` | SQLite/PostgreSQL 双数据库、迁移与数据一致性规范 |
 | `docs/security/security.md` | 认证、会话/CSRF、RBAC、密钥、CA 与运维安全要求 |
 | `docs/testing/testing.md` | 测试分层、质量门禁与安全回归要求 |
-| `openspec/specs/` | 当前生效的业务与系统行为规范 |
-| `openspec/changes/` | 提议中或实施中的变更 |
-| `openspec/changes/archive/` | 已归档变更 |
+| `docs/openspec/specs/` | 当前生效的业务与系统行为规范 |
+| `docs/openspec/changes/` | 提议中或实施中的变更 |
+| `docs/openspec/changes/archive/` | 已归档变更 |
 
 ## 4. 规范优先级与冲突处理
 
@@ -113,7 +117,7 @@ AI 不得仅凭本文件摘要实施任务；必须根据任务读取对应专�
   5. 复核 `git diff --stat origin/main` 只剩本次改动
 - 提交前必须运行 `make e2e`，通过后再提交（CI 不执行前端构建与 E2E）；并按变更范围至少运行 `make fmt vet test`，涉及并发/本次门禁时补 `make race`、`make bench`、`make fuzz`。
 - 提交信息准确、原子；不提交构建产物、临时文件、密钥、证书、playbook、本地配置或数据库文件。
-- CI 门禁（合入 `main` 前必须全绿，见 `.github/workflows/ci.yml`）：当前仅执行后端 Go 门禁——`make fmt`、`make vet`、`make test`、`make race`、`make fuzz`；`openspec/**` 单路径变更走快速路径。前端构建与 Playwright E2E 由本地 `make e2e` 承担。
+- CI 门禁（合入 `main` 前必须全绿，见 `.github/workflows/ci.yml`）：当前仅执行后端 Go 门禁——`make fmt`、`make vet`、`make test`、`make race`、`make fuzz`；`docs/openspec/**` 单路径变更走快速路径。前端构建与 Playwright E2E 由本地 `make e2e` 承担。
 - 工作流 action 引用必须固定到不可变 commit SHA；CI 成功不等于可自动合并，合并仍须满足人工审批/保护规则。
 
 ## 8. 不可违反的核心约束
