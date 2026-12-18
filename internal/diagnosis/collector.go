@@ -229,3 +229,67 @@ func BuildPrompt(symptom string, items []EvidenceItem, resourceContext string) [
 		{Role: "user", Content: b.String()},
 	}
 }
+
+// ProbeSSH validates SSH connectivity/auth with a minimal read-only command.
+func ProbeSSH(ctx context.Context, cfg SSHConfig) error {
+	if cfg.Port <= 0 {
+		cfg.Port = 22
+	}
+	auths, err := sshAuthMethods(cfg.AuthType, cfg.Secret)
+	if err != nil {
+		return err
+	}
+	conf := &ssh.ClientConfig{
+		User:            cfg.Username,
+		Auth:            auths,
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec // managed diagnostic probe
+		Timeout:         10 * time.Second,
+	}
+	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
+	client, err := sshDial("tcp", addr, conf)
+	if err != nil {
+		return fmt.Errorf("SSH 连接失败: %s", redactSensitive(err.Error()))
+	}
+	defer client.Close()
+	item := runSSHCommand(ctx, client, "probe", "echo omnix-probe-ok")
+	if item.Error != "" {
+		msg := item.Error
+		if item.Output != "" {
+			msg = msg + ": " + strings.TrimSpace(item.Output)
+		}
+		return fmt.Errorf("SSH 探测失败: %s", msg)
+	}
+	return nil
+}
+
+// ProbeK8s validates Kubernetes connectivity with a minimal read-only request.
+func ProbeK8s(ctx context.Context, cfg K8sConfig) error {
+	if strings.TrimSpace(cfg.Kubeconfig) == "" {
+		return fmt.Errorf("kubeconfig 为空")
+	}
+	tmp, err := os.CreateTemp("", "omnix-kubeconfig-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.WriteString(cfg.Kubeconfig); err != nil {
+		tmp.Close()
+		return err
+	}
+	tmp.Close()
+	_ = os.Chmod(tmp.Name(), 0600)
+	args := []string{"--kubeconfig", tmp.Name(), "--request-timeout=10s"}
+	if strings.TrimSpace(cfg.Context) != "" {
+		args = append(args, "--context", strings.TrimSpace(cfg.Context))
+	}
+	args = append(args, "version", "--output=json")
+	item := runKubectl(ctx, "probe", args)
+	if item.Error != "" {
+		msg := item.Error
+		if item.Output != "" {
+			msg = msg + ": " + strings.TrimSpace(item.Output)
+		}
+		return fmt.Errorf("K8s 探测失败: %s", msg)
+	}
+	return nil
+}

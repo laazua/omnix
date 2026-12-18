@@ -14,7 +14,8 @@ func setupDiag(t *testing.T) {
 
 func TestDiagnosisConnectionCRUD(t *testing.T) {
 	setupDiag(t)
-	id, err := CreateDiagnosisConnection("h1", "ssh", "1.2.3.4", 22, "root", "", "secret-key", 0, nil)
+	rid := mustResource(t, "host-1", "1.2.3.4", "", "")
+	id, err := CreateDiagnosisConnection("h1", "ssh", "", 0, "", "", "secret-key", 0, []int64{rid})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,14 +23,14 @@ func TestDiagnosisConnectionCRUD(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatalf("list=%v err=%v", list, err)
 	}
-	if list[0].Name != "h1" || !list[0].HasSecret {
+	if list[0].Name != "h1" || !list[0].HasSecret || len(list[0].ResourceIDs) != 1 {
 		t.Fatalf("got=%+v", list[0])
 	}
 	sec, err := GetDiagnosisConnectionSecret(id)
 	if err != nil || sec != "secret-key" {
 		t.Fatalf("sec=%q err=%v", sec, err)
 	}
-	if err := UpdateDiagnosisConnection(id, "h1b", "ssh", "1.2.3.4", 22, "root", "", "", 0, nil); err != nil {
+	if err := UpdateDiagnosisConnection(id, "h1b", "ssh", "", 0, "", "", "", 0, []int64{rid}); err != nil {
 		t.Fatal(err)
 	}
 	c, err := GetDiagnosisConnection(id)
@@ -90,7 +91,8 @@ func TestDiagnosisConnectionWithCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := CreateDiagnosisConnection("h1", "ssh", "10.0.0.1", 0, "", "", "", credID, nil)
+	r1 := mustResource(t, "h1", "10.0.0.1", "", "")
+	id, err := CreateDiagnosisConnection("h1", "ssh", "", 0, "", "", "", credID, []int64{r1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +116,8 @@ func TestDiagnosisConnectionWithCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caConnID, err := CreateDiagnosisConnection("ca", "ssh", "10.0.0.2", 22, "", "", "", caID, nil)
+	r2 := mustResource(t, "h2", "10.0.0.2", "", "")
+	caConnID, err := CreateDiagnosisConnection("ca", "ssh", "", 0, "", "", "", caID, []int64{r2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +131,8 @@ func TestDiagnosisConnectionWithCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CreateDiagnosisConnection("cert", "ssh", "10.0.0.3", 22, "", "", "", certID, nil); err != nil {
+	r3 := mustResource(t, "h3", "10.0.0.3", "", "")
+	if _, err := CreateDiagnosisConnection("cert", "ssh", "", 0, "", "", "", certID, []int64{r3}); err != nil {
 		t.Fatal(err)
 	}
 	// type mismatch is rejected
@@ -136,7 +140,8 @@ func TestDiagnosisConnectionWithCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CreateDiagnosisConnection("bad", "ssh", "10.0.0.4", 22, "", "", "", k8sID, nil); err == nil {
+	r4 := mustResource(t, "h4", "10.0.0.4", "", "")
+	if _, err := CreateDiagnosisConnection("bad", "ssh", "", 0, "", "", "", k8sID, []int64{r4}); err == nil {
 		t.Fatal("expected type mismatch error")
 	}
 }

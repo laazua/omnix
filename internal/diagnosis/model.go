@@ -67,3 +67,12 @@ func CallOpenAICompatible(ctx context.Context, baseURL, apiKey, model string, me
 	}
 	return strings.TrimSpace(cr.Choices[0].Message.Content), nil
 }
+
+// TestOpenAICompatible performs a minimal probe request to validate model config.
+func TestOpenAICompatible(ctx context.Context, baseURL, apiKey, model string) error {
+	_, err := CallOpenAICompatible(ctx, baseURL, apiKey, model, []ChatMessage{{Role: "user", Content: "reply with ok"}})
+	if err != nil {
+		return err
+	}
+	return nil
+}

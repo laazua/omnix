@@ -237,15 +237,12 @@ func CreateDiagnosisConnection(name, connType, host string, port int, username, 
 		return 0, err
 	}
 	if connType == "ssh" {
-		if strings.TrimSpace(host) == "" && len(resourceIDs) == 0 {
-			return 0, fmt.Errorf("SSH 主机不能为空")
+		if len(resourceIDs) == 0 {
+			return 0, fmt.Errorf("SSH 连接必须关联至少一个主机资源")
 		}
-		if credentialID <= 0 && strings.TrimSpace(username) == "" {
-			return 0, fmt.Errorf("SSH 用户名不能为空")
-		}
-		if port <= 0 {
-			port = 22
-		}
+		// resource-driven: host/port/username come from resource + credential
+		host, username = "", ""
+		port = 0
 	} else {
 		host, username, port = "", "", 0
 	}
@@ -386,15 +383,12 @@ func UpdateDiagnosisConnection(id int64, name, connType, host string, port int, 
 		return err
 	}
 	if connType == "ssh" {
-		if strings.TrimSpace(host) == "" && len(resourceIDs) == 0 {
-			return fmt.Errorf("SSH 主机不能为空")
+		if len(resourceIDs) == 0 {
+			return fmt.Errorf("SSH 连接必须关联至少一个主机资源")
 		}
-		if credentialID <= 0 && strings.TrimSpace(username) == "" {
-			return fmt.Errorf("SSH 用户名不能为空")
-		}
-		if port <= 0 {
-			port = 22
-		}
+		// resource-driven: host/port/username come from resource + credential
+		host, username = "", ""
+		port = 0
 	} else {
 		host, username, port = "", "", 0
 	}
