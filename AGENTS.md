@@ -8,6 +8,7 @@
 - 实现方案：/openspec-apply-change
 - 验收归档：/openspec-archive-change
 - 本地提交到新分支，方便远程合并；不要有文件变更就提交
+- 每次提交前先运行 `make e2e`，通过后再提交（CI 不执行前端构建与 E2E）
 
 ## Git 分支与 PR
 - 新分支一律基于最新主干创建：`git fetch origin --prune && git switch -c <branch> origin/main`；本地 `main` 落后时不要基于它建分支
