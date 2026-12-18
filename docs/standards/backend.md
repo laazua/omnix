@@ -41,7 +41,7 @@
 
 - `internal/cloud`：Provider 注册与厂商标配器、实例发现、同步汇总和 upsert 编排；
 - `internal/releaseexec`：Ansible/Kubernetes 任务执行、输出采集、日志截断与运行记录；
-- `internal/diagnosis`：只读证据采集、输出截断与模型调用；
+- `internal/diagnosis`：只读证据采集、脱敏/截断与模型调用；
 - `internal/caagent`：PKI、SSH 签发密钥、策略引擎、出站 worker；
 - `internal/sshauth`：SSH 认证器构造、证书/密钥拆分、目标节点 CA 信任配置；
 - `internal/notify`：到期判断、渠道发送、调度与去重。

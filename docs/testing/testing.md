@@ -39,25 +39,24 @@
 | `internal/caagent` | PKI 生成与校验、签发策略、signer、worker 轮询/结果 |
 | `internal/sshauth` | SSH 认证、密钥/证书拆分、CA 公钥读取、节点信任脚本 |
 | `internal/releaseexec` | Ansible/K8s 执行、playbook 目录/路径校验、签发请求交互、日志截断 |
-| `internal/diagnosis` | 只读采集、输出截断、prompt 构造、模型响应处理 |
+| `internal/diagnosis` | 只读采集、敏感信息脱敏与输出截断、prompt 构造、模型响应处理 |
 | `internal/notify` | 到期汇总、通道跳过、发送去重 |
 | `internal/app` | HTTP 服务器超时等启动配置 |
 
 ## 4. Fuzz 与 Benchmark 基线
 
 - fuzz 目标位于 `internal/httpapi/fuzz_test.go`（`FuzzCleanValidate`、`FuzzParseRegionsJSON`、`FuzzIsValidAmount`）、`internal/domain/rbac_fuzz_test.go`（`FuzzValidatePermissionCode`）、`internal/httpapi`（`FuzzMissingPermissions`）、`internal/store`（`FuzzValidateDiagnosisSymptom`）与 `internal/caagent`（`FuzzVerifyCertChain`）；
-- 注：当前 `Makefile` 的 `fuzz` 目标前三条指向 `./internal/app`，但对应 fuzz 函数实际在 `internal/httpapi`，因此 `make fuzz` 实际只执行 `FuzzValidatePermissionCode`，其余三条不会执行 fuzz；需直接运行：
+- `make fuzz` 执行 `FuzzCleanValidate`、`FuzzParseRegionsJSON`、`FuzzIsValidAmount`（`./internal/httpapi`）与 `FuzzValidatePermissionCode`（`./internal/domain`），每个 3 秒；其他已有 fuzz 目标可直接运行，例如：
   ```bash
-  go test -run '^$' -fuzz=FuzzCleanValidate -fuzztime=3s ./internal/httpapi
-  go test -run '^$' -fuzz=FuzzParseRegionsJSON -fuzztime=3s ./internal/httpapi
-  go test -run '^$' -fuzz=FuzzIsValidAmount -fuzztime=3s ./internal/httpapi
+  go test -run '^$' -fuzz=FuzzMissingPermissions -fuzztime=3s ./internal/httpapi
+  go test -run '^$' -fuzz=FuzzValidateDiagnosisSymptom -fuzztime=3s ./internal/store
+  go test -run '^$' -fuzz=FuzzVerifyCertChain -fuzztime=3s ./internal/caagent
   ```
-  后续可修正 Makefile（不得因此忽略 fuzz 基线）；新增关键解析/校验路径应补充 fuzz 种子；
-- 基准测试位于 `internal/httpapi/bench_test.go`（`BenchmarkListResources`、`BenchmarkUpsertSyncedResource`、`BenchmarkImportCSV`、`BenchmarkExportCSV`）及 `BenchmarkMissingPermissions`；可直接执行：
+  新增关键解析/校验路径应补充 fuzz 种子；
+- 基准测试位于 `internal/httpapi/bench_test.go`（`BenchmarkListResources`、`BenchmarkUpsertSyncedResource`、`BenchmarkImportCSV`、`BenchmarkExportCSV`）及 `BenchmarkMissingPermissions`；`make bench` 执行：
   ```bash
   go test -run '^$' -bench . -benchmem ./internal/httpapi
   ```
-  注：当前 `Makefile` 的 `bench` 目标指向 `./internal/app`，与基准实际所在包不一致；如运行 `make bench` 未产出基准结果，应直接使用上述命令并在后续修正 Makefile（不得因此忽略性能基线）；
 - 热点路径（资源列表筛选、CSV 导入导出、同步 upsert）修改时应提供前后 benchmark 对比证据。
 
 ## 5. API 与集成测试
@@ -67,7 +66,7 @@
 - 授权相关测试：角色权限并集、接口权限码检查、跨用户工单隔离、越权授予拒绝、最后管理员保护（含并发）；
 - 云账号/同步测试：凭证加密与脱敏、endpoint 合法/非法（本地、内网、元数据）校验、响应大小限制、指定账号/全量同步、停用账号跳过、同步失败不破坏数据；
 - 发布测试：凭证加密与掩码、引用凭证权限检查、目标资源范围、playbook 路径校验、异步运行与日志保留、SSH CA 签发结果处理；
-- 诊断测试：连接类型与凭证匹配、关联资源目标校验、只读采集、输出截断、模型调用失败记录、敏感信息不进入 prompt/响应；
+- 诊断测试：连接类型与凭证匹配、关联资源目标校验、只读采集、敏感信息脱敏与输出截断、模型调用失败记录、敏感信息不进入 prompt/响应；
 - 数据库测试：SQLite/PostgreSQL 兼容迁移、旧结构升级保留数据、枚举/权限码补齐、关键并发不变量；
 - 当前不使用 OpenAPI 契约检查；API 契约以 OpenSpec 主规范、实现与测试为准。
 
@@ -119,8 +118,8 @@ make fmt     # gofmt 检查
 make vet     # go vet ./...
 make test    # go test ./...
 make race    # go test -race ./...
-make fuzz    # 既定 fuzz smoke
-make bench   # 注意：当前目标包需核查，见第 4 节
+make fuzz    # 既定 fuzz smoke（./internal/httpapi、./internal/domain）
+make bench   # benchmark ./internal/httpapi
 make web     # vue-tsc 类型检查 + vite 构建
 make e2e     # 构建前端 + 隔离沙盒 Playwright
 ```

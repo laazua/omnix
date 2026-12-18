@@ -122,7 +122,7 @@ func runSSHCommand(ctx context.Context, client *ssh.Client, name, cmd string) Ev
 	item := EvidenceItem{Name: name, Cmd: cmd}
 	sess, err := client.NewSession()
 	if err != nil {
-		item.Error = err.Error()
+		item.Error = redactSensitive(err.Error())
 		return item
 	}
 	defer sess.Close()
@@ -133,13 +133,13 @@ func runSSHCommand(ctx context.Context, client *ssh.Client, name, cmd string) Ev
 	go func() { done <- sess.Run(cmd) }()
 	select {
 	case err := <-done:
-		item.Output = truncateOutput(buf.String(), 8000)
+		item.Output = truncateOutput(redactSensitive(buf.String()), 8000)
 		if err != nil {
-			item.Error = err.Error()
+			item.Error = redactSensitive(err.Error())
 		}
 	case <-ctx.Done():
 		_ = sess.Close()
-		item.Output = truncateOutput(buf.String(), 8000)
+		item.Output = truncateOutput(redactSensitive(buf.String()), 8000)
 		item.Error = "timeout"
 	}
 	return item
@@ -193,9 +193,9 @@ func runKubectl(ctx context.Context, name string, args []string) EvidenceItem {
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
 	if err := cmd.Run(); err != nil {
-		item.Error = err.Error()
+		item.Error = redactSensitive(err.Error())
 	}
-	item.Output = truncateOutput(buf.String(), 8000)
+	item.Output = truncateOutput(redactSensitive(buf.String()), 8000)
 	return item
 }
 
@@ -210,18 +210,18 @@ func BuildPrompt(symptom string, items []EvidenceItem, resourceContext string) [
 	var b strings.Builder
 	b.WriteString("你是运维诊断助手。根据故障现象和只读采集证据，给出：1) 现象归纳 2) 可能原因(按概率) 3) 证据依据 4) 分步修复建议(仅建议，不执行) 5) 风险提示。\n")
 	if strings.TrimSpace(resourceContext) != "" {
-		b.WriteString("目标资源：" + resourceContext + "\n")
+		b.WriteString("目标资源：" + redactSensitive(resourceContext) + "\n")
 	}
 	b.WriteString("故障现象：\n")
-	b.WriteString(symptom)
+	b.WriteString(redactSensitive(symptom))
 	b.WriteString("\n\n采集证据：\n")
 	for _, it := range items {
-		b.WriteString("### " + it.Name + "\n")
-		b.WriteString("cmd: " + it.Cmd + "\n")
+		b.WriteString("### " + redactSensitive(it.Name) + "\n")
+		b.WriteString("cmd: " + redactSensitive(it.Cmd) + "\n")
 		if it.Error != "" {
-			b.WriteString("error: " + it.Error + "\n")
+			b.WriteString("error: " + redactSensitive(it.Error) + "\n")
 		}
-		b.WriteString(it.Output)
+		b.WriteString(truncateOutput(redactSensitive(it.Output), 8000))
 		b.WriteString("\n\n")
 	}
 	return []ChatMessage{
