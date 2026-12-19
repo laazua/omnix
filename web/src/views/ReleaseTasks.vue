@@ -23,6 +23,8 @@ const editing = ref<any>(null)
 const showLog = ref(false)
 const keepRuns = ref<number>(10)
 const showTaskDrawer = ref(false)
+const showWebhookDrawer = ref(false)
+const webhookTask = ref<any>(null)
 const taskQuery = ref('')
 const page = ref(1)
 const pageSize = ref(10)
@@ -229,6 +231,13 @@ function webhookUrl(t:any){
   if(!t?.webhook_token) return ''
   return `${window.location.origin}/api/release/webhooks/${encodeURIComponent(t.webhook_token)}`
 }
+async function openWebhook(id:number){
+  error.value=''
+  try{
+    webhookTask.value = await api.releaseTask(id)
+    showWebhookDrawer.value = true
+  }catch(e:any){ error.value=e.message }
+}
 async function copyWebhook(t:any){
   const url = webhookUrl(t)
   if(!url) return
@@ -241,6 +250,8 @@ async function regenerateWebhook(t:any){
     const d = await api.regenerateReleaseTaskWebhook(t.id)
     flash.value='Webhook 已重新生成'
     if(detail.value?.id===t.id){ detail.value.webhook_token = d.webhook_token; detail.value.webhook_enabled = d.webhook_enabled }
+    if(webhookTask.value?.id===t.id){ webhookTask.value.webhook_token = d.webhook_token; webhookTask.value.webhook_enabled = d.webhook_enabled }
+    if(editing.value?.id===t.id){ editing.value.webhook_token = d.webhook_token; editing.value.webhook_enabled = d.webhook_enabled }
     await load(true)
   }catch(e:any){ error.value=e.message }
 }
@@ -250,6 +261,8 @@ async function toggleWebhook(t:any){
     const d = t.webhook_enabled ? await api.disableReleaseTaskWebhook(t.id) : await api.enableReleaseTaskWebhook(t.id)
     flash.value = t.webhook_enabled ? 'Webhook 已禁用' : 'Webhook 已启用'
     if(detail.value?.id===t.id){ detail.value.webhook_token = d.webhook_token; detail.value.webhook_enabled = d.webhook_enabled }
+    if(webhookTask.value?.id===t.id){ webhookTask.value.webhook_token = d.webhook_token; webhookTask.value.webhook_enabled = d.webhook_enabled }
+    if(editing.value?.id===t.id){ editing.value.webhook_token = d.webhook_token; editing.value.webhook_enabled = d.webhook_enabled }
     await load(true)
   }catch(e:any){ error.value=e.message }
 }
@@ -337,6 +350,17 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
       <label v-if="form.type==='kubernetes'">Tag<input v-model="form.tag" placeholder="v1.0.0" required></label>
       <label v-if="form.type==='kubernetes'" class="wide">kubectl 执行路径<input v-model="form.kubectl_bin" placeholder="kubectl 或 /usr/local/bin/kubectl"></label>
 
+      <div v-if="editing && auth.can('release.tasks')" class="wide" style="padding:10px;border:1px solid #e5e7eb;border-radius:8px">
+        <div class="muted" style="margin-bottom:6px">代码仓库 Webhook（POST 触发执行）</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input :value="webhookUrl(editing)" readonly style="flex:1;min-width:220px" />
+          <button type="button" class="btn ghost" @click="copyWebhook(editing)">复制</button>
+          <button type="button" class="btn ghost" @click="regenerateWebhook(editing)">重新生成</button>
+          <button type="button" class="btn ghost" @click="toggleWebhook(editing)">{{ editing.webhook_enabled ? '禁用' : '启用' }}</button>
+        </div>
+        <div class="muted" style="margin-top:6px;font-size:12px">状态：{{ editing.webhook_enabled ? '已启用' : '已禁用' }}。重新生成后旧 URL 立即失效。</div>
+      </div>
+
       <div class="form-actions">
         <button type="submit">{{editing ? '保存修改' : '创建任务'}}</button>
         <button type="button" class="btn ghost" @click="resetForm">取消</button>
@@ -366,6 +390,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
           <td>{{t.updated_at}}</td>
           <td>
             <button class="btn ghost" @click="runTask(t)" :disabled="t.status==='running'">执行</button>
+            <button v-if="auth.can('release.tasks')" class="btn ghost" @click="openWebhook(t.id)">Webhook</button>
             <button v-if="auth.can('release.logs')" class="btn ghost" @click="openDetail(t.id)">日志</button>
           </td>
         </tr>
@@ -382,16 +407,6 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
     </h2>
     <p class="muted">状态：{{statusText(detail.status)}}<span v-if="detail.status==='running'">（自动刷新中）</span> · 开始：{{detail.started_at||'—'}} · 结束：{{detail.finished_at||'—'}}</p>
     <p v-if="detail.type==='ansible_host'" class="muted">目标主机：{{ detailHostLabels(detail).join('、') || '—' }}</p>
-    <div v-if="auth.can('release.tasks')" style="margin:10px 0;padding:10px;border:1px solid #e5e7eb;border-radius:8px">
-      <div class="muted" style="margin-bottom:6px">代码仓库 Webhook（POST 触发执行）</div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <input :value="webhookUrl(detail)" readonly style="flex:1;min-width:260px" />
-        <button class="btn ghost" type="button" @click="copyWebhook(detail)">复制</button>
-        <button class="btn ghost" type="button" @click="regenerateWebhook(detail)">重新生成</button>
-        <button class="btn ghost" type="button" @click="toggleWebhook(detail)">{{ detail.webhook_enabled ? '禁用' : '启用' }}</button>
-      </div>
-      <div class="muted" style="margin-top:6px;font-size:12px">状态：{{ detail.webhook_enabled ? '已启用' : '已禁用' }}。重新生成后旧 URL 立即失效。</div>
-    </div>
     <div v-if="(detail.runs||[]).length" style="margin:10px 0">
       <div class="muted" style="margin-bottom:6px">最近运行记录（保留最近 {{keepRuns}} 次）</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -402,6 +417,21 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
     </div>
     <pre v-if="showLog" style="white-space:pre-wrap;background:#111;color:#eee;padding:12px;border-radius:8px;max-height:500px;overflow:auto">{{shownLog}}</pre>
   </section>
+
+  <Drawer :open="showWebhookDrawer" :title="webhookTask ? `Webhook 配置 #${webhookTask.id} - ${webhookTask.name}` : 'Webhook 配置'" @close="showWebhookDrawer=false; webhookTask=null">
+    <div v-if="webhookTask" class="form-grid" style="grid-template-columns:1fr">
+      <div class="muted">将下方 URL 配置到代码仓库 Webhook（POST）。仓库发生代码相关操作后会触发该任务自动执行。</div>
+      <label class="wide">Webhook URL
+        <input :value="webhookUrl(webhookTask)" readonly />
+      </label>
+      <div class="muted" style="font-size:12px">状态：{{ webhookTask.webhook_enabled ? '已启用' : '已禁用' }}。重新生成后旧 URL 立即失效。</div>
+      <div class="form-actions">
+        <button type="button" class="btn" @click="copyWebhook(webhookTask)">复制 URL</button>
+        <button type="button" class="btn ghost" @click="regenerateWebhook(webhookTask)">重新生成</button>
+        <button type="button" class="btn ghost" @click="toggleWebhook(webhookTask)">{{ webhookTask.webhook_enabled ? '禁用' : '启用' }}</button>
+      </div>
+    </div>
+  </Drawer>
 
   <div v-if="showPlaybookEditor" class="host-picker-overlay" @click.self="showPlaybookEditor=false">
     <div class="host-picker-modal playbook-modal" role="dialog" aria-label="编辑 Playbook">
