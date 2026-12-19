@@ -28,12 +28,12 @@ onMounted(async () => {
     <PageHeader title="首页" desc="平台概览" />
     <p v-if="error" class="flash error">{{ error }}</p>
     <div class="home-stats">
-      <div class="stat-card" @click="router.push('/resources')">
+      <div class="stat-card" role="button" tabindex="0" @click="router.push('/resources')" @keydown.enter="router.push('/resources')" @keydown.space.prevent="router.push('/resources')">
         <div class="stat-num">{{ loading ? '-' : stats.resources }}</div>
         <div class="stat-label">资源总数</div>
         <div class="stat-hint">查看资源列表 →</div>
       </div>
-      <div class="stat-card" v-if="auth.can('system.users')" @click="router.push('/users')">
+      <div class="stat-card" v-if="auth.can('system.users')" role="button" tabindex="0" @click="router.push('/users')" @keydown.enter="router.push('/users')" @keydown.space.prevent="router.push('/users')">
         <div class="stat-num">{{ loading ? '-' : stats.users }}</div>
         <div class="stat-label">用户总数</div>
         <div class="stat-hint">查看用户管理 →</div>

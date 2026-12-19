@@ -12,23 +12,64 @@ watch(pages, (n) => { if (props.page > n) emit('update:page', n) })
 
 <template>
   <div v-if="total > 0" class="pager">
-    <span class="muted pager-info">共 {{ total }} 条，第 {{ from }}-{{ to }} 条</span>
+    <span class="pager-info">共 {{ total }} 条<span class="pager-info-range"> · 第 {{ from }}-{{ to }} 条</span></span>
     <div class="pager-actions">
-      <label class="muted pager-size">每页
+      <label class="pager-size" aria-label="每页条数">
         <select :value="pageSize" @change="setSize">
-          <option v-for="s in sizes" :key="s" :value="s">{{ s }}</option>
+          <option v-for="s in sizes" :key="s" :value="s">{{ s }} 条/页</option>
         </select>
       </label>
-      <button class="btn ghost btn-xs" type="button" :disabled="page <= 1" @click="setPage(page - 1)">上一页</button>
-      <span class="muted pager-page">{{ page }} / {{ pages }}</span>
-      <button class="btn ghost btn-xs" type="button" :disabled="page >= pages" @click="setPage(page + 1)">下一页</button>
+      <button class="btn ghost btn-xs pager-btn" type="button" :disabled="page <= 1" @click="setPage(page - 1)">上一页</button>
+      <span class="pager-page">{{ page }} / {{ pages }}</span>
+      <button class="btn ghost btn-xs pager-btn" type="button" :disabled="page >= pages" @click="setPage(page + 1)">下一页</button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.pager { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0 4px; flex-wrap:wrap; }
-.pager-info, .pager-page, .pager-size { font-size:12px; }
+.pager { display:flex; align-items:center; justify-content:space-between; gap:12px 16px; padding:12px 2px 4px; flex-wrap:wrap; color: var(--muted); }
+.pager-info { font-size:13px; line-height: 32px; color: var(--muted); }
+.pager-info-range { color: #94a3b8; }
 .pager-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.pager-size select { margin-left:6px; padding:4px 6px; font-size:12px; }
+.pager-size { display:inline-flex; align-items:center; margin: 0; white-space: nowrap; }
+.pager-size select {
+  margin: 0;
+  width: 112px;
+  min-width: 112px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 24px 0 10px;
+  font-size: 13px;
+  line-height: 30px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background-color: #fff;
+  color: var(--fg);
+  box-sizing: border-box;
+  vertical-align: middle;
+}
+.pager-btn {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+  line-height: 30px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pager-page {
+  min-width: 56px;
+  height: 32px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--fg-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 </style>
