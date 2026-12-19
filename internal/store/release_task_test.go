@@ -8,6 +8,7 @@ import (
 func setupReleaseTaskTestDB(t *testing.T) {
 	t.Helper()
 	DBPath = filepath.Join(t.TempDir(), "test.db")
+	t.Setenv("OMNIX_ENCRYPTION_KEY", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
 	if err := InitDB(); err != nil {
 		t.Fatal(err)
 	}

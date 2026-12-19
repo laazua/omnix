@@ -206,7 +206,7 @@ func csrfToken(seed string) string {
 func csrfGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := csrfToken(csrfSeed(w, r))
-		if strings.HasPrefix(r.URL.Path, "/action-callbacks/") || strings.HasPrefix(r.URL.Path, "/api/internal/ca-sign/") {
+		if strings.HasPrefix(r.URL.Path, "/action-callbacks/") || strings.HasPrefix(r.URL.Path, "/api/internal/ca-sign/") || strings.HasPrefix(r.URL.Path, "/api/release/webhooks/") {
 			ctx := context.WithValue(r.Context(), csrfKey{}, token)
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return

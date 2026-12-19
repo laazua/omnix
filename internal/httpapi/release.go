@@ -93,7 +93,8 @@ func (a *App) apiReleaseCredentialDelete(w http.ResponseWriter, r *http.Request)
 }
 
 func (a *App) apiReleaseTasks(w http.ResponseWriter, r *http.Request) {
-	if apiRequirePermission(w, r, "release.tasks", "release.logs") == nil {
+	u := apiRequirePermission(w, r, "release.tasks", "release.logs")
+	if u == nil {
 		return
 	}
 	items, err := store.ListReleaseTasks()
@@ -103,6 +104,11 @@ func (a *App) apiReleaseTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	if items == nil {
 		items = []domain.ReleaseTask{}
+	}
+	if !userHasAny(u, "release.tasks") {
+		for i := range items {
+			items[i].WebhookToken = ""
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -170,12 +176,17 @@ func (a *App) apiReleaseTaskDetail(w http.ResponseWriter, r *http.Request) {
 		}
 		logText = t.LogText
 	}
+	webhookToken := ""
+	if userHasAny(u, "release.tasks") {
+		webhookToken = t.WebhookToken
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": t.ID, "name": t.Name, "type": t.Type, "status": t.Status,
 		"credential_id": t.CredentialID, "resource_id": t.ResourceID, "resource_ids": t.ResourceIDs, "config": t.Config,
 		"log_text": logText, "created_by": t.CreatedBy, "started_at": t.StartedAt,
 		"finished_at": t.FinishedAt, "created_at": t.CreatedAt, "updated_at": t.UpdatedAt,
-		"runs": runs,
+		"runs":            runs,
+		"webhook_enabled": t.WebhookEnabled, "webhook_token": webhookToken,
 	})
 }
 
@@ -266,7 +277,7 @@ func (a *App) apiReleaseTaskRun(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "任务无效")
 		return
 	}
-	go releaseexec.Run(id)
+	go releaseexec.Run(id, u.Username)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "任务已开始执行"})
 }
 
@@ -324,4 +335,78 @@ func (a *App) apiReleasePlaybookSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name})
+}
+
+func (a *App) apiReleaseWebhookTrigger(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimSpace(r.PathValue("token"))
+	if token == "" {
+		writeAPIError(w, http.StatusNotFound, "webhook 不存在")
+		return
+	}
+	task, err := store.GetReleaseTaskByWebhookToken(token)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if task == nil {
+		writeAPIError(w, http.StatusNotFound, "webhook 不存在")
+		return
+	}
+	ok, err := store.MarkReleaseTaskRunning(task.ID)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if !ok {
+		writeAPIError(w, http.StatusConflict, "任务当前不可执行")
+		return
+	}
+	go releaseexec.RunMarked(task.ID, "webhook")
+	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "task_id": task.ID, "message": "任务已触发"})
+}
+
+func (a *App) apiReleaseTaskWebhookRegenerate(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "release.tasks") == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	t, err := store.RegenerateReleaseTaskWebhook(id)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if t == nil {
+		writeAPIError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "webhook_enabled": t.WebhookEnabled, "webhook_token": t.WebhookToken})
+}
+
+func (a *App) apiReleaseTaskWebhookEnable(w http.ResponseWriter, r *http.Request) {
+	a.setReleaseTaskWebhookEnabled(w, r, true)
+}
+func (a *App) apiReleaseTaskWebhookDisable(w http.ResponseWriter, r *http.Request) {
+	a.setReleaseTaskWebhookEnabled(w, r, false)
+}
+func (a *App) setReleaseTaskWebhookEnabled(w http.ResponseWriter, r *http.Request, enabled bool) {
+	if apiRequirePermission(w, r, "release.tasks") == nil {
+		return
+	}
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	t, err := store.SetReleaseTaskWebhookEnabled(id, enabled)
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	if t == nil {
+		writeAPIError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "webhook_enabled": t.WebhookEnabled, "webhook_token": t.WebhookToken})
 }

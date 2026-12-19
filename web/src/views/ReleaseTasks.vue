@@ -225,6 +225,34 @@ async function runTask(t:any){
     await openDetail(t.id, true)
   }catch(e:any){ error.value=e.message }
 }
+function webhookUrl(t:any){
+  if(!t?.webhook_token) return ''
+  return `${window.location.origin}/api/release/webhooks/${encodeURIComponent(t.webhook_token)}`
+}
+async function copyWebhook(t:any){
+  const url = webhookUrl(t)
+  if(!url) return
+  try { await navigator.clipboard.writeText(url); flash.value='Webhook URL 已复制' } catch { error.value='复制失败，请手动复制' }
+}
+async function regenerateWebhook(t:any){
+  error.value=''; flash.value=''
+  if(!confirm('重新生成后旧 Webhook URL 将立即失效，确认继续？')) return
+  try{
+    const d = await api.regenerateReleaseTaskWebhook(t.id)
+    flash.value='Webhook 已重新生成'
+    if(detail.value?.id===t.id){ detail.value.webhook_token = d.webhook_token; detail.value.webhook_enabled = d.webhook_enabled }
+    await load(true)
+  }catch(e:any){ error.value=e.message }
+}
+async function toggleWebhook(t:any){
+  error.value=''; flash.value=''
+  try{
+    const d = t.webhook_enabled ? await api.disableReleaseTaskWebhook(t.id) : await api.enableReleaseTaskWebhook(t.id)
+    flash.value = t.webhook_enabled ? 'Webhook 已禁用' : 'Webhook 已启用'
+    if(detail.value?.id===t.id){ detail.value.webhook_token = d.webhook_token; detail.value.webhook_enabled = d.webhook_enabled }
+    await load(true)
+  }catch(e:any){ error.value=e.message }
+}
 async function poll(){
   if(!hasRunning.value) return
   await load(true)
@@ -354,6 +382,16 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
     </h2>
     <p class="muted">状态：{{statusText(detail.status)}}<span v-if="detail.status==='running'">（自动刷新中）</span> · 开始：{{detail.started_at||'—'}} · 结束：{{detail.finished_at||'—'}}</p>
     <p v-if="detail.type==='ansible_host'" class="muted">目标主机：{{ detailHostLabels(detail).join('、') || '—' }}</p>
+    <div v-if="auth.can('release.tasks')" style="margin:10px 0;padding:10px;border:1px solid #e5e7eb;border-radius:8px">
+      <div class="muted" style="margin-bottom:6px">代码仓库 Webhook（POST 触发执行）</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input :value="webhookUrl(detail)" readonly style="flex:1;min-width:260px" />
+        <button class="btn ghost" type="button" @click="copyWebhook(detail)">复制</button>
+        <button class="btn ghost" type="button" @click="regenerateWebhook(detail)">重新生成</button>
+        <button class="btn ghost" type="button" @click="toggleWebhook(detail)">{{ detail.webhook_enabled ? '禁用' : '启用' }}</button>
+      </div>
+      <div class="muted" style="margin-top:6px;font-size:12px">状态：{{ detail.webhook_enabled ? '已启用' : '已禁用' }}。重新生成后旧 URL 立即失效。</div>
+    </div>
     <div v-if="(detail.runs||[]).length" style="margin:10px 0">
       <div class="muted" style="margin-bottom:6px">最近运行记录（保留最近 {{keepRuns}} 次）</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
