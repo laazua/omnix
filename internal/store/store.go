@@ -259,10 +259,13 @@ func openDB() (*sql.DB, error) {
 }
 
 func Open() (*sql.DB, error) {
-	if globalDB == nil {
+	dbMu.Lock()
+	d := globalDB
+	dbMu.Unlock()
+	if d == nil {
 		return nil, errors.New("database not initialized")
 	}
-	return globalDB, nil
+	return d, nil
 }
 
 func CloseDB() error {

@@ -16,10 +16,12 @@
 .login-form label input { display: block; width: 100%; margin-top: 6px; }
 .login-form button { width: 100%; margin-top: 10px; padding: 11px 16px; }
 .login-form button:disabled { opacity: .7; cursor: not-allowed; }
+.hamster-tip { margin: 10px 0 0; font-size: 13px; color: var(--muted); text-align: center; min-height: 20px; }
 @media (max-width: 860px) {
   .main-login { min-height: auto; padding: 24px 16px; }
   .login-page { grid-template-columns: 1fr; gap: 24px; }
   .login-panel { max-width: none; justify-self: stretch; }
+  .login-brand h1 { font-size: 30px; }
 }
 
 /* gopher */

@@ -183,30 +183,33 @@ watch(() => route.fullPath, () => { page.value = 1; load() })
 
   <LoadingBlock v-if="loading" text="加载资源列表..." />
   <EmptyState v-else-if="!items.length" title="没有符合条件的资源" desc="可调整筛选条件，或新增/导入资源。" />
-  <table v-else>
-    <thead><tr><th>名称</th><th>类型</th><th>状态</th><th>IP</th><th>负责人</th><th>部门</th><th>到期</th><th>成本</th><th>标签</th></tr></thead>
-    <tbody>
-      <tr v-for="r in pagedItems" :key="r.id" :class="['row-'+(expiryState(r)||'normal')]">
-        <td>
-          <a :href="`/resources/${r.id}`" @click.prevent="router.push(`/resources/${r.id}`)">{{r.name}}</a>
-          <div v-if="r.released_at" class="muted small">已退出持有</div>
-        </td>
-        <td>{{r.type}}</td>
-        <td><span :class="['badge','status-'+r.status]">{{r.status}}</span></td>
-        <td>{{r.ip||'—'}}</td>
-        <td>{{r.owner}}</td>
-        <td>{{r.department}}</td>
-        <td>
-          <span v-if="r.expires_on" :class="['badge', expiryState(r)==='expired'?'expiry-expired':expiryState(r)==='soon'?'expiry-soon':'expiry-ok']">
-            {{r.expires_on}}{{expiryState(r)==='expired'?' 已过期':expiryState(r)==='soon'?' 即将到期':''}}
-          </span>
-          <span v-else>—</span>
-        </td>
-        <td>{{costText(r)}}</td>
-        <td><span v-for="t in (JSON.parse(r.tags||'[]')||[])" :key="t" class="tag">{{t}}</span></td>
-      </tr>
-    </tbody>
-  </table>
+  <div v-else class="table-wrap">
+    <table>
+      <thead><tr><th>名称</th><th>类型</th><th>状态</th><th>IP</th><th>负责人</th><th>部门</th><th>到期</th><th>成本</th><th>标签</th></tr></thead>
+      <tbody>
+        <tr v-for="r in pagedItems" :key="r.id" :class="['row-'+(expiryState(r)||'normal')]">
+          <td>
+            <a :href="`/resources/${r.id}`" @click.prevent="router.push(`/resources/${r.id}`)">{{r.name}}</a>
+            <div v-if="r.released_at" class="muted small">已退出持有</div>
+          </td>
+          <td>{{r.type}}</td>
+          <td><span :class="['badge','status-'+r.status]">{{r.status}}</span></td>
+          <td>{{r.ip||'—'}}</td>
+          <td>{{r.owner}}</td>
+          <td>{{r.department}}</td>
+          <td>
+            <span v-if="r.expires_on" :class="['badge', expiryState(r)==='expired'?'expiry-expired':expiryState(r)==='soon'?'expiry-soon':'expiry-ok']">
+              {{r.expires_on}}{{expiryState(r)==='expired'?' 已过期':expiryState(r)==='soon'?' 即将到期':''}}
+            </span>
+            <span v-else>—</span>
+          </td>
+          <td>{{costText(r)}}</td>
+          <td><span v-for="t in (JSON.parse(r.tags||'[]')||[])" :key="t" class="tag">{{t}}</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <Pager v-if="items.length > 0" :total="items.length" v-model:page="page" v-model:pageSize="pageSize" />
 
   <dialog ref="importDialog" class="import-dialog">
     <h2>导入 CSV</h2>

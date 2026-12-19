@@ -21,9 +21,10 @@ onMounted(() => {
       }),
       EditorView.lineWrapping,
       EditorView.theme({
-        '&': { fontSize: '13px', border: '1px solid #e5e7eb', borderRadius: '8px', background: '#fff' },
+        '&': { fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '8px', background: '#fff' },
+        '&.cm-focused': { outline: '2px solid #14b8a6', outlineOffset: '1px' },
         '.cm-scroller': { minHeight: '220px', maxHeight: '420px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
-        '.cm-gutters': { background: '#f8fafc', borderRight: '1px solid #eef0f3' },
+        '.cm-gutters': { background: '#f8fafc', borderRight: '1px solid #edf2f7', color: '#64748b' },
         '.cm-content': { padding: '8px 0' },
       }),
     ],

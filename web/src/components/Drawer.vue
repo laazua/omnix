@@ -31,21 +31,22 @@ const emit = defineEmits<{ (e: 'close'): void }>()
 .drawer-panel {
   width: min(560px, calc(100vw - 24px));
   height: 100%;
-  background: #fff;
-  border-left: 1px solid #e5e7eb;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
   box-shadow: -20px 0 50px rgba(15, 23, 42, 0.18);
   display: flex;
   flex-direction: column;
 }
 .drawer-head {
   padding: 16px 20px;
-  border-bottom: 1px solid #eef0f3;
+  border-bottom: 1px solid var(--line-light);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  background: var(--surface);
 }
-.drawer-title { margin: 0; font-size: 18px; }
+.drawer-title { margin: 0; font-size: 18px; color: var(--fg-strong); }
 .drawer-body {
   padding: 20px;
   overflow: auto;
@@ -57,5 +58,9 @@ const emit = defineEmits<{ (e: 'close'): void }>()
 }
 .drawer-body :deep(.wide) {
   grid-column: auto;
+}
+@media (max-width: 640px) {
+  .drawer-head { padding: 14px 16px; }
+  .drawer-body { padding: 16px; }
 }
 </style>
