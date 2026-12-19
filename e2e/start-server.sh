@@ -12,7 +12,7 @@ cp -r "$ROOT/web/dist" "$SANDBOX/web/dist"
 cp "$ROOT/e2e/actions.json" "$SANDBOX/actions.json"
 
 (cd "$ROOT" && go build -o "$SANDBOX/omnix" ./cmd/omnix)
-(cd "$SANDBOX" && OMNIX_DB="$SANDBOX/omnix.db" OMNIX_ADMIN_PASSWORD="adminpw123" ./omnix init-admin admin >/dev/null)
+(cd "$SANDBOX" && OMNIX_DB="$SANDBOX/omnix.db" OMNIX_ADMIN_PASSWORD="Str0ng!Pass1" ./omnix init-admin admin >/dev/null)
 
 export OMNIX_DB="$SANDBOX/omnix.db"
 export OMNIX_ADDR="127.0.0.1:$PORT"

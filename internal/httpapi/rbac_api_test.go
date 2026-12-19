@@ -49,13 +49,13 @@ func TestPermissionGuardBlocksUnauthorized(t *testing.T) {
 	_ = json.Unmarshal([]byte(body), &created)
 
 	resp, body = env.postJSON("/api/users", map[string]any{
-		"username": "limited", "password": "limitedpw", "role_ids": []int64{created.ID},
+		"username": "limited", "password": "Str0ng!Pass1", "role_ids": []int64{created.ID},
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create user status=%d body=%s", resp.StatusCode, body)
 	}
 
-	env.mustLogin("limited", "limitedpw")
+	env.mustLogin("limited", "Str0ng!Pass1")
 	if resp, _ := env.get("/api/resources"); resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("resources status=%d, want 403", resp.StatusCode)
 	}
@@ -218,7 +218,7 @@ func TestUserMultiRoleUpdateDeleteAndLockout(t *testing.T) {
 	}
 
 	resp, body = env.postJSON("/api/users", map[string]any{
-		"username": "alice", "password": "alicepw", "role_ids": []int64{idByCode["ops"], idByCode["requester"]},
+		"username": "alice", "password": "Str0ng!Pass1", "role_ids": []int64{idByCode["ops"], idByCode["requester"]},
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create user status=%d body=%s", resp.StatusCode, body)

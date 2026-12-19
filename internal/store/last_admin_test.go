@@ -16,7 +16,7 @@ func TestLastAdminProtectionOnDelete(t *testing.T) {
 		t.Fatalf("admin role: %v", err)
 	}
 	// create single admin user
-	if err := CreateUserWithRoles("admin1", "pw123456", []int64{adminRoleID}); err != nil {
+	if err := CreateUserWithRoles("admin1", "Str0ng!Pass1", []int64{adminRoleID}); err != nil {
 		t.Fatal(err)
 	}
 	u, err := GetUser("admin1")
@@ -31,7 +31,7 @@ func TestLastAdminProtectionOnDelete(t *testing.T) {
 	}
 
 	// add second admin, then deleting first should work
-	if err := CreateUserWithRoles("admin2", "pw123456", []int64{adminRoleID}); err != nil {
+	if err := CreateUserWithRoles("admin2", "Str0ng!Pass1", []int64{adminRoleID}); err != nil {
 		t.Fatal(err)
 	}
 	if err := DeleteUser(u.ID); err != nil {

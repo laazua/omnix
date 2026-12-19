@@ -399,11 +399,11 @@ func TestExportRequiresAuth(t *testing.T) {
 		roleObj = roleRes
 	}
 	rid := int64(roleObj["id"].(float64))
-	resp, body = env.postJSON("/api/users", map[string]any{"username": "nolist", "password": "pw12345", "role_ids": []any{rid}})
+	resp, body = env.postJSON("/api/users", map[string]any{"username": "nolist", "password": "Str0ng!Pass1", "role_ids": []any{rid}})
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
 		t.Fatalf("create user status=%d body=%s", resp.StatusCode, body)
 	}
-	env.mustLogin("nolist", "pw12345")
+	env.mustLogin("nolist", "Str0ng!Pass1")
 	resp, body = env.get("/api/export")
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("no-perm status=%d body=%s", resp.StatusCode, body)
@@ -488,7 +488,7 @@ func TestOpsCannotManageUsers(t *testing.T) {
 func TestAdminCanCreateUser(t *testing.T) {
 	env := newTestEnv(t)
 	env.mustLogin("admin", "adminpw")
-	resp, _ := env.postJSON("/api/users", map[string]any{"username": "alice", "password": "secret1", "role": "ops"})
+	resp, _ := env.postJSON("/api/users", map[string]any{"username": "alice", "password": "Str0ng!Pass1", "role": "ops"})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create user status = %d", resp.StatusCode)
 	}

@@ -13,7 +13,7 @@ func TestSessionInvalidationAfterPasswordChange(t *testing.T) {
 	resetLoginLimiter()
 	env := newTestEnv(t)
 	env.mustLogin("admin", "adminpw")
-	resp, body := env.postJSON("/api/users", map[string]any{"username": "u2", "password": "pw12345", "role_ids": []int64{}})
+	resp, body := env.postJSON("/api/users", map[string]any{"username": "u2", "password": "Str0ng!Pass1", "role_ids": []int64{}})
 	if resp.StatusCode != 201 && resp.StatusCode != 200 {
 		t.Fatalf("create user status=%d body=%s", resp.StatusCode, body)
 	}
@@ -30,7 +30,7 @@ func TestSessionInvalidationAfterPasswordChange(t *testing.T) {
 	r1.Body.Close()
 	csrf, _ := me["csrf"].(string)
 	// login
-	b, _ := json.Marshal(map[string]any{"username": "u2", "password": "pw12345"})
+	b, _ := json.Marshal(map[string]any{"username": "u2", "password": "Str0ng!Pass1"})
 	req, _ := http.NewRequest(http.MethodPost, env.url("/api/login"), bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-CSRF-Token", csrf)
@@ -50,7 +50,7 @@ func TestSessionInvalidationAfterPasswordChange(t *testing.T) {
 	r3.Body.Close()
 
 	uid := findUserIDByName(t, env, "u2")
-	resp, body = env.putJSON("/api/users/"+itoa64Local(uid), map[string]any{"password": "newpw12345", "role_ids": []int64{}})
+	resp, body = env.putJSON("/api/users/"+itoa64Local(uid), map[string]any{"password": "N3w!Strong1", "role_ids": []int64{}})
 	if resp.StatusCode != 200 {
 		t.Fatalf("update status=%d body=%s", resp.StatusCode, body)
 	}

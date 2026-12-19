@@ -552,6 +552,9 @@ func CreateUserWithRoles(username, password string, roleIDs []int64) error {
 	if username == "" || password == "" {
 		return fmt.Errorf("用户名和密码不能为空")
 	}
+	if err := validatePasswordStrength(username, password); err != nil {
+		return err
+	}
 	hash, err := HashPassword(password)
 	if err != nil {
 		return err
@@ -697,6 +700,17 @@ func UpdateUser(id int64, password string, roleIDs []int64) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
+	}
+	var username string
+	if err := tx.QueryRow(`SELECT username FROM "user" WHERE id=$1`, id).Scan(&username); err != nil {
+		tx.Rollback()
+		return err
+	}
+	if password != "" {
+		if err := validatePasswordStrength(username, password); err != nil {
+			tx.Rollback()
+			return err
+		}
 	}
 	hadAdmin, err := txHasPermissionUser(tx, id, "system.permissions")
 	if err != nil {

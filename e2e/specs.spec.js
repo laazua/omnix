@@ -55,7 +55,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   });
 
   test('顶栏全屏按钮可切换', async ({ page }) => {
-    await login(page, 'admin', 'adminpw123');
+    await login(page, 'admin', 'Str0ng!Pass1');
     const btn = page.getByRole('button', { name: '全屏', exact: true });
     await expect(btn).toBeVisible();
     await btn.click();
@@ -70,16 +70,16 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   });
 
   test('管理员创建运维与申请人账号', async ({ page }) => {
-    await login(page, 'admin', 'adminpw123');
+    await login(page, 'admin', 'Str0ng!Pass1');
     await expect(page.getByRole('heading', { name: '首页' })).toBeVisible();
-    await createUser(page, 'ops1', 'opspw123', 'ops');
-    await createUser(page, 'req1', 'reqpw123', 'requester');
-    await createUser(page, 'req2', 'reqpw123', 'requester');
+    await createUser(page, 'ops1', 'Test!Pass99', 'ops');
+    await createUser(page, 'req1', 'Test!Pass99', 'requester');
+    await createUser(page, 'req2', 'Test!Pass99', 'requester');
     await expect(page.getByRole('cell', { name: '运维', exact: true })).toHaveCount(1);
   });
 
   test('角色权限配置生效：仅首页角色隐藏菜单并拦截直访', async ({ page }) => {
-    await login(page, 'admin', 'adminpw123');
+    await login(page, 'admin', 'Str0ng!Pass1');
     await page.goto('/roles');
     await page.getByRole('button', { name: '新增角色' }).click();
     await page.getByLabel('角色名称').fill('仅首页');
@@ -90,8 +90,8 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await page.getByRole('button', { name: '创建' }).click();
     await expect(page.getByRole('cell', { name: 'homeonly' })).toBeVisible();
 
-    await createUser(page, 'limited', 'limitedpw', 'homeonly');
-    await login(page, 'limited', 'limitedpw', /\/home$/);
+    await createUser(page, 'limited', 'Test!Pass99', 'homeonly');
+    await login(page, 'limited', 'Test!Pass99', /\/home$/);
     await expect(page).toHaveURL(/\/home$/);
     await expect(page.getByText('资源管理')).toHaveCount(0);
     await expect(page.getByText('系统管理')).toHaveCount(0);
@@ -100,7 +100,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   });
 
   test('新增资源、重复名称提示与缺失字段校验', async ({ page }) => {
-    await login(page, 'admin', 'adminpw123');
+    await login(page, 'admin', 'Str0ng!Pass1');
     const id = await createResource(page, { name: 'idle-01', spec: '4C8G', tags: 'web;prod' });
     await expect(page.getByRole('heading', { name: 'idle-01' })).toBeVisible();
     await expect(page.locator('.flash')).toContainText('已创建');
@@ -134,7 +134,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   });
 
   test('关键词搜索、组合筛选与无结果空状态', async ({ page }) => {
-    await login(page, 'admin', 'adminpw123');
+    await login(page, 'admin', 'Str0ng!Pass1');
     await createResource(page, {
       name: 'cloud-01', type: '云主机', status: '在用', owner: '李四',
       department: '基础设施', ip: '10.0.0.11',
@@ -165,7 +165,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   });
 
   test('CSV 模板下载、合法导入与错误文件原子拒绝', async ({ page }) => {
-    await login(page, 'admin', 'adminpw123');
+    await login(page, 'admin', 'Str0ng!Pass1');
 
     const header = 'name,type,provider,external_id,spec,ip,private_ip,region,status,owner,department,business_system,cost_center,tags,notes\n';
     await page.goto('/resources');
@@ -207,7 +207,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   });
 
   test('编辑资源记录变更日志，删除资源后从列表移除', async ({ page }) => {
-    await login(page, 'admin', 'adminpw123');
+    await login(page, 'admin', 'Str0ng!Pass1');
     const id = await createResource(page, { name: 'edit-01' });
 
     await page.goto(`/resources/${id}/edit`);
@@ -230,17 +230,17 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   });
 
   test('申请-审批-处理-分配全流程', async ({ page }) => {
-    await login(page, 'req1', 'reqpw123');
+    await login(page, 'req1', 'Test!Pass99');
     const ticketID = await submitTicket(page, { purpose: 'E2E 申请', resourceType: '云主机' });
     await expect(page.locator('.badge.status-待审批')).toBeVisible();
     await expect(page.getByText('E2E 申请', { exact: true })).toBeVisible();
 
-    await login(page, 'admin', 'adminpw123');
+    await login(page, 'admin', 'Str0ng!Pass1');
     await page.goto(`/tickets/${ticketID}`);
     await page.getByRole('button', { name: '通过审批' }).click();
     await expect(page.locator('.badge.status-待处理')).toBeVisible();
 
-    await login(page, 'ops1', 'opspw123');
+    await login(page, 'ops1', 'Test!Pass99');
     await page.goto(`/tickets/${ticketID}`);
     await page.getByRole('button', { name: '开始处理' }).click();
     await expect(page.locator('.badge.status-处理中')).toBeVisible();
@@ -259,7 +259,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   });
 
   test('资源回收工单完成，资源回到空闲', async ({ page }) => {
-    await login(page, 'req1', 'reqpw123');
+    await login(page, 'req1', 'Test!Pass99');
     await page.goto('/resources?q=idle-01');
     await page.getByRole('link', { name: 'idle-01' }).click();
     await page.getByRole('button', { name: '申请回收' }).click();
@@ -267,7 +267,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     const releaseID = Number(page.url().match(/\/tickets\/(\d+)/)[1]);
     await expect(page.locator('.badge.status-待处理')).toBeVisible();
 
-    await login(page, 'ops1', 'opspw123');
+    await login(page, 'ops1', 'Test!Pass99');
     await page.goto(`/tickets/${releaseID}`);
     await page.getByRole('button', { name: '开始处理' }).click();
     await page.getByRole('button', { name: '完成回收' }).click();
@@ -280,7 +280,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   });
 
   test('申请人权限：只读资源、工单隔离、取消自己的工单', async ({ page }) => {
-    await login(page, 'req1', 'reqpw123');
+    await login(page, 'req1', 'Test!Pass99');
     await page.goto('/resources');
     await expect(page.getByRole('link', { name: '新增资源' })).toHaveCount(0);
     await expect(page.locator('.more-menu')).toHaveCount(0);
@@ -291,7 +291,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     // req2 提交工单（独立浏览器上下文，避免共享 Cookie）
     const ctx2 = await page.context().browser().newContext();
     const req2Page = await ctx2.newPage();
-    await login(req2Page, 'req2', 'reqpw123');
+    await login(req2Page, 'req2', 'Test!Pass99');
     const otherTicket = await submitTicket(req2Page, { purpose: 'REQ2 私有工单', resourceType: '数据库' });
     await ctx2.close();
 
@@ -310,13 +310,13 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   });
 
   test('运维不能访问用户管理', async ({ page }) => {
-    await login(page, 'ops1', 'opspw123');
+    await login(page, 'ops1', 'Test!Pass99');
     const resp = await page.request.get('/api/users');
     expect(resp.status()).toBe(403);
   });
 
   test('资源操作深链跳转与审计', async ({ page }) => {
-    await login(page, 'admin', 'adminpw123');
+    await login(page, 'admin', 'Str0ng!Pass1');
 
     await page.goto('/resources?q=cloud-01');
     await page.getByRole('link', { name: 'cloud-01' }).click();
@@ -364,7 +364,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
   });
 
   test('编辑发布任务时回显已选 Playbook 并支持切换', async ({ page }) => {
-    await login(page, 'admin', 'adminpw123');
+    await login(page, 'admin', 'Str0ng!Pass1');
     const resourceID = await createResource(page, {
       name: 'release-host-e2e', type: '云主机', status: '空闲', owner: '张三',
       department: '基础设施', ip: '10.0.0.31',

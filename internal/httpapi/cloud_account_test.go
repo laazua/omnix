@@ -116,8 +116,8 @@ func TestCloudAccountAPIPermission(t *testing.T) {
 	if resp.StatusCode != 201 {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
-	_, _ = env.postJSON("/api/users", map[string]any{"username": "ops2", "password": "pw123456", "role": "ops"})
-	env.mustLogin("ops2", "pw123456")
+	_, _ = env.postJSON("/api/users", map[string]any{"username": "ops2", "password": "Str0ng!Pass1", "role": "ops"})
+	env.mustLogin("ops2", "Str0ng!Pass1")
 	resp2, _ := env.get("/api/cloud-accounts")
 	if resp2.StatusCode != 403 {
 		t.Fatalf("status=%d", resp2.StatusCode)

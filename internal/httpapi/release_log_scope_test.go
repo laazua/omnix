@@ -53,10 +53,10 @@ func TestReleaseLogScopeSeparation(t *testing.T) {
 		}
 	}
 
-	makeUser("logs_only_t", "release.logs", "pw12345")
-	makeUser("tasks_only_t", "release.tasks", "pw12345")
+	makeUser("logs_only_t", "release.logs", "Str0ng!Pass1")
+	makeUser("tasks_only_t", "release.tasks", "Str0ng!Pass1")
 
-	env.mustLogin("logs_only_t-u", "pw12345")
+	env.mustLogin("logs_only_t-u", "Str0ng!Pass1")
 	resp, body := env.get("/api/release/tasks")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "log-task") {
 		t.Fatalf("logs-only list status=%d body=%s", resp.StatusCode, body)
@@ -72,7 +72,7 @@ func TestReleaseLogScopeSeparation(t *testing.T) {
 		t.Fatalf("logs-only create task status=%d", resp.StatusCode)
 	}
 
-	env.mustLogin("tasks_only_t-u", "pw12345")
+	env.mustLogin("tasks_only_t-u", "Str0ng!Pass1")
 	resp, body = env.get("/api/release/tasks")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "log-task") {
 		t.Fatalf("tasks-only list status=%d body=%s", resp.StatusCode, body)

@@ -39,13 +39,13 @@ func TestReleaseTaskRequiresReleaseAuthForCredential(t *testing.T) {
 	roleID := int64(roleObj["id"].(float64))
 
 	resp, body = env.postJSON("/api/users", map[string]any{
-		"username": "tasker", "password": "pw12345", "role_ids": []int64{roleID},
+		"username": "tasker", "password": "Str0ng!Pass1", "role_ids": []int64{roleID},
 	})
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
 		t.Fatalf("create user status=%d body=%s", resp.StatusCode, body)
 	}
 
-	env.mustLogin("tasker", "pw12345")
+	env.mustLogin("tasker", "Str0ng!Pass1")
 	resp, body = env.postJSON("/api/release/tasks", map[string]any{
 		"name": "t1", "type": "ansible", "credential_id": credID, "resource_id": 0, "config": map[string]any{},
 	})
