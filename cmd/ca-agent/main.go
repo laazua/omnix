@@ -12,12 +12,31 @@ import (
 	"omnix/internal/caagent"
 )
 
+func usage() {
+	fmt.Fprintln(os.Stderr, `Usage: ca-agent <command> [options]
+
+Commands:
+  serve               Poll Omnix for SSH CA sign requests (default)
+  init                Generate SSH CA signer key pair
+  init-root           Generate root CA certificate
+  issue-intermediate  Issue intermediate CA certificate
+  issue-client        Issue client certificate
+  issue-server        Issue server certificate
+  verify              Verify certificate chain
+  help                Show this help
+
+Use "ca-agent <command> -h" for command options.`)
+}
+
 func main() {
 	if len(os.Args) < 2 {
 		serve(os.Args[1:])
 		return
 	}
 	switch os.Args[1] {
+	case "help", "-h", "--help":
+		usage()
+		os.Exit(0)
 	case "init":
 		fs := flag.NewFlagSet("init", flag.ExitOnError)
 		key := fs.String("key", "ca_signer", "output private key path (public key gets .pub)")
