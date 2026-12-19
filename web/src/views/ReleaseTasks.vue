@@ -28,7 +28,7 @@ const webhookTask = ref<any>(null)
 const taskQuery = ref('')
 const page = ref(1)
 const pageSize = ref(10)
-const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_ids:[] as number[], playbook:'', playbook_content:'', playbook_mode:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl', release_name:'', chart:'', chart_version:'', values_yaml:'', helm_bin:'helm' })
+const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_ids:[] as number[], playbook:'', playbook_content:'', playbook_mode:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl', release_name:'', chart:'', chart_version:'', values_yaml:'', helm_bin:'helm', repo_url:'', ref:'main', role_name:'', repo_credential_id:0 })
 const playbooks = ref<any[]>([])
 const showPlaybookEditor = ref(false)
 const pbName = ref('')
@@ -55,7 +55,7 @@ const hasRunning = computed(() => tasks.value.some((t:any)=>t.status==='running'
 const filteredTasks = computed(() => {
   const q = taskQuery.value.trim().toLowerCase()
   if (!q) return tasks.value
-  return tasks.value.filter((t:any) => [t.name, t.type, t.status, t.created_by, t.id].filter(v=>v!==undefined&&v!==null).join(' ').toLowerCase().includes(q))
+  return tasks.value.filter((t:any) => [t.name, t.type, typeText(t.type), t.status, t.created_by, t.id].filter(v=>v!==undefined&&v!==null).join(' ').toLowerCase().includes(q))
 })
 const pagedTasks = computed(() => filteredTasks.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 watch(taskQuery, () => { page.value = 1 })
@@ -162,13 +162,16 @@ function buildConfig(){
   if(form.value.type==='helm') {
     return { release_name: form.value.release_name || '', chart: form.value.chart || '', namespace: form.value.namespace || 'default', chart_version: form.value.chart_version || '', values_yaml: form.value.values_yaml || '', helm_bin: form.value.helm_bin || 'helm' }
   }
+  if(form.value.type==='ansible_role') {
+    return { repo_url: form.value.repo_url || '', ref: form.value.ref || '', role_name: form.value.role_name || '', repo_credential_id: Number(form.value.repo_credential_id||0), extra_vars: form.value.extra_vars || '{}', ansible_bin: form.value.ansible_bin || 'ansible-playbook', pythonpath: form.value.pythonpath || '' }
+  }
   return { namespace: form.value.namespace, deployment: form.value.deployment, container: form.value.container, image: form.value.image, tag: form.value.tag, kubectl_bin: form.value.kubectl_bin || 'kubectl' }
 }
 function resetForm(){
   editing.value=null
   yamlMsg.value=''; yamlErr.value=false; pbMsg.value=''; pbErr.value=false; pbQuery.value=''
   showTaskDrawer.value=false
-  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_ids:[], playbook:'', playbook_content:'', playbook_mode:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl', release_name:'', chart:'', chart_version:'', values_yaml:'', helm_bin:'helm' }
+  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_ids:[], playbook:'', playbook_content:'', playbook_mode:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl', release_name:'', chart:'', chart_version:'', values_yaml:'', helm_bin:'helm', repo_url:'', ref:'main', role_name:'', repo_credential_id:0 }
 }
 function startCreate(){ resetForm(); error.value=''; showTaskDrawer.value=true }
 async function saveTask(){
@@ -201,7 +204,8 @@ async function startEdit(id:number){
       playbook_mode: mode, playbook: cfg.playbook || '', playbook_content: cfg.playbook_content || '',
       ansible_bin: cfg.ansible_bin || 'ansible-playbook', pythonpath: cfg.pythonpath || '', extra_vars: cfg.extra_vars || '{}',
       namespace: cfg.namespace || 'default', deployment: cfg.deployment || '', container: cfg.container || '', image: cfg.image || '', tag: cfg.tag || '', kubectl_bin: cfg.kubectl_bin || 'kubectl',
-      release_name: cfg.release_name || '', chart: cfg.chart || '', chart_version: cfg.chart_version || '', values_yaml: cfg.values_yaml || '', helm_bin: cfg.helm_bin || 'helm'
+      release_name: cfg.release_name || '', chart: cfg.chart || '', chart_version: cfg.chart_version || '', values_yaml: cfg.values_yaml || '', helm_bin: cfg.helm_bin || 'helm',
+      repo_url: cfg.repo_url || '', ref: cfg.ref || 'main', role_name: cfg.role_name || '', repo_credential_id: Number(cfg.repo_credential_id||0)
     }
     await loadPlaybooks()
     pbQuery.value = form.value.playbook || ''
@@ -213,6 +217,7 @@ async function openDetail(id:number, silent=false){
   if (!auth.can('release.logs')) return
   try{
     const d = await api.releaseTask(id)
+    if (d && typeof d.config === 'string') { try { d.config = JSON.parse(d.config) } catch { d.config = {} } }
     detail.value = d
     const runs = d.runs || []
     if(!selectedRunId.value || !runs.find((r:any)=>r.id===selectedRunId.value)){
@@ -282,6 +287,13 @@ function statusText(s:string){
   if(s==='pending') return '待执行'
   return s || '—'
 }
+function typeText(t:string){
+  if(t==='ansible_host') return 'ansible-playbook'
+  if(t==='ansible_role') return 'ansible-role-template'
+  if(t==='kubernetes') return 'kubernetes-native'
+  if(t==='helm') return 'kubernetes-helmpkg'
+  return t || '—'
+}
 function hostLabel(id:number){
   const r = resources.value.find((x:any)=>Number(x.id)===Number(id))
   return r ? `${r.name}(${r.ip||r.private_ip||r.public_ip||'-'})` : `#${id}`
@@ -308,9 +320,10 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
       <label>任务名称<input v-model="form.name" required placeholder="发布-xxx"></label>
       <label>类型
         <select v-model="form.type">
-          <option value="ansible_host">Ansible 主机发布</option>
-          <option value="kubernetes">Kubernetes 发布</option>
-          <option value="helm">Helm 发布</option>
+          <option value="ansible_host">ansible-playbook</option>
+          <option value="ansible_role">ansible-role-template</option>
+          <option value="kubernetes">kubernetes-native</option>
+          <option value="helm">kubernetes-helmpkg</option>
         </select>
       </label>
       <label>凭证
@@ -319,7 +332,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
           <option v-for="c in credentials" :key="c.id" :value="c.id">{{c.name}} ({{c.type}})</option>
         </select>
       </label>
-      <ResourcePicker v-if="form.type==='ansible_host'" v-model="form.resource_ids" :resources="resources" class="wide" />
+      <ResourcePicker v-if="form.type==='ansible_host' || form.type==='ansible_role'" v-model="form.resource_ids" :resources="resources" class="wide" />
       <div v-if="form.type==='ansible_host'" class="wide">
         <div class="playbook-head">
           <span class="field-label">Playbook</span>
@@ -347,6 +360,21 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
       <label v-if="form.type==='ansible_host'" class="wide">Ansible 执行路径<input v-model="form.ansible_bin" placeholder="ansible-playbook 或 /usr/bin/ansible-playbook"></label>
       <label v-if="form.type==='ansible_host'" class="wide">PYTHONPATH（可选）<input v-model="form.pythonpath" placeholder="/home/zhangsan/ansible/lib/python3.x/site-packages"></label>
       <label v-if="form.type==='ansible_host'" class="wide">extra_vars (JSON)<textarea v-model="form.extra_vars" rows="3" placeholder='{"version":"v1.0.0"}'></textarea></label>
+
+      <template v-if="form.type==='ansible_role'">
+        <label class="wide">仓库地址<input v-model="form.repo_url" placeholder="https://github.com/org/repo.git 或 git@github.com:org/repo.git" required></label>
+        <label>分支/Tag/Ref<input v-model="form.ref" placeholder="main" required></label>
+        <label>Role 名称<input v-model="form.role_name" placeholder="nginx" required></label>
+        <label class="wide">仓库凭证（可选）
+          <select v-model.number="form.repo_credential_id">
+            <option :value="0">无（公开仓库）</option>
+            <option v-for="c in credentials.filter((x:any)=>x.type==='external')" :key="c.id" :value="c.id">{{c.name}} ({{c.auth_type}})</option>
+          </select>
+        </label>
+        <label class="wide">Ansible 执行路径<input v-model="form.ansible_bin" placeholder="ansible-playbook 或 /usr/bin/ansible-playbook"></label>
+        <label class="wide">PYTHONPATH（可选）<input v-model="form.pythonpath" placeholder="留空则不注入"></label>
+        <label class="wide">额外变量 (JSON)<textarea v-model="form.extra_vars" rows="3" placeholder='{"version":"1.2.3"}'></textarea></label>
+      </template>
 
       <label v-if="form.type==='kubernetes'">Namespace<input v-model="form.namespace" placeholder="default"></label>
       <label v-if="form.type==='kubernetes'">Deployment<input v-model="form.deployment" required></label>
@@ -393,7 +421,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
         <tr v-for="t in pagedTasks" :key="t.id">
           <td>{{t.id}}</td>
           <td><a href="#" @click.prevent="startEdit(t.id)">{{t.name}}</a></td>
-          <td>{{t.type}}</td>
+          <td>{{typeText(t.type)}}</td>
           <td>
             <span>{{statusText(t.status)}}</span>
             <span v-if="t.status==='running'" class="muted"> ⏳</span>
@@ -418,7 +446,8 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
       <button class="btn ghost" type="button" @click="showLog=!showLog">{{showLog ? '折叠日志' : '展开日志'}}</button>
     </h2>
     <p class="muted">状态：{{statusText(detail.status)}}<span v-if="detail.status==='running'">（自动刷新中）</span> · 开始：{{detail.started_at||'—'}} · 结束：{{detail.finished_at||'—'}}</p>
-    <p v-if="detail.type==='ansible_host'" class="muted">目标主机：{{ detailHostLabels(detail).join('、') || '—' }}</p>
+    <p v-if="detail.type==='ansible_host' || detail.type==='ansible_role'" class="muted">目标主机：{{ detailHostLabels(detail).join('、') || '—' }}</p>
+    <p v-if="detail.type==='ansible_role'" class="muted">仓库：{{ detail.config?.repo_url || '—' }} · Ref：{{ detail.config?.ref || '—' }} · Role：{{ detail.config?.role_name || '—' }}</p>
     <div v-if="(detail.runs||[]).length" style="margin:10px 0">
       <div class="muted" style="margin-bottom:6px">最近运行记录（保留最近 {{keepRuns}} 次）</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">

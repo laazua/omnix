@@ -261,9 +261,10 @@ onMounted(() => { load(); loadSignRequests() })
     <form class="form-grid drawer-form" @submit.prevent="save">
       <label>名称<input v-model="form.name" required></label>
       <label>类型
-        <select v-model="form.type">
+        <select v-model="form.type" @change="form.auth_type = form.type==='ssh' ? 'password' : (form.type==='external' ? 'token' : ''); if(form.type!=='ssh') form.port=0">
           <option value="ssh">SSH（ssh ca）</option>
           <option value="kubernetes">Kubernetes（kubeconfig）</option>
+          <option value="external">三方接口凭证</option>
         </select>
       </label>
       <label v-if="form.type==='ssh'">认证方式
@@ -274,7 +275,14 @@ onMounted(() => { load(); loadSignRequests() })
           <option value="ssh_ca_agent">SSH CA签发代理（内网agent）</option>
         </select>
       </label>
-      <label v-if="form.type==='ssh'">用户名<input v-model="form.username" :required="form.type==='ssh'"></label>
+      <label v-if="form.type==='external'">认证方式
+        <select v-model="form.auth_type">
+          <option value="token">Token</option>
+          <option value="basic">Basic（用户名+密码/Token）</option>
+          <option value="ssh_key">SSH Key</option>
+        </select>
+      </label>
+      <label v-if="form.type==='ssh' || form.type==='external'">用户名<input v-model="form.username" :required="form.type==='ssh' || (form.type==='external' && form.auth_type==='basic')" :placeholder="form.type==='external' ? (form.auth_type==='basic'?'必填':'可选') : ''"></label>
       <label v-if="form.type==='ssh'">端口<input v-model.number="form.port" type="number" min="1" max="65535"></label>
       <template v-if="form.type==='ssh' && form.auth_type==='ssh_ca_agent'">
         <label>签发模式

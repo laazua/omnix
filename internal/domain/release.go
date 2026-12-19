@@ -1,8 +1,8 @@
 package domain
 
 var (
-	ReleaseCredentialTypes = []string{"ssh", "kubernetes"}
-	ReleaseTaskTypes       = []string{"ansible_host", "kubernetes", "helm"}
+	ReleaseCredentialTypes = []string{"ssh", "kubernetes", "external"}
+	ReleaseTaskTypes       = []string{"ansible_host", "kubernetes", "helm", "ansible_role"}
 	ReleaseTaskStatuses    = []string{"pending", "running", "success", "failed"}
 )
 
