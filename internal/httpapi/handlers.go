@@ -62,6 +62,7 @@ func NewApp(actions []Action, syncer *cloud.Syncer) http.Handler {
 	mux.HandleFunc("GET /api/release/credentials", app.apiReleaseCredentials)
 	mux.HandleFunc("GET /api/release/sign-requests", app.apiReleaseSignRequests)
 	mux.HandleFunc("GET /api/release/ssh-ca-pubkey", app.apiReleaseSSHCAPubKey)
+	mux.HandleFunc("GET /api/release/ssh-ca-trust/status", app.apiReleaseSSHCATrustStatus)
 	mux.HandleFunc("POST /api/release/ssh-ca-trust", app.apiReleaseSSHCATrust)
 	mux.HandleFunc("POST /api/release/credentials", app.apiReleaseCredentialCreate)
 	mux.HandleFunc("PUT /api/release/credentials/{id}", app.apiReleaseCredentialUpdate)

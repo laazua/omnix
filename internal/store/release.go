@@ -81,6 +81,15 @@ func MigrateRelease(db *sql.DB) error {
   updated_at TEXT NOT NULL,
   expires_at TEXT NOT NULL DEFAULT ''
 );`,
+			`CREATE TABLE IF NOT EXISTS release_ssh_ca_trust_status (
+  resource_id BIGINT PRIMARY KEY,
+  resource_name TEXT NOT NULL DEFAULT '',
+  host TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  updated_by TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
+);`,
 		}
 		for _, stmt := range stmts {
 			if _, err := db.Exec(stmt); err != nil {
@@ -161,6 +170,15 @@ func MigrateRelease(db *sql.DB) error {
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   expires_at TEXT NOT NULL DEFAULT ''
+);`,
+		`CREATE TABLE IF NOT EXISTS release_ssh_ca_trust_status (
+  resource_id INTEGER PRIMARY KEY,
+  resource_name TEXT NOT NULL DEFAULT '',
+  host TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  updated_by TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
 );`,
 	}
 	for _, st := range stmts {

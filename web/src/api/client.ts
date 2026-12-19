@@ -60,6 +60,7 @@ export const api = {
   releaseCredentials: () => req('/api/release/credentials'),
   releaseSignRequests: (q='') => req('/api/release/sign-requests' + q),
   releaseSSHCAPubKey: () => req('/api/release/ssh-ca-pubkey'),
+  releaseSSHCATrustStatus: () => req('/api/release/ssh-ca-trust/status'),
   releaseSSHCATrust: (d: any) => req('/api/release/ssh-ca-trust', { method: 'POST', body: JSON.stringify(d) }),
   createReleaseCredential: (d: any) => req('/api/release/credentials', { method: 'POST', body: JSON.stringify(d) }),
   updateReleaseCredential: (id: any, d: any) => req(`/api/release/credentials/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
