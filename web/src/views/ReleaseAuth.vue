@@ -45,7 +45,7 @@ async function openTrust(){
   trustMsg.value=''; trustErr.value=''; trustResults.value=[]
   trustForm.value = { username: 'root', password: '', port: 22, resource_ids: [] }
   showTrust.value = true
-  await Promise.all([loadTrustPub(), loadTrustResources()])
+  await Promise.all([loadTrustPub(), loadTrustResources(), loadTrustStatus()])
 }
 async function loadTrustResources(){
   try {
@@ -53,6 +53,18 @@ async function loadTrustResources(){
     const all = d.items || d || []
     trustResources.value = all.filter((r:any)=> (r.ip || r.private_ip))
   } catch { trustResources.value = [] }
+}
+async function loadTrustStatus(){
+  try {
+    const d = await api.releaseSSHCATrustStatus()
+    const m: Record<number, any> = { ...trustLast.value }
+    for (const it of (d.items || [])) {
+      const id = Number(it?.resource_id)
+      if (!id) continue
+      m[id] = it
+    }
+    trustLast.value = m
+  } catch { /* keep dialog usable */ }
 }
 async function runTrust(){
   trustErr.value=''; trustMsg.value=''; trustResults.value=[]

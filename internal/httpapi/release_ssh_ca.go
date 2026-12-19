@@ -31,7 +31,8 @@ func (a *App) apiReleaseSSHCAPubKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) apiReleaseSSHCATrust(w http.ResponseWriter, r *http.Request) {
-	if apiRequirePermission(w, r, "system.credentials") == nil {
+	u := apiRequirePermission(w, r, "system.credentials")
+	if u == nil {
 		return
 	}
 	var in struct {
@@ -87,7 +88,9 @@ func (a *App) apiReleaseSSHCATrust(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if res == nil {
-			results = append(results, sshCATrustTargetResult{ResourceID: rid, Status: "failed", Message: "资源不存在"})
+			result := sshCATrustTargetResult{ResourceID: rid, Status: "failed", Message: "资源不存在"}
+			_ = store.UpsertReleaseSSHCATrustStatus(result.ResourceID, result.Name, result.Host, result.Status, result.Message, u.Username)
+			results = append(results, result)
 			continue
 		}
 		host := strings.TrimSpace(res.IP)
@@ -95,13 +98,29 @@ func (a *App) apiReleaseSSHCATrust(w http.ResponseWriter, r *http.Request) {
 			host = strings.TrimSpace(res.PrivateIP)
 		}
 		if host == "" {
-			results = append(results, sshCATrustTargetResult{ResourceID: rid, Name: res.Name, Status: "failed", Message: "资源缺少可用 IP"})
+			result := sshCATrustTargetResult{ResourceID: rid, Name: res.Name, Status: "failed", Message: "资源缺少可用 IP"}
+			_ = store.UpsertReleaseSSHCATrustStatus(result.ResourceID, result.Name, result.Host, result.Status, result.Message, u.Username)
+			results = append(results, result)
 			continue
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		out := sshauth.InstallTrustedCA(ctx, host, in.Port, in.Username, authMethods, pub.PublicKey)
 		cancel()
-		results = append(results, sshCATrustTargetResult{ResourceID: rid, Name: res.Name, Host: host, Status: out.Status, Message: out.Message})
+		result := sshCATrustTargetResult{ResourceID: rid, Name: res.Name, Host: host, Status: out.Status, Message: out.Message}
+		_ = store.UpsertReleaseSSHCATrustStatus(result.ResourceID, result.Name, result.Host, result.Status, result.Message, u.Username)
+		results = append(results, result)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
+func (a *App) apiReleaseSSHCATrustStatus(w http.ResponseWriter, r *http.Request) {
+	if apiRequirePermission(w, r, "system.credentials") == nil {
+		return
+	}
+	items, err := store.ListReleaseSSHCATrustStatuses()
+	if err != nil {
+		a.internalAPIError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

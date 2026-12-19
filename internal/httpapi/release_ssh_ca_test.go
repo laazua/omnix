@@ -113,3 +113,16 @@ func TestReleaseSSHCATrustAPIPermissionAndValidation(t *testing.T) {
 		t.Fatalf("leaked private key: %s", body)
 	}
 }
+
+func TestReleaseSSHCATrustStatusAPI(t *testing.T) {
+	env := newTestEnv(t)
+	env.mustLogin("admin", "adminpw")
+
+	resp, body := env.get("/api/release/ssh-ca-trust/status")
+	if resp.StatusCode != 200 {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "\"items\"") {
+		t.Fatalf("body=%s", body)
+	}
+}
