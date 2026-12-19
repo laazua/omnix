@@ -28,7 +28,7 @@ const webhookTask = ref<any>(null)
 const taskQuery = ref('')
 const page = ref(1)
 const pageSize = ref(10)
-const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_ids:[] as number[], playbook:'', playbook_content:'', playbook_mode:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' })
+const form = ref<any>({ name:'', type:'ansible_host', credential_id:0, resource_ids:[] as number[], playbook:'', playbook_content:'', playbook_mode:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl', release_name:'', chart:'', chart_version:'', values_yaml:'', helm_bin:'helm' })
 const playbooks = ref<any[]>([])
 const showPlaybookEditor = ref(false)
 const pbName = ref('')
@@ -159,13 +159,16 @@ function buildConfig(){
     }
     return cfg
   }
+  if(form.value.type==='helm') {
+    return { release_name: form.value.release_name || '', chart: form.value.chart || '', namespace: form.value.namespace || 'default', chart_version: form.value.chart_version || '', values_yaml: form.value.values_yaml || '', helm_bin: form.value.helm_bin || 'helm' }
+  }
   return { namespace: form.value.namespace, deployment: form.value.deployment, container: form.value.container, image: form.value.image, tag: form.value.tag, kubectl_bin: form.value.kubectl_bin || 'kubectl' }
 }
 function resetForm(){
   editing.value=null
   yamlMsg.value=''; yamlErr.value=false; pbMsg.value=''; pbErr.value=false; pbQuery.value=''
   showTaskDrawer.value=false
-  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_ids:[], playbook:'', playbook_content:'', playbook_mode:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl' }
+  form.value = { name:'', type:'ansible_host', credential_id:(credentials.value[0]?.id||0), resource_ids:[], playbook:'', playbook_content:'', playbook_mode:'', ansible_bin:'ansible-playbook', pythonpath:'', extra_vars:'{}', namespace:'default', deployment:'', container:'', image:'', tag:'', kubectl_bin:'kubectl', release_name:'', chart:'', chart_version:'', values_yaml:'', helm_bin:'helm' }
 }
 function startCreate(){ resetForm(); error.value=''; showTaskDrawer.value=true }
 async function saveTask(){
@@ -197,7 +200,8 @@ async function startEdit(id:number){
       name: t.name || '', type: t.type || 'ansible_host', credential_id: t.credential_id || 0, resource_ids: ids,
       playbook_mode: mode, playbook: cfg.playbook || '', playbook_content: cfg.playbook_content || '',
       ansible_bin: cfg.ansible_bin || 'ansible-playbook', pythonpath: cfg.pythonpath || '', extra_vars: cfg.extra_vars || '{}',
-      namespace: cfg.namespace || 'default', deployment: cfg.deployment || '', container: cfg.container || '', image: cfg.image || '', tag: cfg.tag || '', kubectl_bin: cfg.kubectl_bin || 'kubectl'
+      namespace: cfg.namespace || 'default', deployment: cfg.deployment || '', container: cfg.container || '', image: cfg.image || '', tag: cfg.tag || '', kubectl_bin: cfg.kubectl_bin || 'kubectl',
+      release_name: cfg.release_name || '', chart: cfg.chart || '', chart_version: cfg.chart_version || '', values_yaml: cfg.values_yaml || '', helm_bin: cfg.helm_bin || 'helm'
     }
     await loadPlaybooks()
     pbQuery.value = form.value.playbook || ''
@@ -306,6 +310,7 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
         <select v-model="form.type">
           <option value="ansible_host">Ansible 主机发布</option>
           <option value="kubernetes">Kubernetes 发布</option>
+          <option value="helm">Helm 发布</option>
         </select>
       </label>
       <label>凭证
@@ -349,6 +354,13 @@ onUnmounted(()=>{ if(timer) clearInterval(timer) })
       <label v-if="form.type==='kubernetes'">Image<input v-model="form.image" placeholder="registry.example.com/app" required></label>
       <label v-if="form.type==='kubernetes'">Tag<input v-model="form.tag" placeholder="v1.0.0" required></label>
       <label v-if="form.type==='kubernetes'" class="wide">kubectl 执行路径<input v-model="form.kubectl_bin" placeholder="kubectl 或 /usr/local/bin/kubectl"></label>
+
+      <label v-if="form.type==='helm'">Release 名称<input v-model="form.release_name" placeholder="my-app" required></label>
+      <label v-if="form.type==='helm'">Namespace<input v-model="form.namespace" placeholder="default"></label>
+      <label v-if="form.type==='helm'" class="wide">Chart<input v-model="form.chart" placeholder="repo/app 或 oci://... 或 /path/chart.tgz" required></label>
+      <label v-if="form.type==='helm'">Chart 版本（可选）<input v-model="form.chart_version" placeholder="1.2.3"></label>
+      <label v-if="form.type==='helm'">helm 执行路径<input v-model="form.helm_bin" placeholder="helm 或 /usr/local/bin/helm"></label>
+      <label v-if="form.type==='helm'" class="wide">values.yaml（可选）<textarea v-model="form.values_yaml" rows="6" placeholder="replicaCount: 2&#10;image:&#10;  tag: v1.0.0"></textarea></label>
 
       <div v-if="editing && auth.can('release.tasks')" class="wide" style="padding:10px;border:1px solid #e5e7eb;border-radius:8px">
         <div class="muted" style="margin-bottom:6px">代码仓库 Webhook（POST 触发执行）</div>

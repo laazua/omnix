@@ -21,6 +21,8 @@ import (
 
 var safeName = regexp.MustCompile(`^[a-zA-Z0-9./_~][a-zA-Z0-9._:/~@-]{0,200}$`)
 var safeSimple = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$`)
+var safeHelmChart = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,511}$`)
+var safeHelmVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+\-]{0,127}$`)
 
 type logSink struct {
 	taskID int64
@@ -120,6 +122,8 @@ func runTask(task domain.ReleaseTask, sink *logSink) (string, error) {
 		return runAnsible(task, cfg, sink)
 	case "kubernetes":
 		return runKubernetes(task, cfg, sink)
+	case "helm":
+		return runHelm(task, cfg, sink)
 	default:
 		return "", fmt.Errorf("不支持的发布类型")
 	}
@@ -515,4 +519,69 @@ func runKubernetes(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	return runCmd(ctx, kubectlBin, []string{"--kubeconfig", kubePath, "-n", namespace, "set", "image", target, containerArg}, os.Environ(), sink)
+}
+
+func runHelm(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (string, error) {
+	cred, err := store.GetReleaseCredential(task.CredentialID)
+	if err != nil || cred == nil {
+		return "", fmt.Errorf("凭证不存在")
+	}
+	if cred.Type != "kubernetes" {
+		return "", fmt.Errorf("凭证类型不匹配")
+	}
+	secret, err := store.GetReleaseCredentialSecret(task.CredentialID)
+	if err != nil {
+		return "", fmt.Errorf("读取凭证失败: %v", err)
+	}
+	releaseName := str(cfg, "release_name")
+	chart := str(cfg, "chart")
+	namespace := str(cfg, "namespace")
+	chartVersion := str(cfg, "chart_version")
+	valuesYAML, _ := cfg["values_yaml"].(string)
+	helmBin := str(cfg, "helm_bin")
+	if helmBin == "" {
+		helmBin = "helm"
+	}
+	if namespace == "" {
+		namespace = "default"
+	}
+	if !safeSimple.MatchString(releaseName) {
+		return "", fmt.Errorf("release_name 参数无效")
+	}
+	if chart == "" || strings.HasPrefix(chart, "-") || !safeHelmChart.MatchString(chart) || strings.ContainsAny(chart, " \t\r\n") {
+		return "", fmt.Errorf("chart 参数无效")
+	}
+	if !safeSimple.MatchString(namespace) {
+		return "", fmt.Errorf("namespace 参数无效")
+	}
+	if chartVersion != "" && !safeHelmVersion.MatchString(chartVersion) {
+		return "", fmt.Errorf("chart_version 参数无效")
+	}
+	if !safeName.MatchString(helmBin) {
+		return "", fmt.Errorf("helm_bin 参数无效")
+	}
+	dir, err := os.MkdirTemp("", "omnix-helm-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	kubePath := filepath.Join(dir, "kubeconfig")
+	if err := os.WriteFile(kubePath, []byte(secret), 0600); err != nil {
+		return "", err
+	}
+	args := []string{"--kubeconfig", kubePath, "-n", namespace, "upgrade", "--install", releaseName, chart}
+	if chartVersion != "" {
+		args = append(args, "--version", chartVersion)
+	}
+	if strings.TrimSpace(valuesYAML) != "" {
+		valuesPath := filepath.Join(dir, "values.yaml")
+		if err := os.WriteFile(valuesPath, []byte(valuesYAML), 0600); err != nil {
+			return "", err
+		}
+		args = append(args, "-f", valuesPath)
+	}
+	sink.Write([]byte(fmt.Sprintf("helm release: %s\nchart: %s\nnamespace: %s\n", releaseName, chart, namespace)))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	return runCmd(ctx, helmBin, args, os.Environ(), sink)
 }

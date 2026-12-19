@@ -485,6 +485,9 @@ func firstReleaseResourceID(ids []int64) int64 {
 const maxPlaybookContentBytes = 256 * 1024
 
 var releasePlaybookPathRe = regexp.MustCompile(`^[A-Za-z0-9._@:/+=,\-]+$`)
+var releaseHelmNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+var releaseHelmChartRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,511}$`)
+var releaseHelmVersionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+\-]{0,127}$`)
 
 func strAny(v any) string {
 	s, _ := v.(string)
@@ -506,6 +509,59 @@ func filepathBase(name string) string {
 		return name[i+1:]
 	}
 	return name
+}
+
+func normalizeHelmReleaseConfig(config map[string]any) (map[string]any, error) {
+	if config == nil {
+		config = map[string]any{}
+	}
+	releaseName := strings.TrimSpace(strAny(config["release_name"]))
+	chart := strings.TrimSpace(strAny(config["chart"]))
+	namespace := strings.TrimSpace(strAny(config["namespace"]))
+	version := strings.TrimSpace(strAny(config["chart_version"]))
+	valuesYAML := strAny(config["values_yaml"])
+	helmBin := strings.TrimSpace(strAny(config["helm_bin"]))
+	if helmBin == "" {
+		helmBin = "helm"
+	}
+	if namespace == "" {
+		namespace = "default"
+	}
+	var msgs []string
+	if releaseName == "" || !releaseHelmNameRe.MatchString(releaseName) {
+		msgs = append(msgs, "release_name 无效")
+	}
+	if chart == "" || !releaseHelmChartRe.MatchString(chart) || strings.ContainsAny(chart, " \t\r\n") {
+		msgs = append(msgs, "chart 无效")
+	}
+	if !releaseHelmNameRe.MatchString(namespace) {
+		msgs = append(msgs, "namespace 无效")
+	}
+	if version != "" && !releaseHelmVersionRe.MatchString(version) {
+		msgs = append(msgs, "chart_version 无效")
+	}
+	if helmBin == "" || strings.HasPrefix(helmBin, "-") || !releasePlaybookPathRe.MatchString(helmBin) {
+		msgs = append(msgs, "helm_bin 无效")
+	}
+	if len([]byte(valuesYAML)) > maxPlaybookContentBytes {
+		msgs = append(msgs, "values_yaml 超过大小上限(256KB)")
+	}
+	if strings.TrimSpace(valuesYAML) != "" {
+		var v any
+		if err := yaml.Unmarshal([]byte(valuesYAML), &v); err != nil {
+			msgs = append(msgs, "values_yaml 不是合法 YAML")
+		}
+	}
+	if len(msgs) > 0 {
+		return nil, &domain.ValidationError{Messages: msgs}
+	}
+	config["release_name"] = releaseName
+	config["chart"] = chart
+	config["namespace"] = namespace
+	config["chart_version"] = version
+	config["values_yaml"] = valuesYAML
+	config["helm_bin"] = helmBin
+	return config, nil
 }
 
 func normalizeAnsibleReleaseConfig(config map[string]any) (map[string]any, error) {
@@ -634,6 +690,13 @@ func CreateReleaseTask(name, typ string, credentialID, resourceID int64, resourc
 	}
 	if typ == "ansible_host" {
 		nc, err := normalizeAnsibleReleaseConfig(config)
+		if err != nil {
+			return 0, err
+		}
+		config = nc
+	}
+	if typ == "helm" {
+		nc, err := normalizeHelmReleaseConfig(config)
 		if err != nil {
 			return 0, err
 		}
@@ -982,6 +1045,13 @@ func UpdateReleaseTask(id int64, name, typ string, credentialID, resourceID int6
 	}
 	if typ == "ansible_host" {
 		nc, err := normalizeAnsibleReleaseConfig(config)
+		if err != nil {
+			return err
+		}
+		config = nc
+	}
+	if typ == "helm" {
+		nc, err := normalizeHelmReleaseConfig(config)
 		if err != nil {
 			return err
 		}
