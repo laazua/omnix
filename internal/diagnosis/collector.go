@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"omnix/internal/domain"
 	"os"
 	"os/exec"
 	"strings"
@@ -248,7 +249,7 @@ func ProbeSSH(ctx context.Context, cfg SSHConfig) error {
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
 	client, err := sshDial("tcp", addr, conf)
 	if err != nil {
-		return fmt.Errorf("SSH 连接失败: %s", redactSensitive(err.Error()))
+		return domain.NewValidationError("SSH 连接失败")
 	}
 	defer client.Close()
 	item := runSSHCommand(ctx, client, "probe", "echo omnix-probe-ok")

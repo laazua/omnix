@@ -199,7 +199,7 @@ func (s *Syncer) SyncAccount(source string, cloudAccountID int64) (SyncSummary, 
 	}
 	if cloudAccountID > 0 {
 		if len(targets) == 0 {
-			err := fmt.Errorf("云账号不存在")
+			err := domain.NewValidationError("云账号不存在")
 			st := SyncStatus{At: time.Now(), OK: false, Message: err.Error(), Source: source}
 			s.last, s.hasLast = st, true
 			return SyncSummary{}, err

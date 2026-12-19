@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"omnix/internal/store"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -147,5 +148,19 @@ func TestSendWebhookSkippedWhenEmpty(t *testing.T) {
 	res := SendWebhook(context.Background(), "feishu", "", "{}")
 	if !res.Skipped || res.OK {
 		t.Fatalf("unexpected: %+v", res)
+	}
+}
+
+func TestStartSchedulerStopsOnContextCancel(t *testing.T) {
+	t.Setenv("OMNIX_NOTIFY_ENABLED", "true")
+	ctx, cancel := context.WithCancel(context.Background())
+	before := runtime.NumGoroutine()
+	StartScheduler(ctx)
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	time.Sleep(50 * time.Millisecond)
+	after := runtime.NumGoroutine()
+	if after > before+2 {
+		t.Fatalf("goroutine leak? before=%d after=%d", before, after)
 	}
 }

@@ -47,7 +47,7 @@ func (a *App) apiDiagnosisConnectionCreate(w http.ResponseWriter, r *http.Reques
 	}
 	id, err := store.CreateDiagnosisConnection(in.Name, in.Type, in.Host, in.Port, in.Username, in.KubeContext, in.Secret, in.CredentialID, in.ResourceIDs)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	_ = u
@@ -92,7 +92,7 @@ func (a *App) apiDiagnosisConnectionUpdate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := store.UpdateDiagnosisConnection(id, in.Name, in.Type, in.Host, in.Port, in.Username, in.KubeContext, in.Secret, in.CredentialID, in.ResourceIDs); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -136,7 +136,7 @@ func (a *App) apiDiagnosisModelPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := store.SaveDiagnosisModelConfig(in.BaseURL, in.Model, in.APIKey); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -183,7 +183,7 @@ func (a *App) apiDiagnosisModelTest(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if err := diagnosis.TestOpenAICompatible(ctx, baseURL, apiKey, model); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "模型配置测试成功"})
@@ -215,7 +215,7 @@ func (a *App) apiDiagnosisConnectionTest(w http.ResponseWriter, r *http.Request)
 	}
 	auth, err := store.ResolveDiagnosisConnectionAuth(conn, in.ResourceID)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -246,7 +246,7 @@ func (a *App) apiDiagnosisConnectionTest(w http.ResponseWriter, r *http.Request)
 		err = fmt.Errorf("不支持的连接类型")
 	}
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "连接测试成功"})
@@ -296,7 +296,7 @@ func (a *App) apiDiagnosisRunCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := store.ValidateDiagnosisSymptom(in.Symptom); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	conn, err := store.GetDiagnosisConnection(in.ConnectionID)
@@ -310,12 +310,12 @@ func (a *App) apiDiagnosisRunCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	auth, err := store.ResolveDiagnosisConnectionAuth(conn, in.ResourceID)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	baseURL, model, apiKey, err := store.GetDiagnosisModelConfigSecret()
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)

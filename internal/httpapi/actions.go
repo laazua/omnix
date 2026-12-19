@@ -137,13 +137,13 @@ func validateTargetURL(raw string) error {
 		return fmt.Errorf("URL 无效: %w", err)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return fmt.Errorf("URL 协议不允许: %s", u.Scheme)
+		return domain.NewValidationError("URL 协议不允许: " + u.Scheme)
 	}
 	if u.Host == "" {
 		return fmt.Errorf("URL 缺少 host")
 	}
 	if err := store.ValidateCloudEndpoint(raw); err != nil {
-		return fmt.Errorf("URL 目标不被允许")
+		return domain.NewValidationError("URL 目标不被允许")
 	}
 	return nil
 }
@@ -174,7 +174,7 @@ func renderTemplateValue(tmpl string, r domain.Resource) (string, error) {
 	})
 	if len(missing) > 0 {
 		sort.Strings(missing)
-		return "", fmt.Errorf("缺少字段: %s", strings.Join(missing, ", "))
+		return "", domain.NewValidationError("缺少字段: " + strings.Join(missing, ", "))
 	}
 	return rendered, nil
 }

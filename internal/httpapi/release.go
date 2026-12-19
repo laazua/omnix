@@ -43,7 +43,7 @@ func (a *App) apiReleaseCredentialCreate(w http.ResponseWriter, r *http.Request)
 	}
 	id, err := store.CreateReleaseCredential(in.Name, in.Type, in.AuthType, in.Username, in.Port, in.Secret, in.Meta)
 	if err != nil {
-		writeStoreErr(w, err)
+		a.writeStoreErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
@@ -71,7 +71,7 @@ func (a *App) apiReleaseCredentialUpdate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := store.UpdateReleaseCredential(id, in.Name, in.Type, in.AuthType, in.Username, in.Port, in.Secret, in.Meta); err != nil {
-		writeStoreErr(w, err)
+		a.writeStoreErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -133,7 +133,7 @@ func (a *App) apiReleaseTaskCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := store.CreateReleaseTask(in.Name, in.Type, in.CredentialID, in.ResourceID, in.ResourceIDs, in.Config, u.Username)
 	if err != nil {
-		writeStoreErr(w, err)
+		a.writeStoreErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
@@ -208,7 +208,7 @@ func (a *App) apiReleaseTaskUpdate(w http.ResponseWriter, r *http.Request) {
 		in.Config = map[string]any{}
 	}
 	if err := store.UpdateReleaseTask(id, in.Name, in.Type, in.CredentialID, in.ResourceID, in.ResourceIDs, in.Config); err != nil {
-		writeStoreErr(w, err)
+		a.writeStoreErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -233,7 +233,7 @@ func (a *App) apiReleaseSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := store.SetReleaseKeepRuns(in.KeepRuns); err != nil {
-		writeStoreErr(w, err)
+		a.writeStoreErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "keep_runs": store.ReleaseKeepRuns()})
@@ -270,12 +270,12 @@ func (a *App) apiReleaseTaskRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "任务已开始执行"})
 }
 
-func writeStoreErr(w http.ResponseWriter, err error) {
+func (a *App) writeStoreErr(w http.ResponseWriter, err error) {
 	if ve, ok := err.(*domain.ValidationError); ok {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": strings.Join(ve.Messages, "；"), "errors": ve.Messages})
 		return
 	}
-	writeAPIError(w, http.StatusBadRequest, err.Error())
+	a.badRequestError(w, err)
 }
 
 func (a *App) apiReleasePlaybooks(w http.ResponseWriter, r *http.Request) {
@@ -301,7 +301,7 @@ func (a *App) apiReleasePlaybookGet(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, http.StatusNotFound, "playbook 不存在")
 			return
 		}
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"name": name, "content": content})
@@ -320,7 +320,7 @@ func (a *App) apiReleasePlaybookSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := releaseexec.SavePlaybook(name, in.Content); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name})

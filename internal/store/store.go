@@ -545,11 +545,12 @@ const maxPasswordBytes = 256
 const minPasswordBytes = 8
 
 func validatePasswordStrength(username, password string) error {
+	msg := "密码强度不足：至少 8 位，且包含大写字母/小写字母/数字/符号中的 3 类，不能与用户名相同或包含用户名"
 	if len([]byte(password)) < minPasswordBytes {
-		return fmt.Errorf("密码强度不足：至少 8 位，且包含大写字母/小写字母/数字/符号中的 3 类，不能与用户名相同或包含用户名")
+		return domain.NewValidationError(msg)
 	}
 	if len(password) > maxPasswordBytes {
-		return fmt.Errorf("密码长度超过限制")
+		return domain.NewValidationError("密码长度超过限制")
 	}
 	var hasUpper, hasLower, hasDigit, hasSymbol bool
 	for _, r := range password {
@@ -571,14 +572,14 @@ func validatePasswordStrength(username, password string) error {
 		}
 	}
 	if classes < 3 {
-		return fmt.Errorf("密码强度不足：至少 8 位，且包含大写字母/小写字母/数字/符号中的 3 类，不能与用户名相同或包含用户名")
+		return domain.NewValidationError(msg)
 	}
 	u := strings.TrimSpace(username)
 	if u != "" {
 		lp := strings.ToLower(password)
 		lu := strings.ToLower(u)
 		if lp == lu || strings.Contains(lp, lu) {
-			return fmt.Errorf("密码强度不足：至少 8 位，且包含大写字母/小写字母/数字/符号中的 3 类，不能与用户名相同或包含用户名")
+			return domain.NewValidationError(msg)
 		}
 	}
 	return nil
@@ -586,7 +587,7 @@ func validatePasswordStrength(username, password string) error {
 
 func HashPassword(password string) (string, error) {
 	if len(password) > maxPasswordBytes {
-		return "", fmt.Errorf("密码长度超过限制")
+		return "", domain.NewValidationError("密码长度超过限制")
 	}
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
@@ -623,7 +624,7 @@ func VerifyPassword(password, stored string) bool {
 
 func CreateUser(username, password, role string) error {
 	if !domain.Contains(domain.Roles, role) {
-		return fmt.Errorf("未知角色: %s", role)
+		return domain.NewValidationError("未知角色: " + role)
 	}
 	hash, err := HashPassword(password)
 	if err != nil {
@@ -643,6 +644,9 @@ func CreateUser(username, password, role string) error {
 		username, hash, role,
 	).Scan(&uid); err != nil {
 		tx.Rollback()
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return domain.NewValidationError("用户名已存在")
+		}
 		return err
 	}
 	var rid int64
@@ -760,7 +764,7 @@ func ListUsers() ([]domain.User, error) {
 func InitAdmin(username, password string) (string, error) {
 	username = strings.TrimSpace(username)
 	if username == "" || strings.TrimSpace(password) == "" {
-		return "", fmt.Errorf("管理员用户名和密码不能为空")
+		return "", domain.NewValidationError("管理员用户名和密码不能为空")
 	}
 	if err := validatePasswordStrength(username, password); err != nil {
 		return "", err

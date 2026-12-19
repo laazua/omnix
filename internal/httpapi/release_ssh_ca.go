@@ -24,7 +24,7 @@ func (a *App) apiReleaseSSHCAPubKey(w http.ResponseWriter, r *http.Request) {
 	}
 	info, err := sshauth.ReadSSHCAPublicKey()
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, info)
@@ -71,12 +71,12 @@ func (a *App) apiReleaseSSHCATrust(w http.ResponseWriter, r *http.Request) {
 	}
 	pub, err := sshauth.ReadSSHCAPublicKey()
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	authMethods, err := sshauth.AuthMethods("password", in.Password)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	results := make([]sshCATrustTargetResult, 0, len(ids))

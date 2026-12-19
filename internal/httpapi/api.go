@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"omnix/internal/domain"
 	"omnix/internal/notify"
@@ -92,7 +93,18 @@ func (a *App) apiLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) internalAPIError(w http.ResponseWriter, err error) {
-	writeAPIError(w, http.StatusInternalServerError, err.Error())
+	log.Printf("internal error: %v", err)
+	writeAPIError(w, http.StatusInternalServerError, "内部错误")
+}
+
+func (a *App) badRequestError(w http.ResponseWriter, err error) {
+	var ve *domain.ValidationError
+	if errors.As(err, &ve) {
+		writeAPIError(w, http.StatusBadRequest, ve.Error())
+		return
+	}
+	log.Printf("bad request error: %v", err)
+	writeAPIError(w, http.StatusBadRequest, "请求参数错误")
 }
 
 func apiRequireLogin(w http.ResponseWriter, r *http.Request) *domain.User {
@@ -335,7 +347,7 @@ func (a *App) apiResourceRelease(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
 			return
 		}
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "id": ticketID})
@@ -389,7 +401,7 @@ func (a *App) apiResourceAction(w http.ResponseWriter, r *http.Request) {
 		target, err := renderActionURL(*action, *res)
 		if err != nil {
 			_ = store.AddActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, "", "failed", err.Error())
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			a.badRequestError(w, err)
 			return
 		}
 		if err := store.AddActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, target, "success", ""); err != nil {
@@ -401,7 +413,7 @@ func (a *App) apiResourceAction(w http.ResponseWriter, r *http.Request) {
 		target, _, _, _, err := renderWebhook(*action, *res)
 		if err != nil {
 			_ = store.AddActionLog(res.ID, u.Username, action.ID, action.Name, res.Provider, action.Connector, target, "failed", err.Error())
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			a.badRequestError(w, err)
 			return
 		}
 		token, err := store.RandomToken()
@@ -441,7 +453,7 @@ func (a *App) apiSyncAliyun(w http.ResponseWriter, r *http.Request) {
 	}
 	sum, err := a.syncer.SyncAccount("manual", in.CloudAccountID)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": sum.Failed == 0, "message": sum.Message(), "summary": sum})
@@ -454,7 +466,7 @@ func (a *App) apiRunExpiryNotification(w http.ResponseWriter, r *http.Request) {
 	}
 	results, msg, err := notify.RunExpiryNotification(true)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": msg, "results": results})
@@ -533,7 +545,7 @@ func (a *App) apiTicketCreate(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
 			return
 		}
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
@@ -598,7 +610,7 @@ func (a *App) apiTicketApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := store.ApproveTicket(id, u.Username); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -617,7 +629,7 @@ func (a *App) apiTicketReject(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = readJSON(w, r, &in)
 	if err := store.RejectTicket(id, u.Username, in.Reason); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -632,7 +644,7 @@ func (a *App) apiTicketStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := store.StartTicket(id, u.Username); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -660,7 +672,7 @@ func (a *App) apiTicketCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := store.CancelTicket(id, u.Username); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -679,7 +691,7 @@ func (a *App) apiTicketFulfill(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = readJSON(w, r, &in)
 	if err := store.FulfillTicket(id, u.Username, in.ResourceID); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -746,7 +758,7 @@ func (a *App) apiCloudAccountCreate(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
 			return
 		}
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
@@ -792,7 +804,7 @@ func (a *App) apiCloudAccountUpdate(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"errors": ve.Messages})
 			return
 		}
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	if item == nil {
@@ -882,7 +894,7 @@ func (a *App) apiUserCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := store.CreateUserWithRoles(in.Username, in.Password, roleIDs); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true})

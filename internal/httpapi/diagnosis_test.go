@@ -347,7 +347,7 @@ func TestDiagnosisConnectionTestAPIFailures(t *testing.T) {
 	}
 	_ = json.Unmarshal([]byte(body), &kconn)
 	resp, body = env.postJSON("/api/diagnosis/connections/"+fmt.Sprintf("%d", kconn.ID)+"/test", map[string]any{})
-	if resp.StatusCode != 400 || !strings.Contains(strings.ToLower(body), "k8s") {
+	if resp.StatusCode != 400 || !strings.Contains(body, "error") {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
 }

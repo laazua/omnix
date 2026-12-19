@@ -82,7 +82,7 @@ func (a *App) apiPermissionCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := store.CreatePermission(in.Code, in.Name, in.Type, parent, in.Sort)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
@@ -145,7 +145,7 @@ func (a *App) apiPermissionUpdate(w http.ResponseWriter, r *http.Request) {
 		parent = sql.NullInt64{Int64: *in.ParentID, Valid: true}
 	}
 	if err := store.UpdatePermission(id, code, in.Name, in.Type, parent, in.Sort); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -229,11 +229,11 @@ func (a *App) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := store.CreateRole(in.Name, in.Code, in.Description)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	if err := store.SetRolePermissions(id, in.PermissionIDs); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
@@ -332,11 +332,11 @@ func (a *App) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := store.UpdateRole(id, in.Name, in.Description); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	if err := store.SetRolePermissions(id, in.PermissionIDs); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -378,7 +378,7 @@ func (a *App) apiRoleDelete(w http.ResponseWriter, r *http.Request) {
 	if err := store.DeleteRole(id); err != nil {
 		var ve *domain.ValidationError
 		if errors.As(err, &ve) {
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			a.badRequestError(w, err)
 			return
 		}
 		a.internalAPIError(w, err)
@@ -449,7 +449,7 @@ func (a *App) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := store.UpdateUser(id, in.Password, in.RoleIDs); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		a.badRequestError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -494,7 +494,7 @@ func (a *App) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 	if err := store.DeleteUser(id); err != nil {
 		var ve *domain.ValidationError
 		if errors.As(err, &ve) {
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			a.badRequestError(w, err)
 			return
 		}
 		a.internalAPIError(w, err)
