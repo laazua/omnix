@@ -23,8 +23,6 @@ func seedDevtoolDB(t *testing.T) string {
 		`CREATE TABLE resource (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
 		`CREATE TABLE resource_log (id INTEGER PRIMARY KEY AUTOINCREMENT, resource_id INTEGER)`,
 		`CREATE TABLE action_log (id INTEGER PRIMARY KEY AUTOINCREMENT, resource_id INTEGER)`,
-		`CREATE TABLE ticket (id INTEGER PRIMARY KEY AUTOINCREMENT, resource_id INTEGER)`,
-		`CREATE TABLE ticket_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER)`,
 		`CREATE TABLE release_task (id INTEGER PRIMARY KEY AUTOINCREMENT, resource_id INTEGER, resource_ids TEXT)`,
 		`CREATE TABLE release_task_run (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER)`,
 		`CREATE TABLE release_sign_request (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER, task_run_id INTEGER)`,
@@ -33,8 +31,6 @@ func seedDevtoolDB(t *testing.T) string {
 		`INSERT INTO resource(id,name) VALUES (1,'r1'),(2,'r2')`,
 		`INSERT INTO resource_log(resource_id) VALUES (1)`,
 		`INSERT INTO action_log(resource_id) VALUES (1)`,
-		`INSERT INTO ticket(resource_id) VALUES (1),(NULL)`,
-		`INSERT INTO ticket_log(ticket_id) VALUES (1),(2)`,
 		`INSERT INTO release_task(resource_id,resource_ids) VALUES (1,'[]'),(0,'[]')`,
 		`INSERT INTO release_task_run(task_id) VALUES (1),(2)`,
 		`INSERT INTO release_sign_request(task_id,task_run_id) VALUES (1,0),(0,0)`,
@@ -58,7 +54,7 @@ func devtoolCounts(t *testing.T, path string) map[string]int64 {
 	defer db.Close()
 	out := make(map[string]int64)
 	for _, table := range []string{
-		"resource_log", "action_log", "ticket_log", "ticket",
+		"resource_log", "action_log",
 		"release_sign_request", "release_task_run", "release_task",
 		"diagnosis_connection_resource", "diagnosis_run", "resource",
 	} {
@@ -129,15 +125,13 @@ func TestRunDryRunThenExecute(t *testing.T) {
 		"模式: 预演（未修改数据库）",
 		"resource_log: 1",
 		"action_log: 1",
-		"ticket_log: 1",
-		"ticket: 1",
 		"release_sign_request: 1",
 		"release_task_run: 1",
 		"release_task: 1",
 		"diagnosis_connection_resource: 1",
 		"diagnosis_run: 1",
 		"resource: 2",
-		"合计: 11",
+		"合计: 9",
 		"未执行清理；确认后追加 --yes 执行",
 	} {
 		if !strings.Contains(dryText, want) {
@@ -160,14 +154,14 @@ func TestRunDryRunThenExecute(t *testing.T) {
 		"数据库: " + path,
 		"模式: 执行",
 		"resource_log: 1",
-		"ticket_log: 1",
+		"action_log: 1",
 		"release_sign_request: 1",
 		"release_task_run: 1",
 		"release_task: 1",
 		"diagnosis_connection_resource: 1",
 		"diagnosis_run: 1",
 		"resource: 2",
-		"合计: 11",
+		"合计: 9",
 	} {
 		if !strings.Contains(execText, want) {
 			t.Fatalf("execute output missing %q:\n%s", want, execText)
@@ -179,8 +173,6 @@ func TestRunDryRunThenExecute(t *testing.T) {
 	wantAfter := map[string]int64{
 		"resource_log":                  0,
 		"action_log":                    0,
-		"ticket_log":                    1,
-		"ticket":                        1,
 		"release_sign_request":          1,
 		"release_task_run":              1,
 		"release_task":                  1,

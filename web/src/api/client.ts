@@ -29,7 +29,6 @@ export const api = {
   createResource: (d: any) => req('/api/resources', { method: 'POST', body: JSON.stringify(d) }),
   updateResource: (id: any, d: any) => req(`/api/resources/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
   deleteResource: (id: any) => req(`/api/resources/${id}`, { method: 'DELETE' }),
-  releaseResource: (id: any) => req(`/api/resources/${id}/release`, { method: 'POST' }),
   runAction: (id: any, actionID: string) => req(`/api/resources/${id}/actions/${actionID}`, { method: 'POST' }),
   syncAliyun: (cloudAccountID?: number) => req('/api/sync/aliyun-ecs', { method: 'POST', body: JSON.stringify(cloudAccountID ? { cloud_account_id: cloudAccountID } : {}) }),
   exportUrl: (q: string) => '/api/export' + q,
@@ -42,14 +41,6 @@ export const api = {
     if (!res.ok) { const err: any = new Error(data?.error || '导入失败'); err.status = res.status; err.data = data; throw err }
     return data
   },
-  tickets: (q = '') => req('/api/tickets' + q),
-  ticket: (id: any) => req(`/api/tickets/${id}`),
-  createTicket: (d: any) => req('/api/tickets', { method: 'POST', body: JSON.stringify(d) }),
-  ticketApprove: (id: any) => req(`/api/tickets/${id}/approve`, { method: 'POST', body: '{}' }),
-  ticketReject: (id: any, reason: string) => req(`/api/tickets/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
-  ticketStart: (id: any) => req(`/api/tickets/${id}/start`, { method: 'POST', body: '{}' }),
-  ticketFulfill: (id: any, resource_id?: number) => req(`/api/tickets/${id}/fulfill`, { method: 'POST', body: JSON.stringify({ resource_id }) }),
-  ticketCancel: (id: any) => req(`/api/tickets/${id}/cancel`, { method: 'POST', body: '{}' }),
   users: () => req('/api/users'),
   createUser: (d: any) => req('/api/users', { method: 'POST', body: JSON.stringify(d) }),
   updateUser: (id: any, d: any) => req(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(d) }),

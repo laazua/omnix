@@ -35,19 +35,8 @@ async function createResource(page, data) {
   return Number(page.url().match(/\/resources\/(\d+)/)[1]);
 }
 
-async function submitTicket(page, data) {
-  await page.goto('/tickets/new');
-  await page.locator('select[name="resource_type"]').selectOption(data.resourceType || '云主机');
-  await page.locator('input[name="spec"]').fill(data.spec || '2C4G');
-  await page.locator('input[name="quantity"]').fill(data.quantity || '1');
-  await page.locator('input[name="department"]').fill(data.department || '业务');
-  await page.locator('textarea[name="purpose"]').fill(data.purpose);
-  await page.getByRole('button', { name: '提交申请' }).click();
-  await page.waitForURL(/\/tickets\/\d+/);
-  return Number(page.url().match(/\/tickets\/(\d+)/)[1]);
-}
 
-test.describe.serial('Omnix 资源台账与工单', () => {
+test.describe.serial('Omnix 资源台账', () => {
   test('未登录访问跳转到登录页', async ({ page }) => {
     await page.goto('/resources');
     await expect(page).toHaveURL(/\/login$/);
@@ -229,57 +218,7 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await expect(page.getByText('资源不存在')).toBeVisible();
   });
 
-  test('申请-审批-处理-分配全流程', async ({ page }) => {
-    await login(page, 'req1', 'Test!Pass99');
-    const ticketID = await submitTicket(page, { purpose: 'E2E 申请', resourceType: '云主机' });
-    await expect(page.locator('.badge.status-待审批')).toBeVisible();
-    await expect(page.getByText('E2E 申请', { exact: true })).toBeVisible();
-
-    await login(page, 'admin', 'Str0ng!Pass1');
-    await page.goto(`/tickets/${ticketID}`);
-    await page.getByRole('button', { name: '通过审批' }).click();
-    await expect(page.locator('.badge.status-待处理')).toBeVisible();
-
-    await login(page, 'ops1', 'Test!Pass99');
-    await page.goto(`/tickets/${ticketID}`);
-    await page.getByRole('button', { name: '开始处理' }).click();
-    await expect(page.locator('.badge.status-处理中')).toBeVisible();
-
-    const idleValue = await page.locator('select[name="resource_id"] option', { hasText: 'idle-01' }).getAttribute('value');
-    await page.locator('select[name="resource_id"]').selectOption(idleValue);
-    await page.getByRole('button', { name: '完成分配' }).click();
-    await expect(page.locator('.badge.status-已完成').first()).toBeVisible();
-    await expect(page.locator('.logs')).toContainText('审批通过');
-    await expect(page.locator('.logs')).toContainText('开始处理');
-    await expect(page.locator('.logs')).toContainText('完成');
-
-    const resourceLink = page.locator('a', { hasText: /资源 #/ });
-    await resourceLink.click();
-    await expect(page.locator('.badge.status-在用').first()).toBeVisible();
-  });
-
-  test('资源回收工单完成，资源回到空闲', async ({ page }) => {
-    await login(page, 'req1', 'Test!Pass99');
-    await page.goto('/resources?q=idle-01');
-    await page.getByRole('link', { name: 'idle-01' }).click();
-    await page.getByRole('button', { name: '申请回收' }).click();
-    await page.waitForURL(/\/tickets\/\d+/);
-    const releaseID = Number(page.url().match(/\/tickets\/(\d+)/)[1]);
-    await expect(page.locator('.badge.status-待处理')).toBeVisible();
-
-    await login(page, 'ops1', 'Test!Pass99');
-    await page.goto(`/tickets/${releaseID}`);
-    await page.getByRole('button', { name: '开始处理' }).click();
-    await page.getByRole('button', { name: '完成回收' }).click();
-    await expect(page.locator('.badge.status-已完成').first()).toBeVisible();
-
-    await page.goto('/resources?q=idle-01');
-    await page.getByRole('link', { name: 'idle-01' }).click();
-    await expect(page.locator('.badge.status-空闲').first()).toBeVisible();
-    await expect(page.getByRole('button', { name: '申请回收' })).toHaveCount(0);
-  });
-
-  test('申请人权限：只读资源、工单隔离、取消自己的工单', async ({ page }) => {
+  test('申请人权限：只读资源、无管理入口', async ({ page }) => {
     await login(page, 'req1', 'Test!Pass99');
     await page.goto('/resources');
     await expect(page.getByRole('link', { name: '新增资源' })).toHaveCount(0);
@@ -287,26 +226,6 @@ test.describe.serial('Omnix 资源台账与工单', () => {
     await expect(page.getByText(/最近同步/)).toHaveCount(0);
     const forbidden = await page.request.post('/api/resources', { data: {name:'x',type:'物理服务器',status:'空闲',owner:'o',department:'d'} });
     expect(forbidden.status()).toBe(403);
-
-    // req2 提交工单（独立浏览器上下文，避免共享 Cookie）
-    const ctx2 = await page.context().browser().newContext();
-    const req2Page = await ctx2.newPage();
-    await login(req2Page, 'req2', 'Test!Pass99');
-    const otherTicket = await submitTicket(req2Page, { purpose: 'REQ2 私有工单', resourceType: '数据库' });
-    await ctx2.close();
-
-    await page.goto('/tickets');
-    await expect(page.getByText('REQ2 私有工单')).toHaveCount(0);
-    await page.goto(`/tickets/${otherTicket}`);
-    await expect(page.getByText('无权限')).toBeVisible();
-    const crossCancel = await page.request.post(`/api/tickets/${otherTicket}/cancel`, { data: {} });
-    expect(crossCancel.status()).toBe(403);
-
-    const ownID = await submitTicket(page, { purpose: 'REQ1 可取消', resourceType: '其他' });
-    await page.goto(`/tickets/${ownID}`);
-    await page.getByRole('button', { name: '取消工单' }).click();
-    await expect(page.locator('.badge.status-已取消')).toBeVisible();
-    await expect(page.locator('.logs')).toContainText('取消');
   });
 
   test('运维不能访问用户管理', async ({ page }) => {

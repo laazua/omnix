@@ -4,9 +4,6 @@ import Login from '../views/Login.vue'
 import Resources from '../views/Resources.vue'
 import ResourceDetail from '../views/ResourceDetail.vue'
 import ResourceForm from '../views/ResourceForm.vue'
-import Tickets from '../views/Tickets.vue'
-import TicketDetail from '../views/TicketDetail.vue'
-import TicketForm from '../views/TicketForm.vue'
 import Users from '../views/Users.vue'
 import CloudAccounts from '../views/CloudAccounts.vue'
 import Placeholder from '../views/Placeholder.vue'
@@ -24,9 +21,6 @@ const routes = [
   { path: '/resources/new', component: ResourceForm, meta: { title: '新增资源', permission: 'resource.manage' } },
   { path: '/resources/:id', component: ResourceDetail, meta: { title: '资源详情', permission: 'resource.list' } },
   { path: '/resources/:id/edit', component: ResourceForm, meta: { title: '编辑资源', permission: 'resource.manage' } },
-  { path: '/tickets', component: Tickets, meta: { title: '工单', permission: 'resource.tickets' } },
-  { path: '/tickets/new', component: TicketForm, meta: { title: '新建工单', permission: 'resource.tickets' } },
-  { path: '/tickets/:id', component: TicketDetail, meta: { title: '工单详情', permission: 'resource.tickets' } },
   { path: '/users', component: Users, meta: { title: '用户管理', permission: 'system.users' } },
   { path: '/cloud-accounts', component: CloudAccounts, meta: { title: '云账号', permission: 'resource.cloud_accounts' } },
   { path: '/roles', component: Roles, meta: { title: '角色管理', permission: 'system.roles' } },

@@ -86,11 +86,8 @@ func defaultPermissions() []permSeed {
 		{Code: "system.permissions", Name: "权限管理", Type: "page", Parent: "system", Sort: 23},
 		{Code: "resource", Name: "资源管理", Type: "group", Sort: 30},
 		{Code: "resource.list", Name: "资源列表", Type: "page", Parent: "resource", Sort: 31},
-		{Code: "resource.tickets", Name: "工单", Type: "page", Parent: "resource", Sort: 32},
 		{Code: "resource.cloud_accounts", Name: "云账号", Type: "page", Parent: "resource", Sort: 33},
 		{Code: "resource.manage", Name: "资源维护", Type: "page", Parent: "resource", Sort: 34},
-		{Code: "resource.tickets.approve", Name: "工单审批", Type: "page", Parent: "resource", Sort: 35},
-		{Code: "resource.tickets.manage", Name: "工单处理", Type: "page", Parent: "resource", Sort: 36},
 		{Code: "release", Name: "发版管理", Type: "group", Sort: 40},
 		{Code: "release.tasks", Name: "发布任务", Type: "page", Parent: "release", Sort: 41},
 		{Code: "release.logs", Name: "日志管理", Type: "page", Parent: "release", Sort: 42},
@@ -103,9 +100,9 @@ func defaultPermissions() []permSeed {
 }
 
 func defaultRolePerms() map[string][]string {
-	all := []string{"home", "system", "system.users", "system.roles", "system.permissions", "system.credentials", "resource", "resource.list", "resource.tickets", "resource.cloud_accounts", "resource.manage", "resource.tickets.approve", "resource.tickets.manage", "release", "release.tasks", "release.logs", "assistant", "assistant.connection", "assistant.model", "assistant.run"}
-	ops := []string{"home", "resource", "resource.list", "resource.tickets", "resource.manage", "resource.tickets.manage", "release", "release.tasks", "release.logs", "system.credentials", "assistant", "assistant.run"}
-	req := []string{"home", "resource", "resource.list", "resource.tickets"}
+	all := []string{"home", "system", "system.users", "system.roles", "system.permissions", "system.credentials", "resource", "resource.list", "resource.cloud_accounts", "resource.manage", "release", "release.tasks", "release.logs", "assistant", "assistant.connection", "assistant.model", "assistant.run"}
+	ops := []string{"home", "resource", "resource.list", "resource.manage", "release", "release.tasks", "release.logs", "system.credentials", "assistant", "assistant.run"}
+	req := []string{"home", "resource", "resource.list"}
 	return map[string][]string{"admin": all, "ops": ops, "requester": req}
 }
 

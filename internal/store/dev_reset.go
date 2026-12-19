@@ -22,8 +22,6 @@ type ResetCounts struct {
 var resetResourceTableOrder = []string{
 	"resource_log",
 	"action_log",
-	"ticket_log",
-	"ticket",
 	"release_sign_request",
 	"release_task_run",
 	"release_task",
@@ -89,8 +87,6 @@ func buildResourceResetPlan(tx *sql.Tx) (*resourceResetPlan, error) {
 	}{
 		{"resource_log", ""},
 		{"action_log", ""},
-		{"ticket", "resource_id IS NOT NULL"},
-		{"ticket_log", "ticket_id IN (SELECT id FROM ticket WHERE resource_id IS NOT NULL)"},
 		{"diagnosis_connection_resource", ""},
 		{"diagnosis_run", "resource_id IS NOT NULL"},
 		{"resource", ""},
@@ -239,8 +235,6 @@ func executeResourceReset(tx *sql.Tx, plan *resourceResetPlan) error {
 	}{
 		{"resource_log", `DELETE FROM resource_log`},
 		{"action_log", `DELETE FROM action_log`},
-		{"ticket_log", `DELETE FROM ticket_log WHERE ticket_id IN (SELECT id FROM ticket WHERE resource_id IS NOT NULL)`},
-		{"ticket", `DELETE FROM ticket WHERE resource_id IS NOT NULL`},
 	}
 	for _, item := range deletes {
 		if err := execResetDelete(tx, item.table, plan.counts[item.table], item.query); err != nil {
