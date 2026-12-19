@@ -95,10 +95,10 @@ func defaultPermissions() []permSeed {
 		{Code: "release.tasks", Name: "发布任务", Type: "page", Parent: "release", Sort: 41},
 		{Code: "release.logs", Name: "日志管理", Type: "page", Parent: "release", Sort: 42},
 		{Code: "system.credentials", Name: "认证管理", Type: "page", Parent: "system", Sort: 24},
-		{Code: "assistant", Name: "AI助手", Type: "page", Sort: 50},
-		{Code: "assistant.connection", Name: "诊断连接", Type: "page", Sort: 51},
-		{Code: "assistant.model", Name: "模型配置", Type: "page", Sort: 52},
-		{Code: "assistant.run", Name: "AI诊断", Type: "page", Sort: 53},
+		{Code: "assistant", Name: "AI助手", Type: "group", Sort: 50},
+		{Code: "assistant.connection", Name: "诊断连接", Type: "page", Parent: "assistant", Sort: 51},
+		{Code: "assistant.model", Name: "模型配置", Type: "page", Parent: "assistant", Sort: 52},
+		{Code: "assistant.run", Name: "AI诊断", Type: "page", Parent: "assistant", Sort: 53},
 	}
 }
 
