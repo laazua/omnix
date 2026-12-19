@@ -48,7 +48,6 @@ const groups = computed<Group[]>(() => {
     ] },
     { name: '资源管理', icon: 'resource', permission: 'resource', items: [
       { label: '资源列表', to: '/resources', icon: 'resource', permission: 'resource.list' },
-      { label: '工单', to: '/tickets', icon: 'ticket', permission: 'resource.tickets' },
       { label: '云账号', to: '/cloud-accounts', icon: 'cloud', permission: 'resource.cloud_accounts' },
     ] },
     { name: '发版管理', icon: 'pipeline', permission: 'release', items: [
@@ -77,15 +76,13 @@ const breadcrumbs = computed(() => {
   if (!t || p === '/home' || p === '/login') return [] as {label:string; to?:string}[]
   const group =
     p.startsWith('/users') || p.startsWith('/roles') || p.startsWith('/permissions') || p.startsWith('/system/') || p === '/pipeline-auth' ? '系统管理' :
-    p.startsWith('/resources') || p.startsWith('/tickets') || p.startsWith('/cloud-accounts') ? '资源管理' :
+    p.startsWith('/resources') || p.startsWith('/cloud-accounts') ? '资源管理' :
     p.startsWith('/pipelines') || p.startsWith('/pipeline-logs') ? '发版管理' :
     p.startsWith('/assistant') ? 'AI助手' : ''
   const items: {label:string; to?:string}[] = []
   if (group) items.push({label: group})
   if (p.startsWith('/resources/') && p !== '/resources/new') items.push({label:'资源列表', to:'/resources'})
   if (p === '/resources/new') items.push({label:'资源列表', to:'/resources'})
-  if (p.startsWith('/tickets/') && p !== '/tickets/new') items.push({label:'工单', to:'/tickets'})
-  if (p === '/tickets/new') items.push({label:'工单', to:'/tickets'})
   items.push({label:t})
   return items
 })

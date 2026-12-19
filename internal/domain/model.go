@@ -11,14 +11,12 @@ import (
 )
 
 var (
-	Types          = []string{"物理服务器", "云主机", "数据库", "其他"}
-	Statuses       = []string{"空闲", "在用", "维护中", "已回收"}
-	Roles          = []string{"admin", "ops", "requester"}
-	TicketTypes    = []string{"申请", "回收"}
-	TicketStatuses = []string{"待审批", "已驳回", "待处理", "处理中", "已完成", "已取消"}
-	BillingCycles  = []string{"", "月付", "年付", "按量", "一次性"}
-	Required       = []string{"name", "type", "status", "owner", "department"}
-	Columns        = []string{
+	Types         = []string{"物理服务器", "云主机", "数据库", "其他"}
+	Statuses      = []string{"空闲", "在用", "维护中", "已回收"}
+	Roles         = []string{"admin", "ops", "requester"}
+	BillingCycles = []string{"", "月付", "年付", "按量", "一次性"}
+	Required      = []string{"name", "type", "status", "owner", "department"}
+	Columns       = []string{
 		"name", "type", "provider", "external_id", "cloud_account_id", "spec", "ip", "private_ip",
 		"region", "status", "owner", "department", "business_system",
 		"cost_center", "purchased_on", "expires_on", "billing_cycle", "cost_amount", "currency", "released_at", "tags", "notes",
@@ -157,25 +155,6 @@ func valueOrEmpty(v any) string {
 		return "空"
 	}
 	return s
-}
-
-type Ticket struct {
-	ID           int64
-	Type         string
-	Title        string
-	Requester    string
-	Department   string
-	ResourceType string
-	Spec         string
-	Quantity     int
-	Purpose      string
-	DueDate      string
-	Status       string
-	RejectReason string
-	Assignee     string
-	ResourceID   sql.NullInt64
-	CreatedAt    string
-	UpdatedAt    string
 }
 
 func Now() string {

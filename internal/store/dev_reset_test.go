@@ -23,7 +23,6 @@ var devResetPreservedTables = []string{
 
 type resourceResetFixture struct {
 	resourceA, resourceB          int64
-	linkedTicket, unlinkedTicket  int64
 	linkedTask, unlinkedTask      int64
 	linkedRun, unlinkedRun        int64
 	signTask, signRun             int64
@@ -86,13 +85,6 @@ func seedResourceResetFixture(t *testing.T, db *sql.DB) resourceResetFixture {
 	devResetExec(t, db, `INSERT INTO resource_log(resource_id,actor,action,changes,created_at) VALUES (?,?,?,?,?)`, f.resourceB, "alice", "create", "{}", now)
 	devResetExec(t, db, `INSERT INTO action_log(resource_id,actor,action_id,action_name,connector,status,created_at) VALUES (?,?,?,?,?,?,?)`,
 		f.resourceA, "alice", "restart", "重启", "ssh", "success", now)
-
-	f.linkedTicket = devResetInsertID(t, db, `INSERT INTO ticket(type,title,requester,status,resource_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
-		"回收", "回收测试主机", "alice", "已完成", f.resourceA, now, now)
-	f.unlinkedTicket = devResetInsertID(t, db, `INSERT INTO ticket(type,title,requester,status,resource_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
-		"申请", "待分配主机", "bob", "待处理", nil, now, now)
-	devResetExec(t, db, `INSERT INTO ticket_log(ticket_id,actor,action,changes,created_at) VALUES (?,?,?,?,?)`, f.linkedTicket, "alice", "create", "{}", now)
-	devResetExec(t, db, `INSERT INTO ticket_log(ticket_id,actor,action,changes,created_at) VALUES (?,?,?,?,?)`, f.unlinkedTicket, "bob", "create", "{}", now)
 
 	f.linkedTask = devResetInsertID(t, db, `INSERT INTO release_task(name,type,status,resource_id,resource_ids,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
 		"dev-reset-linked", "ssh", "success", f.resourceA, fmt.Sprintf("[%d]", f.resourceA), now, now)
@@ -167,8 +159,6 @@ func TestResetResourceDomainRemovesResourceDataAndKeepsConfig(t *testing.T) {
 	want := map[string]int64{
 		"resource_log":                  2,
 		"action_log":                    1,
-		"ticket_log":                    1,
-		"ticket":                        1,
 		"release_sign_request":          2,
 		"release_task_run":              1,
 		"release_task":                  1,
@@ -200,8 +190,6 @@ func TestResetResourceDomainRemovesResourceDataAndKeepsConfig(t *testing.T) {
 	wantAfter := map[string]int64{
 		"resource_log":                  0,
 		"action_log":                    0,
-		"ticket_log":                    1,
-		"ticket":                        1,
 		"release_sign_request":          2,
 		"release_task_run":              1,
 		"release_task":                  1,
@@ -221,7 +209,6 @@ func TestResetResourceDomainRemovesResourceDataAndKeepsConfig(t *testing.T) {
 	}
 
 	for table, id := range map[string]int64{
-		"ticket":               f.unlinkedTicket,
 		"release_task":         f.unlinkedTask,
 		"release_task_run":     f.unlinkedRun,
 		"release_sign_request": f.signUnlinked,
@@ -235,7 +222,6 @@ func TestResetResourceDomainRemovesResourceDataAndKeepsConfig(t *testing.T) {
 		t.Fatalf("expected diagnosis sign request %d preserved", f.signDiagnosis)
 	}
 	for table, id := range map[string]int64{
-		"ticket":               f.linkedTicket,
 		"release_task":         f.linkedTask,
 		"release_task_run":     f.linkedRun,
 		"release_sign_request": f.signTask,

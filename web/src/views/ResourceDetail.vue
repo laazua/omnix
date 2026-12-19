@@ -23,11 +23,6 @@ async function load(){
 }
 function tags(){ try { return JSON.parse(r.value?.tags||'[]') } catch { return [] } }
 async function doDelete(){ const ok = await confirmDialog({title:'删除资源', message:'确认删除该资源？删除后不可恢复。', okText:'删除', tone:'danger'}); if(!ok) return; try { await api.deleteResource(r.value.id); pushToast('资源已删除','success'); router.push('/resources?flash=已删除') } catch(e:any){ error.value=e.message; pushToast(e.message,'error') } }
-async function doRelease(){
-  // create release ticket via tickets API? original did POST /tickets form. easier: create ticket
-  try { const d = await api.createTicket({type:'回收', resource_id:r.value.id}); router.push(`/tickets/${d.id}`) }
-  catch(e:any){ error.value=e.message }
-}
 async function runAction(a:any){
   flash.value=''; error.value=''
   try {
@@ -50,7 +45,6 @@ onMounted(async()=>{ await load(); if(route.query.flash) flash.value=String(rout
         <a class="btn" :href="`/resources/${r.id}/edit`" @click.prevent="router.push(`/resources/${r.id}/edit`)">编辑</a>
         <form style="display:inline" @submit.prevent="doDelete"><button class="btn danger" type="submit">删除</button></form>
       </template>
-      <form v-if="r.status==='在用'" style="display:inline" @submit.prevent="doRelease"><button class="btn ghost" type="submit">申请回收</button></form>
       <form v-for="a in actions" :key="a.ID||a.id" style="display:inline" @submit.prevent="runAction(a)"><button class="btn ghost" type="submit">{{a.Name||a.name}}</button></form>
     </div>
   </div>
