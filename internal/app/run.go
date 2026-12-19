@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
@@ -56,7 +57,9 @@ func Run() error {
 		syncer = cloud.NewSyncerWithRegistry(cloud.NewSandboxProviderRegistry())
 		log.Printf("Omnix cloud sandbox mode enabled")
 	}
-	notify.StartScheduler()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	notify.StartScheduler(ctx)
 	srv := newHTTPServer(addr, httpapi.NewApp(actions, syncer))
 	if err := configureServerTLS(srv); err != nil {
 		return err

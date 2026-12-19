@@ -2,6 +2,7 @@ package sshauth
 
 import (
 	"fmt"
+	"omnix/internal/domain"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +33,7 @@ func ReadSSHCAPublicKey() (SSHPublicKeyInfo, error) {
 	}
 	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(strings.TrimSpace(string(b))))
 	if err != nil {
-		return SSHPublicKeyInfo{}, fmt.Errorf("SSH CA 公钥格式无效: %v", err)
+		return SSHPublicKeyInfo{}, domain.NewValidationError("SSH CA 公钥格式无效")
 	}
 	return SSHPublicKeyInfo{
 		Path:        path,

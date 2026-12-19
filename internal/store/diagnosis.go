@@ -167,7 +167,7 @@ func validateDiagnosisCredential(connType string, cred *domain.ReleaseCredential
 	switch connType {
 	case "ssh":
 		if cred.Type != "ssh" || (cred.AuthType != "" && cred.AuthType != "password" && cred.AuthType != "private_key" && cred.AuthType != "ssh_cert" && cred.AuthType != "ssh_ca_agent") {
-			return fmt.Errorf("SSH 诊断仅支持 SSH 凭证（password/private_key/ssh_cert/ssh_ca_agent）")
+			return domain.NewValidationError("SSH 诊断仅支持 SSH 凭证（password/private_key/ssh_cert/ssh_ca_agent）")
 		}
 		if cred.AuthType == "ssh_ca_agent" {
 			if _, _, msgs := normalizeSSHCAMeta(cred.Meta); len(msgs) > 0 {
@@ -238,7 +238,7 @@ func CreateDiagnosisConnection(name, connType, host string, port int, username, 
 	}
 	if connType == "ssh" {
 		if len(resourceIDs) == 0 {
-			return 0, fmt.Errorf("SSH 连接必须关联至少一个主机资源")
+			return 0, domain.NewValidationError("SSH 连接必须关联至少一个主机资源")
 		}
 		// resource-driven: host/port/username come from resource + credential
 		host, username = "", ""
@@ -384,7 +384,7 @@ func UpdateDiagnosisConnection(id int64, name, connType, host string, port int, 
 	}
 	if connType == "ssh" {
 		if len(resourceIDs) == 0 {
-			return fmt.Errorf("SSH 连接必须关联至少一个主机资源")
+			return domain.NewValidationError("SSH 连接必须关联至少一个主机资源")
 		}
 		// resource-driven: host/port/username come from resource + credential
 		host, username = "", ""
@@ -472,12 +472,12 @@ func selectDiagnosisTargetResource(conn *DiagnosisConnection, resourceID *int64)
 				return *resourceID, nil
 			}
 		}
-		return 0, fmt.Errorf("目标资源不属于该连接")
+		return 0, domain.NewValidationError("目标资源不属于该连接")
 	}
 	if len(conn.ResourceIDs) == 1 {
 		return conn.ResourceIDs[0], nil
 	}
-	return 0, fmt.Errorf("请选择目标主机")
+	return 0, domain.NewValidationError("请选择目标主机")
 }
 
 func ResolveDiagnosisConnectionAuth(conn *DiagnosisConnection, resourceID *int64) (*DiagnosisResolvedAuth, error) {
@@ -739,7 +739,7 @@ func MarshalEvidence(v any) string {
 func ValidateDiagnosisSymptom(s string) error {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return fmt.Errorf("故障现象不能为空")
+		return domain.NewValidationError("故障现象不能为空")
 	}
 	if len([]rune(s)) > 2000 {
 		return fmt.Errorf("故障现象过长")

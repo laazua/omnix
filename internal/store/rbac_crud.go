@@ -346,7 +346,7 @@ func CreatePermission(code, name, typ string, parentID sql.NullInt64, sort int) 
 	case err != nil:
 		return 0, err
 	case exists > 0:
-		return 0, fmt.Errorf("权限 code 已存在: %s", code)
+		return 0, domain.NewValidationError("权限 code 已存在: " + code)
 	}
 	now := domain.Now()
 	var idOut int64
@@ -369,7 +369,7 @@ func UpdatePermission(id int64, code, name, typ string, parentID sql.NullInt64, 
 		return err
 	}
 	if exists > 0 {
-		return fmt.Errorf("权限 code 已存在: %s", code)
+		return domain.NewValidationError("权限 code 已存在: " + code)
 	}
 	res, err := db.Exec(`UPDATE permission SET code=$1, name=$2, type=$3, parent_id=$4, sort=$5, updated_at=$6 WHERE id=$7`,
 		code, strings.TrimSpace(name), typ, parentID, sort, domain.Now(), id)
@@ -550,7 +550,7 @@ func GetUserByID(id int64) (*domain.User, error) {
 func CreateUserWithRoles(username, password string, roleIDs []int64) error {
 	username = strings.TrimSpace(username)
 	if username == "" || password == "" {
-		return fmt.Errorf("用户名和密码不能为空")
+		return domain.NewValidationError("用户名和密码不能为空")
 	}
 	if err := validatePasswordStrength(username, password); err != nil {
 		return err
@@ -570,6 +570,9 @@ func CreateUserWithRoles(username, password string, roleIDs []int64) error {
 	var uid int64
 	if err := tx.QueryRow(`INSERT INTO "user" (username,password_hash,role) VALUES ($1,$2,$3) RETURNING id`, username, hash, "requester").Scan(&uid); err != nil {
 		tx.Rollback()
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return domain.NewValidationError("用户名已存在")
+		}
 		return err
 	}
 	seen := map[int64]bool{}

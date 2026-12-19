@@ -55,30 +55,13 @@ func DatePlus(days int) string {
 }
 
 func ListExpiryBuckets() ([]ExpiryBucket, error) {
-	db, err := store.Open()
-	if err != nil {
-		return nil, err
-	}
 	buckets := []ExpiryBucket{{Days: 30, Label: "30天后到期"}, {Days: 7, Label: "7天后到期"}, {Days: 1, Label: "1天后到期"}}
 	for i := range buckets {
-		date := DatePlus(buckets[i].Days)
-		rows, err := db.Query(store.ResourceSelect+" WHERE released_at='' AND expires_on=? ORDER BY department, name, id", date)
+		items, err := store.ListResourcesExpiringOn(DatePlus(buckets[i].Days))
 		if err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			r, err := store.ScanResource(rows)
-			if err != nil {
-				rows.Close()
-				return nil, err
-			}
-			buckets[i].Items = append(buckets[i].Items, r)
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		rows.Close()
+		buckets[i].Items = items
 	}
 	return buckets, nil
 }
@@ -105,22 +88,11 @@ func ExpirySummaryText(buckets []ExpiryBucket) string {
 }
 
 func HasNotificationSent(day, kind string) (bool, error) {
-	db, err := store.Open()
-	if err != nil {
-		return false, err
-	}
-	var n int
-	err = db.QueryRow(`SELECT COUNT(1) FROM notification_sent WHERE day=$1 AND kind=$2`, day, kind).Scan(&n)
-	return n > 0, err
+	return store.HasNotificationSent(day, kind)
 }
 
 func MarkNotificationSent(day, kind string) error {
-	db, err := store.Open()
-	if err != nil {
-		return err
-	}
-	_, err = db.Exec(`INSERT INTO notification_sent(day, kind, sent_at) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, day, kind, domain.Now())
-	return err
+	return store.MarkNotificationSent(day, kind)
 }
 
 func SendWebhook(ctx context.Context, name, url, body string) NotifyResult {
@@ -224,7 +196,7 @@ func RunExpiryNotification(force bool) ([]NotifyResult, string, error) {
 	return results, "已发送到期汇总", nil
 }
 
-func StartScheduler() {
+func StartScheduler(ctx context.Context) {
 	if !Enabled() {
 		return
 	}
@@ -232,17 +204,21 @@ func StartScheduler() {
 	go func() {
 		ticker := time.NewTicker(1 * time.Minute)
 		defer ticker.Stop()
-		for range ticker.C {
-			now := time.Now()
-			if now.Hour() != hour || now.Minute() != 0 {
-				continue
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				if now.Hour() != hour || now.Minute() != 0 {
+					continue
+				}
+				results, msg, err := RunExpiryNotification(false)
+				if err != nil {
+					log.Printf("expiry notify failed: %v", err)
+					continue
+				}
+				log.Printf("expiry notify: %s %+v", msg, results)
 			}
-			results, msg, err := RunExpiryNotification(false)
-			if err != nil {
-				log.Printf("expiry notify failed: %v", err)
-				continue
-			}
-			log.Printf("expiry notify: %s %+v", msg, results)
 		}
 	}()
 	log.Printf("expiry notification scheduler enabled: hour=%d", hour)
