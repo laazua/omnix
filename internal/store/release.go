@@ -1,7 +1,10 @@
 package store
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,6 +89,14 @@ func MigrateRelease(db *sql.DB) error {
 		}
 		_, _ = db.Exec(`ALTER TABLE release_credential ADD COLUMN IF NOT EXISTS auth_type TEXT NOT NULL DEFAULT ''`)
 		_, _ = db.Exec(`ALTER TABLE release_task ADD COLUMN IF NOT EXISTS resource_ids TEXT NOT NULL DEFAULT '[]'`)
+		_, _ = db.Exec(`ALTER TABLE release_task ADD COLUMN IF NOT EXISTS webhook_token_enc TEXT NOT NULL DEFAULT ''`)
+		_, _ = db.Exec(`ALTER TABLE release_task ADD COLUMN IF NOT EXISTS webhook_token_nonce TEXT NOT NULL DEFAULT ''`)
+		_, _ = db.Exec(`ALTER TABLE release_task ADD COLUMN IF NOT EXISTS webhook_token_hash TEXT NOT NULL DEFAULT ''`)
+		_, _ = db.Exec(`ALTER TABLE release_task ADD COLUMN IF NOT EXISTS webhook_enabled BOOLEAN NOT NULL DEFAULT TRUE`)
+		_, _ = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_release_task_webhook_hash ON release_task(webhook_token_hash) WHERE webhook_token_hash <> ''`)
+		if err := backfillReleaseTaskWebhooks(db); err != nil {
+			return err
+		}
 		return nil
 	}
 	stmts := []string{
@@ -159,6 +170,14 @@ func MigrateRelease(db *sql.DB) error {
 	}
 	_, _ = db.Exec(`ALTER TABLE release_credential ADD COLUMN auth_type TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE release_task ADD COLUMN resource_ids TEXT NOT NULL DEFAULT '[]'`)
+	_, _ = db.Exec(`ALTER TABLE release_task ADD COLUMN webhook_token_enc TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE release_task ADD COLUMN webhook_token_nonce TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE release_task ADD COLUMN webhook_token_hash TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE release_task ADD COLUMN webhook_enabled INTEGER NOT NULL DEFAULT 1`)
+	_, _ = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_release_task_webhook_hash ON release_task(webhook_token_hash) WHERE webhook_token_hash <> ''`)
+	if err := backfillReleaseTaskWebhooks(db); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -548,6 +567,54 @@ func normalizeAnsibleReleaseConfig(config map[string]any) (map[string]any, error
 	return config, nil
 }
 
+func newReleaseWebhookToken() (plain, enc, nonce, hash string, err error) {
+	plain, err = RandomToken()
+	if err != nil {
+		return "", "", "", "", err
+	}
+	enc, nonce, err = EncryptSecret(plain)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	sum := sha256.Sum256([]byte(plain))
+	hash = hex.EncodeToString(sum[:])
+	return plain, enc, nonce, hash, nil
+}
+
+func hashReleaseWebhookToken(token string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(token)))
+	return hex.EncodeToString(sum[:])
+}
+
+func backfillReleaseTaskWebhooks(db *sql.DB) error {
+	rows, err := db.Query(`SELECT id FROM release_task WHERE webhook_token_hash='' OR webhook_token_enc='' OR webhook_token_nonce=''`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		_, enc, nonce, hash, err := newReleaseWebhookToken()
+		if err != nil {
+			return err
+		}
+		if _, err := db.Exec(`UPDATE release_task SET webhook_token_enc=$1, webhook_token_nonce=$2, webhook_token_hash=$3, webhook_enabled=CASE WHEN webhook_enabled=0 THEN 0 ELSE 1 END WHERE id=$4`, enc, nonce, hash, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func CreateReleaseTask(name, typ string, credentialID, resourceID int64, resourceIDs []int64, config map[string]any, createdBy string) (int64, error) {
 	name = strings.TrimSpace(name)
 	typ = strings.TrimSpace(typ)
@@ -577,34 +644,59 @@ func CreateReleaseTask(name, typ string, credentialID, resourceID int64, resourc
 	if err != nil {
 		return 0, err
 	}
+	_, enc, nonce, hash, err := newReleaseWebhookToken()
+	if err != nil {
+		return 0, err
+	}
 	now := domain.Now()
-	res, err := db.Exec(`INSERT INTO release_task(name,type,status,credential_id,resource_id,resource_ids,config_json,log_text,created_by,started_at,finished_at,created_at,updated_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, name, typ, "pending", credentialID, resourceID, marshalReleaseResourceIDs(ids), string(b), "", createdBy, "", "", now, now)
+	res, err := db.Exec(`INSERT INTO release_task(name,type,status,credential_id,resource_id,resource_ids,config_json,log_text,created_by,started_at,finished_at,created_at,updated_at,webhook_token_enc,webhook_token_nonce,webhook_token_hash,webhook_enabled)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, name, typ, "pending", credentialID, resourceID, marshalReleaseResourceIDs(ids), string(b), "", createdBy, "", "", now, now, enc, nonce, hash, 1)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
 }
 
+func scanReleaseTask(scanner interface{ Scan(dest ...any) error }) (domain.ReleaseTask, error) {
+	var t domain.ReleaseTask
+	var rawIDs string
+	var enc, nonce, hash string
+	var enabled int
+	if err := scanner.Scan(&t.ID, &t.Name, &t.Type, &t.Status, &t.CredentialID, &t.ResourceID, &rawIDs, &t.Config, &t.CreatedBy, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt, &enc, &nonce, &hash, &enabled); err != nil {
+		return domain.ReleaseTask{}, err
+	}
+	t.ResourceIDs = parseReleaseResourceIDs(rawIDs, t.ResourceID)
+	t.ResourceID = firstReleaseResourceID(t.ResourceIDs)
+	t.WebhookEnabled = enabled != 0
+	if enc != "" && nonce != "" {
+		plain, err := DecryptSecret(enc, nonce)
+		if err != nil {
+			return domain.ReleaseTask{}, err
+		}
+		t.WebhookToken = plain
+	}
+	_ = hash
+	return t, nil
+}
+
+const releaseTaskSelect = `SELECT id,name,type,status,credential_id,resource_id,resource_ids,config_json,created_by,started_at,finished_at,created_at,updated_at,webhook_token_enc,webhook_token_nonce,webhook_token_hash,webhook_enabled FROM release_task`
+
 func ListReleaseTasks() ([]domain.ReleaseTask, error) {
 	db, err := Open()
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT id,name,type,status,credential_id,resource_id,resource_ids,config_json,created_by,started_at,finished_at,created_at,updated_at FROM release_task ORDER BY id DESC LIMIT 200`)
+	rows, err := db.Query(releaseTaskSelect + ` ORDER BY id DESC LIMIT 200`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []domain.ReleaseTask
 	for rows.Next() {
-		var t domain.ReleaseTask
-		var rawIDs string
-		if err := rows.Scan(&t.ID, &t.Name, &t.Type, &t.Status, &t.CredentialID, &t.ResourceID, &rawIDs, &t.Config, &t.CreatedBy, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		t, err := scanReleaseTask(rows)
+		if err != nil {
 			return nil, err
 		}
-		t.ResourceIDs = parseReleaseResourceIDs(rawIDs, t.ResourceID)
-		t.ResourceID = firstReleaseResourceID(t.ResourceIDs)
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -617,8 +709,10 @@ func GetReleaseTask(id int64) (*domain.ReleaseTask, error) {
 	}
 	var t domain.ReleaseTask
 	var rawIDs string
-	err = db.QueryRow(`SELECT id,name,type,status,credential_id,resource_id,resource_ids,config_json,log_text,created_by,started_at,finished_at,created_at,updated_at FROM release_task WHERE id=$1`, id).
-		Scan(&t.ID, &t.Name, &t.Type, &t.Status, &t.CredentialID, &t.ResourceID, &rawIDs, &t.Config, &t.LogText, &t.CreatedBy, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt)
+	var enc, nonce, hash string
+	var enabled int
+	err = db.QueryRow(`SELECT id,name,type,status,credential_id,resource_id,resource_ids,config_json,created_by,started_at,finished_at,created_at,updated_at,webhook_token_enc,webhook_token_nonce,webhook_token_hash,webhook_enabled,log_text FROM release_task WHERE id=$1`, id).
+		Scan(&t.ID, &t.Name, &t.Type, &t.Status, &t.CredentialID, &t.ResourceID, &rawIDs, &t.Config, &t.CreatedBy, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt, &enc, &nonce, &hash, &enabled, &t.LogText)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -627,7 +721,95 @@ func GetReleaseTask(id int64) (*domain.ReleaseTask, error) {
 	}
 	t.ResourceIDs = parseReleaseResourceIDs(rawIDs, t.ResourceID)
 	t.ResourceID = firstReleaseResourceID(t.ResourceIDs)
+	t.WebhookEnabled = enabled != 0
+	if enc != "" && nonce != "" {
+		plain, err := DecryptSecret(enc, nonce)
+		if err != nil {
+			return nil, err
+		}
+		t.WebhookToken = plain
+	}
+	_ = hash
 	return &t, nil
+}
+
+func GetReleaseTaskByWebhookToken(token string) (*domain.ReleaseTask, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return nil, nil
+	}
+	db, err := Open()
+	if err != nil {
+		return nil, err
+	}
+	h := hashReleaseWebhookToken(token)
+	var t domain.ReleaseTask
+	var rawIDs string
+	var enc, nonce, hash string
+	var enabled int
+	err = db.QueryRow(`SELECT id,name,type,status,credential_id,resource_id,resource_ids,config_json,created_by,started_at,finished_at,created_at,updated_at,webhook_token_enc,webhook_token_nonce,webhook_token_hash,webhook_enabled,log_text FROM release_task WHERE webhook_token_hash=$1`, h).
+		Scan(&t.ID, &t.Name, &t.Type, &t.Status, &t.CredentialID, &t.ResourceID, &rawIDs, &t.Config, &t.CreatedBy, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt, &enc, &nonce, &hash, &enabled, &t.LogText)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	plain, err := DecryptSecret(enc, nonce)
+	if err != nil {
+		return nil, err
+	}
+	if subtle.ConstantTimeCompare([]byte(plain), []byte(token)) != 1 {
+		return nil, nil
+	}
+	t.ResourceIDs = parseReleaseResourceIDs(rawIDs, t.ResourceID)
+	t.ResourceID = firstReleaseResourceID(t.ResourceIDs)
+	t.WebhookEnabled = enabled != 0
+	t.WebhookToken = plain
+	if !t.WebhookEnabled {
+		return nil, nil
+	}
+	return &t, nil
+}
+
+func RegenerateReleaseTaskWebhook(id int64) (*domain.ReleaseTask, error) {
+	db, err := Open()
+	if err != nil {
+		return nil, err
+	}
+	_, enc, nonce, hash, err := newReleaseWebhookToken()
+	if err != nil {
+		return nil, err
+	}
+	res, err := db.Exec(`UPDATE release_task SET webhook_token_enc=$1, webhook_token_nonce=$2, webhook_token_hash=$3, updated_at=$4 WHERE id=$5`, enc, nonce, hash, domain.Now(), id)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, nil
+	}
+	return GetReleaseTask(id)
+}
+
+func SetReleaseTaskWebhookEnabled(id int64, enabled bool) (*domain.ReleaseTask, error) {
+	db, err := Open()
+	if err != nil {
+		return nil, err
+	}
+	v := 0
+	if enabled {
+		v = 1
+	}
+	res, err := db.Exec(`UPDATE release_task SET webhook_enabled=$1, updated_at=$2 WHERE id=$3`, v, domain.Now(), id)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, nil
+	}
+	return GetReleaseTask(id)
 }
 
 func UpdateReleaseTaskStatus(id int64, status, logText, startedAt, finishedAt string) error {

@@ -63,17 +63,31 @@ func (l *logSink) String() string {
 	return ""
 }
 
-func Run(taskID int64) {
+func Run(taskID int64, actor string) {
+	run(taskID, actor, false)
+}
+
+// RunMarked executes a task that has already been atomically marked running.
+func RunMarked(taskID int64, actor string) {
+	run(taskID, actor, true)
+}
+
+func run(taskID int64, actor string, alreadyMarked bool) {
 	task, err := store.GetReleaseTask(taskID)
 	if err != nil || task == nil {
 		_ = store.FinishReleaseTask(taskID, "failed", "任务不存在: "+fmt.Sprint(err))
 		return
 	}
-	ok, err := store.MarkReleaseTaskRunning(taskID)
-	if err != nil || !ok {
-		return
+	if !alreadyMarked {
+		ok, err := store.MarkReleaseTaskRunning(taskID)
+		if err != nil || !ok {
+			return
+		}
 	}
-	runID, _ := store.CreateReleaseTaskRun(taskID, task.Name, task.CreatedBy)
+	if strings.TrimSpace(actor) == "" {
+		actor = task.CreatedBy
+	}
+	runID, _ := store.CreateReleaseTaskRun(taskID, task.Name, actor)
 	sink := &logSink{taskID: taskID, runID: runID, last: time.Now()}
 	logText, runErr := runTask(*task, sink)
 	sink.Flush()

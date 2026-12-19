@@ -21,20 +21,22 @@ type ReleaseCredential struct {
 }
 
 type ReleaseTask struct {
-	ID           int64   `json:"id"`
-	Name         string  `json:"name"`
-	Type         string  `json:"type"`
-	Status       string  `json:"status"`
-	CredentialID int64   `json:"credential_id"`
-	ResourceID   int64   `json:"resource_id,omitempty"`
-	ResourceIDs  []int64 `json:"resource_ids,omitempty"`
-	Config       string  `json:"config"`
-	LogText      string  `json:"log_text,omitempty"`
-	CreatedBy    string  `json:"created_by"`
-	StartedAt    string  `json:"started_at,omitempty"`
-	FinishedAt   string  `json:"finished_at,omitempty"`
-	CreatedAt    string  `json:"created_at"`
-	UpdatedAt    string  `json:"updated_at"`
+	ID             int64   `json:"id"`
+	Name           string  `json:"name"`
+	Type           string  `json:"type"`
+	Status         string  `json:"status"`
+	CredentialID   int64   `json:"credential_id"`
+	ResourceID     int64   `json:"resource_id,omitempty"`
+	ResourceIDs    []int64 `json:"resource_ids,omitempty"`
+	Config         string  `json:"config"`
+	LogText        string  `json:"log_text,omitempty"`
+	CreatedBy      string  `json:"created_by"`
+	StartedAt      string  `json:"started_at,omitempty"`
+	FinishedAt     string  `json:"finished_at,omitempty"`
+	CreatedAt      string  `json:"created_at"`
+	UpdatedAt      string  `json:"updated_at"`
+	WebhookEnabled bool    `json:"webhook_enabled"`
+	WebhookToken   string  `json:"webhook_token,omitempty"`
 }
 
 type ReleaseTaskRun struct {
