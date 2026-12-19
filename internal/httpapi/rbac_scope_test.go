@@ -71,15 +71,15 @@ func TestRBACScope_UserCannotAssignPrivilegedRole(t *testing.T) {
 	umRoleID := int64(roleObj["id"].(float64))
 
 	resp, body = env.postJSON("/api/users", map[string]any{
-		"username": "um", "password": "pw12345", "role_ids": []int64{umRoleID},
+		"username": "um", "password": "Str0ng!Pass1", "role_ids": []int64{umRoleID},
 	})
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
 		t.Fatalf("create user status=%d body=%s", resp.StatusCode, body)
 	}
 
-	env.mustLogin("um", "pw12345")
+	env.mustLogin("um", "Str0ng!Pass1")
 	resp, body = env.postJSON("/api/users", map[string]any{
-		"username": "evil", "password": "pw12345", "role_ids": []int64{adminRole},
+		"username": "evil", "password": "Str0ng!Pass1", "role_ids": []int64{adminRole},
 	})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected 403, got %d body=%s", resp.StatusCode, body)
@@ -108,13 +108,13 @@ func TestRBACScope_RoleCannotGrantPermissionsOutsideCaller(t *testing.T) {
 	rmRoleID := int64(roleObj["id"].(float64))
 
 	resp, body = env.postJSON("/api/users", map[string]any{
-		"username": "rm", "password": "pw12345", "role_ids": []int64{rmRoleID},
+		"username": "rm", "password": "Str0ng!Pass1", "role_ids": []int64{rmRoleID},
 	})
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
 		t.Fatalf("create user status=%d body=%s", resp.StatusCode, body)
 	}
 
-	env.mustLogin("rm", "pw12345")
+	env.mustLogin("rm", "Str0ng!Pass1")
 	resp, body = env.putJSON("/api/roles/"+fmt.Sprintf("%d", rmRoleID), map[string]any{
 		"name": "角色管理员", "description": "", "permission_ids": []int64{sysRolesPerm, sysPermsPerm},
 	})

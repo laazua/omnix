@@ -139,7 +139,7 @@ func TestRBACRoleAndPermissionCRUD(t *testing.T) {
 
 func TestRBACUserRolesAndPermissionUnion(t *testing.T) {
 	_ = setupStoreTestDB(t)
-	if err := CreateUserWithRoles("multi", "pw", []int64{}); err != nil {
+	if err := CreateUserWithRoles("multi", "Str0ng!Pass1", []int64{}); err != nil {
 		t.Fatal(err)
 	}
 	u, err := GetUser("multi")
@@ -178,7 +178,7 @@ func TestRBACUserRolesAndPermissionUnion(t *testing.T) {
 		t.Fatalf("rbac not loaded: %+v", u2)
 	}
 
-	if err := UpdateUser(u.ID, "newpw", []int64{req.ID}); err != nil {
+	if err := UpdateUser(u.ID, "N3w!Strong1", []int64{req.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if err := DeleteUser(u.ID); err != nil {

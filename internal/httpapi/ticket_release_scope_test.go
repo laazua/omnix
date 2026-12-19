@@ -33,12 +33,12 @@ func TestResourceReleaseRequiresTicketPermission(t *testing.T) {
 		roleObj = roleRes
 	}
 	roleID := int64(roleObj["id"].(float64))
-	resp, body = env.postJSON("/api/users", map[string]any{"username": "viewer", "password": "pw12345", "role_ids": []int64{roleID}})
+	resp, body = env.postJSON("/api/users", map[string]any{"username": "viewer", "password": "Str0ng!Pass1", "role_ids": []int64{roleID}})
 	if resp.StatusCode != 201 && resp.StatusCode != 200 {
 		t.Fatalf("create user status=%d body=%s", resp.StatusCode, body)
 	}
 
-	env.mustLogin("viewer", "pw12345")
+	env.mustLogin("viewer", "Str0ng!Pass1")
 	resp, body = env.postJSON(fmt.Sprintf("/api/resources/%d/release", id), map[string]any{})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected 403, got %d body=%s", resp.StatusCode, body)

@@ -9,7 +9,7 @@ func TestSessionVersionMigrationAndBump(t *testing.T) {
 		t.Fatal("expected no row")
 	}
 	// create a user via normal path
-	if err := CreateUserWithRoles("u1", "pw12345", nil); err != nil {
+	if err := CreateUserWithRoles("u1", "Str0ng!Pass1", nil); err != nil {
 		t.Fatal(err)
 	}
 	u, err := GetUser("u1")
@@ -19,7 +19,7 @@ func TestSessionVersionMigrationAndBump(t *testing.T) {
 	if u.SessionVersion != 1 {
 		t.Fatalf("v=%d", u.SessionVersion)
 	}
-	if err := UpdateUser(u.ID, "newpw123", nil); err != nil {
+	if err := UpdateUser(u.ID, "N3w!Strong1", nil); err != nil {
 		t.Fatal(err)
 	}
 	u2, _ := GetUser("u1")

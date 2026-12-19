@@ -13,10 +13,10 @@ func TestLastAdminGuardConcurrentDemote(t *testing.T) {
 		t.Fatal(err)
 	}
 	// create two admin users
-	if err := CreateUserWithRoles("a1", "pw12345", []int64{adminRoleID}); err != nil {
+	if err := CreateUserWithRoles("a1", "Str0ng!Pass1", []int64{adminRoleID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := CreateUserWithRoles("a2", "pw12345", []int64{adminRoleID}); err != nil {
+	if err := CreateUserWithRoles("a2", "Str0ng!Pass1", []int64{adminRoleID}); err != nil {
 		t.Fatal(err)
 	}
 	u1, _ := GetUser("a1")

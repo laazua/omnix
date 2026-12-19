@@ -23,6 +23,22 @@ const showDrawer = ref(false)
 const q = ref('')
 const page = ref(1)
 const pageSize = ref(10)
+const PASSWORD_RULE = '至少 8 位，且包含大写字母/小写字母/数字/符号中的 3 类，不能与用户名相同或包含用户名'
+function passwordStrengthError(name: string, pw: string): string {
+  if (pw.length < 8) return PASSWORD_RULE
+  let classes = 0
+  if (/[A-Z]/.test(pw)) classes++
+  if (/[a-z]/.test(pw)) classes++
+  if (/[0-9]/.test(pw)) classes++
+  if (/[^A-Za-z0-9]/.test(pw)) classes++
+  if (classes < 3) return PASSWORD_RULE
+  const n = name.trim().toLowerCase()
+  if (n) {
+    const p = pw.toLowerCase()
+    if (p === n || p.includes(n)) return PASSWORD_RULE
+  }
+  return ''
+}
 const filteredUsers = computed(() => {
   const kw = q.value.trim().toLowerCase()
   if (!kw) return users.value
@@ -70,6 +86,12 @@ async function load() {
 async function save() {
   error.value = ''
   flash.value = ''
+  const name = editing.value ? editing.value.username : username.value
+  const pw = password.value
+  if (!editing.value || pw) {
+    const msg = passwordStrengthError(name, pw)
+    if (msg) { error.value = msg; return }
+  }
   try {
     if (editing.value) {
       await api.updateUser(editing.value.id, { password: password.value, role_ids: selected.value })
@@ -148,7 +170,7 @@ onMounted(load)
     <div v-if="error" class="flash error" style="margin-bottom:12px">{{ error }}</div>
     <div class="form-grid drawer-form">
       <label>用户名<input name="username" v-model="username" :disabled="!!editing" required /></label>
-      <label>{{ editing ? '新密码（留空不变）' : '密码' }}<input name="password" v-model="password" type="password" :required="!editing" /></label>
+      <label>{{ editing ? '新密码（留空不变）' : '密码' }}<input name="password" v-model="password" type="password" :required="!editing" /><span class="muted" style="font-size:12px">{{ PASSWORD_RULE }}</span></label>
       <div class="wide">
         <span class="field-label">角色</span>
         <div class="collapse-picker">
