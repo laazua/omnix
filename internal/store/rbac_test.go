@@ -226,3 +226,20 @@ func TestMigrateRBAC_RenamesReleaseAuth(t *testing.T) {
 		t.Fatalf("binding lost")
 	}
 }
+
+func TestAssistantPermissionsGroupedUnderAssistant(t *testing.T) {
+	db := setupStoreTestDB(t)
+	var assistantID int64
+	if err := db.QueryRow(`SELECT id FROM permission WHERE code='assistant'`).Scan(&assistantID); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"assistant.connection", "assistant.model", "assistant.run"} {
+		var pid sql.NullInt64
+		if err := db.QueryRow(`SELECT parent_id FROM permission WHERE code=$1`, code).Scan(&pid); err != nil {
+			t.Fatalf("%s: %v", code, err)
+		}
+		if !pid.Valid || pid.Int64 != assistantID {
+			t.Fatalf("%s parent_id=%v want %d", code, pid, assistantID)
+		}
+	}
+}
