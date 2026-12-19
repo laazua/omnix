@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 var safeName = regexp.MustCompile(`^[a-zA-Z0-9./_~][a-zA-Z0-9._:/~@-]{0,200}$`)
@@ -124,6 +126,8 @@ func runTask(task domain.ReleaseTask, sink *logSink) (string, error) {
 		return runKubernetes(task, cfg, sink)
 	case "helm":
 		return runHelm(task, cfg, sink)
+	case "ansible_role":
+		return runAnsibleRole(task, cfg, sink)
 	default:
 		return "", fmt.Errorf("不支持的发布类型")
 	}
@@ -396,6 +400,178 @@ func prepareAnsibleKeyAuth(_ domain.ReleaseTask, _ *domain.ReleaseCredential, se
 		}
 	}
 	return fmt.Sprintf("ansible_ssh_private_key_file=%s", keyPath), nil
+}
+
+func prepareGitAuth(cred *domain.ReleaseCredential, secret, dir string) (func([]string) []string, error) {
+	if cred == nil {
+		return func(env []string) []string { return env }, nil
+	}
+	if cred.Type != "external" {
+		return nil, fmt.Errorf("仓库凭证类型不匹配")
+	}
+	switch cred.AuthType {
+	case "ssh_key":
+		keyPath := filepath.Join(dir, "repo_id")
+		if err := os.WriteFile(keyPath, []byte(strings.TrimSpace(secret)+"\n"), 0600); err != nil {
+			return nil, err
+		}
+		sshCmd := fmt.Sprintf("ssh -i %s -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=%s", keyPath, filepath.Join(dir, "known_hosts"))
+		return func(env []string) []string { return append(env, "GIT_SSH_COMMAND="+sshCmd, "GIT_TERMINAL_PROMPT=0") }, nil
+	case "token", "basic":
+		ask := filepath.Join(dir, "git-askpass.sh")
+		username := strings.TrimSpace(cred.Username)
+		if username == "" {
+			username = "oauth2"
+		}
+		script := "#!/bin/sh\ncase \"$1\" in\n*Username*) printf '%s' \"$GIT_OMNIX_USER\" ;;\n*) printf '%s' \"$GIT_OMNIX_SECRET\" ;;\nesac\n"
+		if err := os.WriteFile(ask, []byte(script), 0700); err != nil {
+			return nil, err
+		}
+		return func(env []string) []string {
+			return append(env, "GIT_ASKPASS="+ask, "GIT_OMNIX_USER="+username, "GIT_OMNIX_SECRET="+secret, "GIT_TERMINAL_PROMPT=0")
+		}, nil
+	default:
+		return nil, fmt.Errorf("不支持的仓库凭证认证方式")
+	}
+}
+
+func runAnsibleRole(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (string, error) {
+	cred, err := store.GetReleaseCredential(task.CredentialID)
+	if err != nil || cred == nil {
+		return "", fmt.Errorf("凭证不存在")
+	}
+	if cred.Type != "ssh" {
+		return "", fmt.Errorf("凭证类型不匹配")
+	}
+	secret, err := store.GetReleaseCredentialSecret(task.CredentialID)
+	if err != nil {
+		return "", fmt.Errorf("读取凭证失败: %v", err)
+	}
+	targets, err := loadAnsibleTargets(task, cfg)
+	if err != nil {
+		return "", err
+	}
+	repoURL := str(cfg, "repo_url")
+	ref := str(cfg, "ref")
+	roleName := str(cfg, "role_name")
+	ansibleBin := str(cfg, "ansible_bin")
+	pythonPath := str(cfg, "pythonpath")
+	extraVars := str(cfg, "extra_vars")
+	repoCredID := int64(0)
+	if v, ok := cfg["repo_credential_id"].(float64); ok {
+		repoCredID = int64(v)
+	}
+	if ansibleBin == "" {
+		ansibleBin = "ansible-playbook"
+	}
+	if extraVars == "" {
+		extraVars = "{}"
+	}
+	// defensive validation
+	if repoURL == "" || strings.HasPrefix(repoURL, "-") || strings.ContainsAny(repoURL, " \t\r\n") {
+		return "", fmt.Errorf("repo_url 参数无效")
+	}
+	if ref == "" || strings.HasPrefix(ref, "-") || strings.Contains(ref, "..") || strings.ContainsAny(ref, " \t\r\n") {
+		return "", fmt.Errorf("ref 参数无效")
+	}
+	if !safeSimple.MatchString(roleName) {
+		return "", fmt.Errorf("role_name 参数无效")
+	}
+	if !safeName.MatchString(ansibleBin) {
+		return "", fmt.Errorf("ansible 执行路径无效")
+	}
+	if pythonPath != "" && !safeName.MatchString(pythonPath) {
+		return "", fmt.Errorf("PYTHONPATH 无效")
+	}
+	var extra any
+	if err := json.Unmarshal([]byte(extraVars), &extra); err != nil {
+		return "", fmt.Errorf("extra_vars 必须是 JSON")
+	}
+	extraMap, ok := extra.(map[string]any)
+	if !ok {
+		return "", fmt.Errorf("extra_vars 必须是 JSON 对象")
+	}
+
+	dir, err := os.MkdirTemp("", "omnix-ansible-role-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+
+	var repoCred *domain.ReleaseCredential
+	var repoSecret string
+	if repoCredID > 0 {
+		repoCred, err = store.GetReleaseCredential(repoCredID)
+		if err != nil || repoCred == nil {
+			return "", fmt.Errorf("仓库凭证不存在")
+		}
+		repoSecret, err = store.GetReleaseCredentialSecret(repoCredID)
+		if err != nil {
+			return "", fmt.Errorf("读取仓库凭证失败: %v", err)
+		}
+	}
+	env := os.Environ()
+	authEnv, err := prepareGitAuth(repoCred, repoSecret, dir)
+	if err != nil {
+		return "", err
+	}
+	env = authEnv(env)
+	repoDir := filepath.Join(dir, "repo")
+	sink.Write([]byte(fmt.Sprintf("repo: %s\nref: %s\nrole: %s\n", repoURL, ref, roleName)))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	cloneOut, err := runCmd(ctx, "git", []string{"clone", "--depth", "1", "--branch", ref, repoURL, repoDir}, env, sink)
+	cancel()
+	if err != nil {
+		return cloneOut, fmt.Errorf("拉取仓库失败: %v", err)
+	}
+
+	playbook := map[string]any{"hosts": "all", "become": false, "roles": []any{roleName}}
+	if len(extraMap) > 0 {
+		playbook["vars"] = extraMap
+	}
+	pbBytes, err := json.Marshal([]any{playbook})
+	if err != nil {
+		return "", err
+	}
+	// convert to yaml
+	var y any
+	if err := json.Unmarshal(pbBytes, &y); err != nil {
+		return "", err
+	}
+	yamlBytes, err := yaml.Marshal(y)
+	if err != nil {
+		return "", err
+	}
+	playbookPath := filepath.Join(dir, "playbook.yml")
+	if err := os.WriteFile(playbookPath, yamlBytes, 0600); err != nil {
+		return "", err
+	}
+
+	authLine, err := prepareAnsibleAuth(task, cred, secret, dir, sink)
+	if err != nil {
+		return "", err
+	}
+	inventory := buildAnsibleInventory(targets, cred.Username, cred.Port, authLine)
+	invPath := filepath.Join(dir, "inventory.ini")
+	if err := os.WriteFile(invPath, []byte(inventory), 0600); err != nil {
+		return "", err
+	}
+
+	names := make([]string, 0, len(targets))
+	for _, t := range targets {
+		names = append(names, fmt.Sprintf("%s(%s)", t.Name, t.Host))
+	}
+	header := "targets: " + strings.Join(names, ", ") + "\n"
+	sink.Write([]byte(header))
+
+	runEnv := os.Environ()
+	if pythonPath != "" {
+		runEnv = append(runEnv, "PYTHONPATH="+pythonPath)
+	}
+	runCtx, runCancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer runCancel()
+	out, err := runCmd(runCtx, ansibleBin, []string{"-i", invPath, playbookPath, "--extra-vars", extraVars}, runEnv, sink)
+	return cloneOut + header + out, err
 }
 
 func runAnsible(task domain.ReleaseTask, cfg map[string]any, sink *logSink) (string, error) {

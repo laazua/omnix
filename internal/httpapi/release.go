@@ -137,6 +137,10 @@ func (a *App) apiReleaseTaskCreate(w http.ResponseWriter, r *http.Request) {
 	if in.Config == nil {
 		in.Config = map[string]any{}
 	}
+	if rid, _ := in.Config["repo_credential_id"].(float64); rid > 0 && !userHasAny(u, "system.credentials") {
+		writeAPIError(w, http.StatusForbidden, "引用发布凭据需要 system.credentials 权限")
+		return
+	}
 	id, err := store.CreateReleaseTask(in.Name, in.Type, in.CredentialID, in.ResourceID, in.ResourceIDs, in.Config, u.Username)
 	if err != nil {
 		a.writeStoreErr(w, err)
@@ -217,6 +221,10 @@ func (a *App) apiReleaseTaskUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Config == nil {
 		in.Config = map[string]any{}
+	}
+	if rid, _ := in.Config["repo_credential_id"].(float64); rid > 0 && !userHasAny(u, "system.credentials") {
+		writeAPIError(w, http.StatusForbidden, "引用发布凭据需要 system.credentials 权限")
+		return
 	}
 	if err := store.UpdateReleaseTask(id, in.Name, in.Type, in.CredentialID, in.ResourceID, in.ResourceIDs, in.Config); err != nil {
 		a.writeStoreErr(w, err)

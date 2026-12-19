@@ -264,7 +264,8 @@ func ValidateReleaseCredential(name, typ, authType, username string, port int, m
 	if !domain.Contains(domain.ReleaseCredentialTypes, typ) {
 		msgs = append(msgs, "type 无效")
 	}
-	if typ == "ssh" {
+	switch typ {
+	case "ssh":
 		if authType == "" {
 			authType = "password"
 		}
@@ -281,6 +282,16 @@ func ValidateReleaseCredential(name, typ, authType, username string, port int, m
 			_, _, m := normalizeSSHCAMeta(metaJSON)
 			msgs = append(msgs, m...)
 		}
+	case "external":
+		if !domain.Contains([]string{"token", "basic", "ssh_key"}, authType) {
+			msgs = append(msgs, "auth_type 无效")
+		}
+		if authType == "basic" && strings.TrimSpace(username) == "" {
+			msgs = append(msgs, "缺少必填字段: username")
+		}
+		if port != 0 {
+			msgs = append(msgs, "port 无效")
+		}
 	}
 	return msgs
 }
@@ -290,7 +301,7 @@ func CreateReleaseCredential(name, typ, authType, username string, port int, sec
 	typ = strings.TrimSpace(typ)
 	authType = strings.TrimSpace(authType)
 	username = strings.TrimSpace(username)
-	if typ == "kubernetes" && port == 0 {
+	if typ == "kubernetes" || typ == "external" {
 		port = 0
 	}
 	if typ == "ssh" && port == 0 {
@@ -401,6 +412,9 @@ func UpdateReleaseCredential(id int64, name, typ, authType, username string, por
 	typ = strings.TrimSpace(typ)
 	authType = strings.TrimSpace(authType)
 	username = strings.TrimSpace(username)
+	if typ == "kubernetes" || typ == "external" {
+		port = 0
+	}
 	if typ == "ssh" && port == 0 {
 		port = 22
 	}
@@ -506,6 +520,9 @@ var releasePlaybookPathRe = regexp.MustCompile(`^[A-Za-z0-9._@:/+=,\-]+$`)
 var releaseHelmNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 var releaseHelmChartRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,511}$`)
 var releaseHelmVersionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+\-]{0,127}$`)
+var releaseRepoURLRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+\-]{1,512}$`)
+var releaseGitRefRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/\-]{0,255}$`)
+var releaseRoleNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\-]{0,127}$`)
 
 func strAny(v any) string {
 	s, _ := v.(string)
@@ -527,6 +544,76 @@ func filepathBase(name string) string {
 		return name[i+1:]
 	}
 	return name
+}
+
+func int64Any(v any) int64 {
+	switch n := v.(type) {
+	case float64:
+		return int64(n)
+	case int64:
+		return n
+	case int:
+		return int64(n)
+	case json.Number:
+		i, _ := n.Int64()
+		return i
+	}
+	return 0
+}
+
+func normalizeAnsibleRoleReleaseConfig(config map[string]any) (map[string]any, error) {
+	if config == nil {
+		config = map[string]any{}
+	}
+	repoURL := strings.TrimSpace(strAny(config["repo_url"]))
+	ref := strings.TrimSpace(strAny(config["ref"]))
+	roleName := strings.TrimSpace(strAny(config["role_name"]))
+	extraVars := strings.TrimSpace(strAny(config["extra_vars"]))
+	ansibleBin := strings.TrimSpace(strAny(config["ansible_bin"]))
+	pythonPath := strings.TrimSpace(strAny(config["pythonpath"]))
+	repoCredID := int64Any(config["repo_credential_id"])
+	if ansibleBin == "" {
+		ansibleBin = "ansible-playbook"
+	}
+	if extraVars == "" {
+		extraVars = "{}"
+	}
+	var msgs []string
+	if repoURL == "" || !releaseRepoURLRe.MatchString(repoURL) || strings.ContainsAny(repoURL, " \t\r\n") {
+		msgs = append(msgs, "repo_url 无效")
+	}
+	if ref == "" || !releaseGitRefRe.MatchString(ref) || strings.Contains(ref, "..") || strings.HasPrefix(ref, "-") {
+		msgs = append(msgs, "ref 无效")
+	}
+	if roleName == "" || !releaseRoleNameRe.MatchString(roleName) {
+		msgs = append(msgs, "role_name 无效")
+	}
+	if ansibleBin == "" || strings.HasPrefix(ansibleBin, "-") || !releasePlaybookPathRe.MatchString(ansibleBin) {
+		msgs = append(msgs, "ansible_bin 无效")
+	}
+	if pythonPath != "" && (!releasePlaybookPathRe.MatchString(pythonPath) || strings.HasPrefix(pythonPath, "-")) {
+		msgs = append(msgs, "pythonpath 无效")
+	}
+	var extra any
+	if err := json.Unmarshal([]byte(extraVars), &extra); err != nil {
+		msgs = append(msgs, "extra_vars 必须是 JSON")
+	} else if _, ok := extra.(map[string]any); !ok {
+		msgs = append(msgs, "extra_vars 必须是 JSON 对象")
+	}
+	if repoCredID < 0 {
+		msgs = append(msgs, "repo_credential_id 无效")
+	}
+	if len(msgs) > 0 {
+		return nil, &domain.ValidationError{Messages: msgs}
+	}
+	config["repo_url"] = repoURL
+	config["ref"] = ref
+	config["role_name"] = roleName
+	config["repo_credential_id"] = repoCredID
+	config["extra_vars"] = extraVars
+	config["ansible_bin"] = ansibleBin
+	config["pythonpath"] = pythonPath
+	return config, nil
 }
 
 func normalizeHelmReleaseConfig(config map[string]any) (map[string]any, error) {
@@ -703,7 +790,7 @@ func CreateReleaseTask(name, typ string, credentialID, resourceID int64, resourc
 	if credentialID <= 0 {
 		return 0, &domain.ValidationError{Messages: []string{"缺少必填字段: credential_id"}}
 	}
-	if typ == "ansible_host" && len(ids) == 0 {
+	if (typ == "ansible_host" || typ == "ansible_role") && len(ids) == 0 {
 		return 0, &domain.ValidationError{Messages: []string{"缺少必填字段: resource_ids"}}
 	}
 	if typ == "ansible_host" {
@@ -719,6 +806,22 @@ func CreateReleaseTask(name, typ string, credentialID, resourceID int64, resourc
 			return 0, err
 		}
 		config = nc
+	}
+	if typ == "ansible_role" {
+		nc, err := normalizeAnsibleRoleReleaseConfig(config)
+		if err != nil {
+			return 0, err
+		}
+		config = nc
+		if rid := int64Any(config["repo_credential_id"]); rid > 0 {
+			cred, err := GetReleaseCredential(rid)
+			if err != nil {
+				return 0, err
+			}
+			if cred == nil || cred.Type != "external" {
+				return 0, &domain.ValidationError{Messages: []string{"repo_credential_id 无效"}}
+			}
+		}
 	}
 	b, _ := json.Marshal(config)
 	db, err := Open()
@@ -1058,7 +1161,7 @@ func UpdateReleaseTask(id int64, name, typ string, credentialID, resourceID int6
 	if credentialID <= 0 {
 		return &domain.ValidationError{Messages: []string{"缺少必填字段: credential_id"}}
 	}
-	if typ == "ansible_host" && len(ids) == 0 {
+	if (typ == "ansible_host" || typ == "ansible_role") && len(ids) == 0 {
 		return &domain.ValidationError{Messages: []string{"缺少必填字段: resource_ids"}}
 	}
 	if typ == "ansible_host" {
@@ -1074,6 +1177,22 @@ func UpdateReleaseTask(id int64, name, typ string, credentialID, resourceID int6
 			return err
 		}
 		config = nc
+	}
+	if typ == "ansible_role" {
+		nc, err := normalizeAnsibleRoleReleaseConfig(config)
+		if err != nil {
+			return err
+		}
+		config = nc
+		if rid := int64Any(config["repo_credential_id"]); rid > 0 {
+			cred, err := GetReleaseCredential(rid)
+			if err != nil {
+				return err
+			}
+			if cred == nil || cred.Type != "external" {
+				return &domain.ValidationError{Messages: []string{"repo_credential_id 无效"}}
+			}
+		}
 	}
 	b, _ := json.Marshal(config)
 	db, err := Open()
